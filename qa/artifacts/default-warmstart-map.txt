@@ -1,51 +1,51 @@
 # 세계의 흐름 — seed 70417 at warm start (year 100), 2x2 downsample
-# active civs: A=0:베르단(162 tiles, 5 cities, pop 1314) | B=1:솔바리아(121 tiles, 3 cities, pop 725) | C=2:칼리반(124 tiles, 3 cities, pop 775) | D=3:타라세나(130 tiles, 5 cities, pop 1496) | E=4:노르하임(121 tiles, 3 cities, pop 959) | F=5:로한(102 tiles, 2 cities, pop 666)
+# active civs: A=0:베르단(175 tiles, 6 cities, pop 1600) | B=1:솔바리아(143 tiles, 4 cities, pop 1254) | C=2:칼리반(171 tiles, 6 cities, pop 1525) | D=3:타라세나(90 tiles, 2 cities, pop 566) | E=4:노르하임(162 tiles, 6 cities, pop 1771) | F=5:로한(136 tiles, 4 cities, pop 1418)
 # legend: space deep ocean, . ocean, ~ coast, : beach, d desert, s steppe, g grassland, v savanna, f forest, j jungle, h hills, ^ mountain, t tundra, * snow, A..F = civ territory, = river
                                                            .~*******^^*****~...     
                                                            ..*************~~~....   
-                                                           ..~*D**************~...  
+                                                           ..~DD**************~...  
                                                             ..~DDt*f*****fttttf~... 
                                                              ..~DDDf******tttttff~. 
                                                              ....DDtt*^^^^tttttttf. 
            ..                                               ...DDDDttt^^^^^ttttttf. 
            .......                                          ..DDDDDDDtt^^^^tttgggf. 
           ...~~~..         .....................           ...:DDDDDDDt^^^^ttgggf~. 
-          ..~:f:~.       .....B~~~~~~~............         ..~:DDDDDDDh^^hhhhggf:~. 
-          .~ffff~.       ..~BBBffffffffff::f::E~.....     ...ffDDDDDDgh^hhgggggff.. 
-          .~ffff~.      ..BBBffffffBfffffffEEfEEEE......  ..~fDDDDDDgh^^hggggggf~.  
-          ..~f:~~      ..BBBBffBBBBBgggggEEEEEEEEEEEE~......ffDDDDDDhh^hhgggggg:~   
-  ..............      ...BBBBBBBBBBBBgggghhEEEEEEEEEE::~~...fggDDsshh^hhsssgg:~~.   
-  ....~~~~~.          ..BBBBBBBBBhBBhhhhhhhhEEEEEEEEgggg:...gggsssshhhhsssss:~.     
-  .~vvvssvv.         ..BBvvvBBBBhhB=sshhh^^EEEhhhhhsssvv~...~:vvsddddddddvvv~..     
-  .~vddvvvv.       ...~BssvvdBBBhhdd=dhhh^^EEhh^^^^hdvv~.. ..~vddddddddddds~..      
+          ..~:f:~.       .....~~~~~~~~............         ..~:DDDDDDDh^^hhhhggf:~. 
+          .~ffff~.       ..B~f:ffffffffff::f::~~.....     ...ffDDDgDggh^hhgggggff.. 
+          .~ffff~.      ..BBffffffBfBfffffEEEEEEEE......  ..~ffDDggggh^^hggggggf~.  
+          ..~f:~~      ..BBBBfBBBBBBBgggEEEEEEEEEEEEEE......ffgDDggghh^hhgggggg:~   
+  ..............      ...BBBBBBBBBBBBggggEEEEEEEEEEEEEE~~...fggggsshh^hhsssgg:~~.   
+  ....~~~~~.          ..BBBBBBBBBhBBhhhhhhhhEEEEEEEEEEEE:...gggsssshhhhsssss:~.     
+  .~vvvssvv.         ..BBvvvBBBBhhBBBshhh^^hEEhhhhhsssvv~...~:vvsddddddddvvv~..     
+  .~vddvvvv.       ...BBssvvdBBBhhdd=dhhh^^EEEh^^^^hdvv~.. ..~vddddddddddds~..      
   .~dddss~..     ...~s:ssddddhdd==dddddhh^EEE^^^^^^^dd:~.  ..~ddddddddddd:~..       
-  ..~dd~...      ..~ssssdddddddddddhhddhhh^h^h^^^^^hdd:..   .~dddddddd:~~...        
-  .......       ..~ssssdddddhdddhddhhdhhhh^hhh^^^^^hdd:.... .~::dddd::~...          
-               ...~sssssdsssssssshsssddhhh^^^hh^^^^hss:~.......~ss::~...            
+  ..~dd~...      ..~ssssdddddddddddhhddhhh^EEh^^^^^hdd:..   .~dddddddd:~~...        
+  .......       ..~ssssdddddhdddhddhhdhhhh^EEh^^^^^hdd:.... .~::dddd::~...          
+               ...~sssssdsssssssshsssddhhFF^^hh^^^^hss:~.......~ss::~...            
               ...~vvvsssssssssssssssssshFFFh^^^^^^^hsv=v~~............              
-              ..~fffvvvvvvvvvvvvvvvvvvvFFFFhhh^^^^^hvvffffff~.              ....... 
-             ..~jjjfffvvvvvvvfffffffffFFFFFhh^^^^^^hhfffffjj~.            .....~~~. 
-             ..~jjjfffffffffffjjjjjjjFFFFFFhh^^^^^^^hhhfhfjjj.            ..~~jjf~. 
+              ..~fffvvvvvvvvvvvvvvvvvvvFFFFFhh^^^^^hvvffffff~.              ....... 
+             ..~jjjfffvvvvvvvffffffffFFFFFFFh^^^^^^hhfffffjj~.            .....~~~. 
+             ..~jjjfffffffffffjjjjjjFFFFFFFhh^^^^^^^hhhfhfjjj.            ..~~jjf~. 
              ..jjjjjffffffhffjjjjjjjFFFFFFhhh^^hhh^^^^hhhhjjj~            .~jjjjjj. 
              ..jjjjjffffffffffjj~jjFFFFFFhhhhhhhhh^^^^^^^hjjj~           ..~jjffjj. 
              ..jjjjfffvhhhvvfffjj..~FFFFFhhhhhhh^^^^^^^^^hjjj~           ..~=fffj~. 
-   ....      ....jjfvvvhhhhhvvvfj~..FFfvvhhhhhh^^^^^^^^^hfjjj~          ..~jjfffj~. 
- ...........   ..~fvvvvhhh=hsvvvvf~FFvvvshhhhhh^^^^^hhhhvffjj~.         ..~fvvvf~.. 
-...~~f....~.    ..vvsshhhhhhssssssvvssssshhhhhhh^^hhhvvvvvff~..         ..vvsvv~..  
+   ....      ....jjfvvvhhhhhvvvfj~..FFFvvhhhhhh^^^^^^^^^hfjjj~          ..~jjfffj~. 
+ ...........   ..~fvvvvhhh=hsvvvvfFFFFvvshhhhhh^^^^^hhhhvffjj~.         ..~fvvvf~.. 
+...~~f....~.    ..vvsshhhhhhssssssvFssssshhhhhhh^^hhhvvvvvff~..         ..vvsvv~..  
 ..~vvv~..~v.    ..~sssdhhhhhdddddddddddddhh^hhhh^^hhssssvvvf~.           .~sss~..   
 .~vvsvv~~::.     .~ddddhh^hhdddddddddddddhhhhhhhh^hdsss::~~~..           ..~~~.     
 ~ssssss=sss..    .~dddddhhhhhdddddddddddddhhh=hhhhhddss~.....                       
 ~sssvvvvhvs~.    .~ddddddhhhhhdddddddddhddddd=ddddddds~..           ....            
-~svvhh^^hvs~.    ..:dddddddddddddddhhhhhddddd=dddddddv~..         .........         
-~vvsh^^hhsvv~.    .~vvvvddssssdddddhhdddddddAAAAAAvvvv~..       ....C~vvvv~..       
-~ggsshhhhggg:.    ..~ggvssssssssssddddddddssAAAAAAAAA::~.     ....~CCgggggg~..      
-~ggggghhgggf:.    ...~ggggggggggsssssssssssAA~~...~A~~...    ...~CCCCCCggggg~...    
-~fffgggfffff~.      ..~f~~~ffgggggAAsAAAAAAAA..  ......     ...~:fCCCCgggggff~...   
-.~:ffffffff~.       .......~fffffgAAAAAAAAAAA~.             ..C:ffCCCCCgggffff~~..  
-..~::fffff~..       .... ....~ffffAAAAAAAAAAA~.             ..CCCfCCCCCCgggfffff~.  
- ...~~~~~...               ...~fffAAAAfAA~~AA~.             ..CCCfCChhhggggffffff.. 
+~svvhh^^hvs~.    ..:dddddddddddddddhhhhhdddddAdddddddv~..         .........         
+~vvsh^^hhsvv~.    .~vvvvddssssdddddhhdddddddvAAAAAvvvv~..       ....CCCCvC~..       
+~ggsshhhhggg:.    ..~ggvssssssssssddddddddssAAAAAAAAg::~.     ....CCCCCCCCg~..      
+~ggggghhgggf:.    ...~ggggggggAgAssssssssssAA~~...~A~~...    ...~CCCCCCCgggg~...    
+~fffgggfffff~.      ..~f~~~ffgAAAggAAAAAAAAAA..  ......     ...~:ffCCCCCCggff~...   
+.~:ffffffff~.       .......~fffffAAAAAAAAAAAA~.             ..C:fffCCCCCCgffff~~..  
+..~::fffff~..       .... ....~ffffAAAAAAAAAAAA.             ..CfCCfCCCCCCggfffff~.  
+ ...~~~~~...               ...~fffAAAAAAA~~AA~.             ..CCfCCChhhCCggffffff.. 
   ......                     ...~::AAAA~.......             ..CCCCCCt^ttttgggfff:~. 
-                              ....~:~~~..                   ..~CCCtttt^^tttttfff:~. 
+                              ....~A~~~..                   ..~CCCtttt^^tttttfff:~. 
                                 ........                     ..CCCtttt^tttttttff:.. 
                                                              ..CCCtttttt*tttttfff.  
                                                               ..CCtttt**t**tttff~.  

@@ -20,7 +20,10 @@ import { Simulation } from './simulation.js';
 import { MapRenderer } from './renderer.js';
 import { makeSeed, hashSeed } from './rng.js';
 import { FlowChart } from './chart.js';
-import { GameUI, formatNumber, formatYear, escapeHtml, icon } from './ui.js';
+import {
+  GameUI, formatNumber, formatYear, escapeHtml, icon,
+  readEntityDetails, describeEntityKind, normalizeEntityRef, normalizeStatusKind,
+} from './ui.js';
 
 /* ── constants ─────────────────────────────────────────────────────────── */
 
@@ -53,6 +56,7 @@ const state = {
   playing: true,
   activeTool: null,
   selectedCivId: null,
+  selectedEntity: null,   // { kind, id } | null — 지도에서 클릭한 관찰 대상(건물·도로·사람·군단·전투)
   labelsOn: true,
   eventCursor: 0,
   shownEvents: new Set(),
@@ -424,12 +428,46 @@ function drainEvents() {
 
 /* ── selection & focus ─────────────────────────────────────────────────── */
 
+/** 렌더러의 선택 엔티티 강조를 동기화한다(구버전 렌더러는 조용히 무시). */
+function syncRendererEntitySelection(ref) {
+  const r = state.renderer;
+  if (!r || typeof r.setSelectedEntity !== 'function') return;
+  try { r.setSelectedEntity(ref ? { kind: ref.kind, id: ref.id } : null); } catch (err) { console.error('[세계의 흐름] 엔티티 선택 동기화 오류:', err); }
+}
+
+function selectEntity(rawEntity, opts = {}) {
+  const sim = state.sim;
+  if (!sim) return;
+  const ref = normalizeEntityRef(rawEntity);
+  if (!ref) return;
+  const prev = state.selectedEntity;
+  const same = !!(prev && prev.kind === ref.kind && prev.id === ref.id);
+  state.selectedEntity = { kind: ref.kind, id: ref.id };
+  state.selectedCivId = null;
+  const r = state.renderer;
+  if (r) {
+    if (typeof r.setSelectedCiv === 'function') {
+      try { r.setSelectedCiv(null); } catch (err) { console.error('[세계의 흐름] 선택 동기화 오류:', err); }
+    }
+    syncRendererEntitySelection(state.selectedEntity);
+  }
+  if (state.ui) state.ui.setSelectedEntity({ kind: ref.kind, id: ref.id }, sim);
+  if (!same || opts.source === 'ui') state.hoverTile = null;
+  refreshAll();
+}
+
 function selectCiv(civId, opts = {}) {
   const sim = state.sim;
   if (!sim) return;
   const { focus = false, source = 'ui' } = opts;
   const next = civId == null ? null : civId;
   if (next != null && !getCiv(sim, next)) return;
+  // 문명 선택/해제·총람 복귀 시 엔티티 인스펙터 선택을 해제한다.
+  const hadEntity = state.selectedEntity != null;
+  if (hadEntity) {
+    state.selectedEntity = null;
+    syncRendererEntitySelection(null);
+  }
   const changed = state.selectedCivId !== next;
   state.selectedCivId = next;
   if (state.renderer && typeof state.renderer.setSelectedCiv === 'function') {
@@ -440,7 +478,7 @@ function selectCiv(civId, opts = {}) {
   if (next != null && (source === 'overview' || source === 'legend' || source === 'chronicle')) {
     if (state.ui) state.ui.closeMobilePanel();
   }
-  if (changed) state.hoverTile = null; // 도구 유효성/툴팁 갱신
+  if (changed || hadEntity) state.hoverTile = null; // 도구 유효성/툴팁 갱신
   refreshAll();
 }
 
@@ -461,6 +499,49 @@ function focusCivCapital(civId, zoom = 1.4) {
   if (state.ui) state.ui.closeMobilePanel();
 }
 
+const ENTITY_DETAIL_KINDS = new Set(['building', 'road', 'cohort']);
+
+/**
+ * 인스펙터 '위치로 이동' 배율(fit 기준 상대배율).
+ * 건물/도로/코호트/반란은 상세 레벨이 보이도록 4.6, 군단/전투는 3.0을 기본으로 하되
+ * 작은 뷰포트(가로 모바일 등)에서도 건물 레벨(level 1) 이상이 보이도록 보정하고
+ * 렌더러의 최소/최대 배율 범위 안으로 클램프한다.
+ */
+function entityFocusZoom(kind) {
+  const r = state.renderer;
+  const detailed = ENTITY_DETAIL_KINDS.has(kind);
+  let rel = detailed ? 4.6 : 3.0;
+  if (r) {
+    try {
+      const fit = Number(r.fitZoom) || 0;
+      if (fit > 0) {
+        let bThr = 9.2;
+        if (typeof r.getDetailInfo === 'function') {
+          const info = r.getDetailInfo();
+          const bt = info && Number(info.buildingThreshold);
+          if (Number.isFinite(bt) && bt > 0) bThr = bt;
+        }
+        if (detailed) {
+          const need = (bThr * 1.12) / fit;
+          if (need > rel) rel = need;
+        }
+        const minRel = Number(r.minZoom) > 0 ? Number(r.minZoom) / fit : 1;
+        const maxRel = Number(r.maxZoom) > 0 ? Number(r.maxZoom) / fit : 9;
+        rel = Math.max(minRel, Math.min(maxRel * 0.98, rel));
+      }
+    } catch (err) { /* ignore */ }
+  }
+  return rel;
+}
+
+function focusEntityAt(kind, x, y) {
+  const r = state.renderer;
+  const nx = Number(x);
+  const ny = Number(y);
+  if (!r || typeof r.focusOn !== 'function' || !Number.isFinite(nx) || !Number.isFinite(ny)) return;
+  try { r.focusOn(nx, ny, entityFocusZoom(kind)); } catch (err) { console.error('[세계의 흐름] 시선 이동 오류:', err); }
+}
+
 function handleChronicleClick(ev) {
   const sim = state.sim;
   if (!ev || !sim) return;
@@ -473,11 +554,11 @@ function handleChronicleClick(ev) {
   let civId = ev.civId;
   if (civId == null && Array.isArray(ev.involved) && ev.involved.length) civId = ev.involved[0];
   if (civId != null && getCiv(sim, civId)) {
-    state.selectedCivId = civId;
-    if (state.renderer && typeof state.renderer.setSelectedCiv === 'function') {
-      try { state.renderer.setSelectedCiv(civId); } catch (err) { /* ignore */ }
-    }
-    if (state.ui) state.ui.setSelectedCiv(civId, sim);
+    // selectCiv 가 엔티티 인스펙터 선택 해제 + 렌더러 선택 해제까지 동기화한다.
+    selectCiv(civId, { source: 'chronicle' });
+  } else if (state.selectedEntity != null) {
+    // 문명과 무관한 사건을 클릭해도 인스펙터는 닫고 총람으로 돌아간다.
+    selectCiv(null, { source: 'chronicle' });
   }
   if (Number.isFinite(x) && Number.isFinite(y) && state.renderer && typeof state.renderer.focusOn === 'function') {
     try { state.renderer.focusOn(x, y, 1.55); } catch (err) { /* ignore */ }
@@ -539,7 +620,14 @@ function handleTileClick(tileRaw, info) {
     return;
   }
 
-  // 도구 없음: 타일 소유 문명 선택 / 무주지·바다는 선택 해제
+  // 도구 없음: info.entity 가 있으면 문명 선택보다 우선해 관찰 대상으로 선택한다.
+  const entity = info ? normalizeEntityRef(info.entity) : null;
+  if (entity) {
+    selectEntity(entity, { source: 'map' });
+    return;
+  }
+
+  // 도구 없음 · 엔티티 없음: 타일 소유 문명 선택 / 무주지·바다는 선택 해제
   let civId = null;
   if (typeof sim.getCivAtTile === 'function') {
     try {
@@ -550,7 +638,7 @@ function handleTileClick(tileRaw, info) {
     civId = typeof info.civ === 'object' ? info.civ.id : info.civ;
   }
   if (civId == null || !getCiv(sim, civId)) {
-    if (state.selectedCivId != null) selectCiv(null, { source: 'map' });
+    if (state.selectedCivId != null || state.selectedEntity != null) selectCiv(null, { source: 'map' });
     return;
   }
   const wantsFocus = state.shiftDown || (info && info.shiftKey === true);
@@ -559,6 +647,52 @@ function handleTileClick(tileRaw, info) {
     return;
   }
   selectCiv(civId, { focus: wantsFocus, source: 'map' });
+}
+
+/** 지도 호버 툴팁용 엔티티 요약(제목·상태·핵심 1~2행). 엔티티가 사라졌으면 빈 문자열. */
+function buildEntityTooltipHtml(sim, entity) {
+  if (!entity) return '';
+  const d = readEntityDetails(sim, entity.kind, entity.id);
+  if (!d) return '';
+  const meta = describeEntityKind(sim, entity.kind, entity.id, d);
+  const civ = d.civId != null ? getCiv(sim, d.civId) : null;
+  const rawCol = typeof d.color === 'string' ? d.color.trim() : '';
+  const col = (/^#[0-9a-fA-F]{3,8}$/.test(rawCol) && rawCol) || (civ && civ.color && civ.color.main) || '#8fa3ad';
+  const sk = normalizeStatusKind(d.statusKind);
+  let html = `<div class="tt-head"><span class="tt-dot" style="--c:${escapeHtml(col)}"></span><span class="tt-title">${escapeHtml(d.title || meta.label)}</span><span class="tt-badge">${escapeHtml(meta.label)}</span></div>`;
+  if (d.subtitle) html += `<div class="tt-sub">${escapeHtml(d.subtitle)}</div>`;
+  const rows = [];
+  if (d.status) rows.push(`<div class="tt-row"><span>상태</span><strong class="tt-status is-${sk}">${escapeHtml(d.status)}</strong></div>`);
+  for (const r of (Array.isArray(d.rows) ? d.rows : []).filter(Boolean).slice(0, 2)) {
+    rows.push(`<div class="tt-row"><span>${escapeHtml(r.label ?? '')}</span><strong>${escapeHtml(r.value ?? '')}</strong></div>`);
+  }
+  if (rows.length) html += `<div class="tt-rows">${rows.join('')}</div>`;
+  return html;
+}
+
+/** 활성 도구의 유효성 안내 줄(기존 도구 툴팁과 동일 문구/클래스). */
+function buildToolValidityHtml(sim, x, y) {
+  if (!state.activeTool || !INTERVENTIONS[state.activeTool]) return '';
+  const tool = INTERVENTIONS[state.activeTool];
+  let v = { ok: false, reason: '' };
+  if (typeof sim.getInterventionValidity === 'function') {
+    try { v = sim.getInterventionValidity(state.activeTool, { x, y }) || v; } catch (err) { v = { ok: false, reason: '' }; }
+  }
+  const provNow = Math.floor(Number(sim.providence) || 0);
+  const provEnough = provNow >= tool.cost;
+  let text;
+  let okCls;
+  if (!provEnough) {
+    okCls = 'is-bad';
+    text = `섭리가 부족합니다 (필요 ${tool.cost} · 현재 ${provNow}).`;
+  } else if (v.ok) {
+    okCls = 'is-ok';
+    text = `${tool.name}을(를) 내릴 수 있습니다. 클릭해 개입하세요.`;
+  } else {
+    okCls = 'is-bad';
+    text = v.reason || '여기에는 이 섭리를 내릴 수 없습니다.';
+  }
+  return `<div class="tt-valid ${okCls}">${icon(v.ok && provEnough ? 'check' : 'info')}<span>${escapeHtml(text)}</span></div>`;
 }
 
 function handleTileHover(tileRaw, info) {
@@ -571,92 +705,84 @@ function handleTileHover(tileRaw, info) {
     return;
   }
   const { x, y } = tile;
-  const key = `${x},${y}`;
+  const entity = info ? normalizeEntityRef(info.entity) : null;
+  // 같은 타일이라도 그 위의 엔티티가 바뀌면 툴팁을 갱신한다.
+  const key = entity ? `${x},${y}|${entity.kind}:${entity.id}` : `${x},${y}`;
   if (state.hoverTile === key) {
     if (state.ui) state.ui.positionMapTooltip(state.pointer.x, state.pointer.y);
     return;
   }
   state.hoverTile = key;
 
-  const idx = y * WORLD_WIDTH + x;
-  let terrainId = TERRAIN.GRASSLAND;
-  if (world.terrain && idx >= 0 && idx < world.terrain.length) terrainId = world.terrain[idx];
-  const terrain = TERRAIN_META[terrainId] || { name: '알 수 없는 땅', land: true };
-  const isWater = terrain.land === false || terrainId === TERRAIN.DEEP_OCEAN || terrainId === TERRAIN.OCEAN || terrainId === TERRAIN.COAST;
-
-  let city = info && info.city && typeof info.city === 'object' ? info.city : null;
-  let civId = info && info.civ != null ? (typeof info.civ === 'object' ? info.civ.id : info.civ) : null;
-  if (city == null && typeof sim.getCityAtTile === 'function') {
-    try { city = sim.getCityAtTile(x, y, 2.2) || null; } catch (err) { city = null; }
-  }
-  if (civId == null && typeof sim.getCivAtTile === 'function') {
-    try {
-      const c = sim.getCivAtTile(x, y);
-      civId = c == null ? null : (typeof c === 'object' ? c.id : c);
-    } catch (err) { civId = null; }
-  }
-  const cityAlive = !!(city && (city.alive !== false) && city.ownerId != null);
-  if (cityAlive && civId == null) civId = city.ownerId;
-  let civ = civId != null ? getCiv(sim, civId) : null;
-  if (cityAlive && city.ownerId != null) {
-    const owner = getCiv(sim, city.ownerId);
-    if (owner) civ = owner;
-  }
-
   let html = '';
-  if (city && cityAlive) {
-    const cCiv = civ || getCiv(sim, city.ownerId);
-    const color = (cCiv && cCiv.color && cCiv.color.main) || '#8fa3ad';
-    const isCap = !!cCiv && (city.id === cCiv.capitalCityId || city.isCapital === true);
-    html += `<div class="tt-head"><span class="tt-dot" style="--c:${escapeHtml(color)}"></span><span>${escapeHtml(city.name || '이름 없는 도시')}</span>${isCap ? '<span class="tt-badge">수도</span>' : ''}</div>`;
-    html += `<div class="tt-sub">${escapeHtml(cCiv ? cCiv.name : '주인 없는 도시')}${cCiv ? ` · ${escapeHtml((ERAS[cCiv.era] || ERAS[0]).name)}` : ''}</div>`;
-    html += `<div class="tt-rows">
-      <div class="tt-row"><span>인구</span><strong>${escapeHtml(formatNumber(city.pop || 0))}</strong></div>
-      <div class="tt-row"><span>도시 연혁</span><strong>${Number.isFinite(city.foundedYear) ? `${escapeHtml(formatYear(city.foundedYear))} 건설` : '알 수 없음'}</strong></div>
-      <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
-    </div>`;
-  } else if (civ) {
-    const color = (civ.color && civ.color.main) || '#8fa3ad';
-    html += `<div class="tt-head"><span class="tt-dot" style="--c:${escapeHtml(color)}"></span><span>${escapeHtml(civ.name)}</span></div>`;
-    html += `<div class="tt-sub">${escapeHtml((ERAS[civ.era] || ERAS[0]).name)} · ${escapeHtml(civ.traitLabel || '기질 미상')}${civ.alive === false ? ' · 멸망한 문명의 옛 땅' : ''}</div>`;
-    html += `<div class="tt-rows">
-      <div class="tt-row"><span>인구</span><strong>${escapeHtml(formatNumber(civ.pop || 0))}</strong></div>
-      <div class="tt-row"><span>도시</span><strong>${Math.round(Number(civ.cityCount) || 0)}곳</strong></div>
-      <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
-    </div>`;
-  } else {
-    const label = isWater ? '바다' : '무주지';
-    const suit = isWater ? '—' : `${Math.round((world.suitability ? Number(world.suitability[idx]) || 0 : 0) * 100)}%`;
-    html += `<div class="tt-head">${icon(isWater ? 'flow' : 'seed')}<span>${escapeHtml(terrain.name)}</span><span class="tt-badge">${label}</span></div>`;
-    html += `<div class="tt-sub">${isWater ? '어떤 문명도 이 물결을 다스리지 못합니다.' : '아직 어떤 문명의 깃발도 꽂히지 않은 땅입니다.'}</div>`;
-    html += `<div class="tt-rows">
-      <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
-      <div class="tt-row"><span>거주 적합도</span><strong>${suit}</strong></div>
-    </div>`;
+  let entityShown = false;
+  if (entity) {
+    const entHtml = buildEntityTooltipHtml(sim, entity);
+    if (entHtml) {
+      html = entHtml;
+      entityShown = true;
+    }
   }
 
-  if (state.activeTool && INTERVENTIONS[state.activeTool]) {
-    const tool = INTERVENTIONS[state.activeTool];
-    let v = { ok: false, reason: '' };
-    if (typeof sim.getInterventionValidity === 'function') {
-      try { v = sim.getInterventionValidity(state.activeTool, { x, y }) || v; } catch (err) { v = { ok: false, reason: '' }; }
+  if (!entityShown) {
+    const idx = y * WORLD_WIDTH + x;
+    let terrainId = TERRAIN.GRASSLAND;
+    if (world.terrain && idx >= 0 && idx < world.terrain.length) terrainId = world.terrain[idx];
+    const terrain = TERRAIN_META[terrainId] || { name: '알 수 없는 땅', land: true };
+    const isWater = terrain.land === false || terrainId === TERRAIN.DEEP_OCEAN || terrainId === TERRAIN.OCEAN || terrainId === TERRAIN.COAST;
+
+    let city = info && info.city && typeof info.city === 'object' ? info.city : null;
+    let civId = info && info.civ != null ? (typeof info.civ === 'object' ? info.civ.id : info.civ) : null;
+    if (city == null && typeof sim.getCityAtTile === 'function') {
+      try { city = sim.getCityAtTile(x, y, 2.2) || null; } catch (err) { city = null; }
     }
-    const provNow = Math.floor(Number(sim.providence) || 0);
-    const provEnough = provNow >= tool.cost;
-    let text;
-    let okCls;
-    if (!provEnough) {
-      okCls = 'is-bad';
-      text = `섭리가 부족합니다 (필요 ${tool.cost} · 현재 ${provNow}).`;
-    } else if (v.ok) {
-      okCls = 'is-ok';
-      text = `${tool.name}을(를) 내릴 수 있습니다. 클릭해 개입하세요.`;
+    if (civId == null && typeof sim.getCivAtTile === 'function') {
+      try {
+        const c = sim.getCivAtTile(x, y);
+        civId = c == null ? null : (typeof c === 'object' ? c.id : c);
+      } catch (err) { civId = null; }
+    }
+    const cityAlive = !!(city && (city.alive !== false) && city.ownerId != null);
+    if (cityAlive && civId == null) civId = city.ownerId;
+    let civ = civId != null ? getCiv(sim, civId) : null;
+    if (cityAlive && city.ownerId != null) {
+      const owner = getCiv(sim, city.ownerId);
+      if (owner) civ = owner;
+    }
+
+    if (city && cityAlive) {
+      const cCiv = civ || getCiv(sim, city.ownerId);
+      const color = (cCiv && cCiv.color && cCiv.color.main) || '#8fa3ad';
+      const isCap = !!cCiv && (city.id === cCiv.capitalCityId || city.isCapital === true);
+      html += `<div class="tt-head"><span class="tt-dot" style="--c:${escapeHtml(color)}"></span><span>${escapeHtml(city.name || '이름 없는 도시')}</span>${isCap ? '<span class="tt-badge">수도</span>' : ''}</div>`;
+      html += `<div class="tt-sub">${escapeHtml(cCiv ? cCiv.name : '주인 없는 도시')}${cCiv ? ` · ${escapeHtml((ERAS[cCiv.era] || ERAS[0]).name)}` : ''}</div>`;
+      html += `<div class="tt-rows">
+        <div class="tt-row"><span>인구</span><strong>${escapeHtml(formatNumber(city.pop || 0))}</strong></div>
+        <div class="tt-row"><span>도시 연혁</span><strong>${Number.isFinite(city.foundedYear) ? `${escapeHtml(formatYear(city.foundedYear))} 건설` : '알 수 없음'}</strong></div>
+        <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
+      </div>`;
+    } else if (civ) {
+      const color = (civ.color && civ.color.main) || '#8fa3ad';
+      html += `<div class="tt-head"><span class="tt-dot" style="--c:${escapeHtml(color)}"></span><span>${escapeHtml(civ.name)}</span></div>`;
+      html += `<div class="tt-sub">${escapeHtml((ERAS[civ.era] || ERAS[0]).name)} · ${escapeHtml(civ.traitLabel || '기질 미상')}${civ.alive === false ? ' · 멸망한 문명의 옛 땅' : ''}</div>`;
+      html += `<div class="tt-rows">
+        <div class="tt-row"><span>인구</span><strong>${escapeHtml(formatNumber(civ.pop || 0))}</strong></div>
+        <div class="tt-row"><span>도시</span><strong>${Math.round(Number(civ.cityCount) || 0)}곳</strong></div>
+        <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
+      </div>`;
     } else {
-      okCls = 'is-bad';
-      text = v.reason || '여기에는 이 섭리를 내릴 수 없습니다.';
+      const label = isWater ? '바다' : '무주지';
+      const suit = isWater ? '—' : `${Math.round((world.suitability ? Number(world.suitability[idx]) || 0 : 0) * 100)}%`;
+      html += `<div class="tt-head">${icon(isWater ? 'flow' : 'seed')}<span>${escapeHtml(terrain.name)}</span><span class="tt-badge">${label}</span></div>`;
+      html += `<div class="tt-sub">${isWater ? '어떤 문명도 이 물결을 다스리지 못합니다.' : '아직 어떤 문명의 깃발도 꽂히지 않은 땅입니다.'}</div>`;
+      html += `<div class="tt-rows">
+        <div class="tt-row"><span>지형</span><strong>${escapeHtml(terrain.name)}</strong></div>
+        <div class="tt-row"><span>거주 적합도</span><strong>${suit}</strong></div>
+      </div>`;
     }
-    html += `<div class="tt-valid ${okCls}">${icon(v.ok && provEnough ? 'check' : 'info')}<span>${escapeHtml(text)}</span></div>`;
   }
+
+  html += buildToolValidityHtml(sim, x, y);
 
   if (state.ui) {
     state.ui.showMapTooltip(html);
@@ -839,6 +965,7 @@ async function loadWorld(seed, opts = {}) {
   state.sim = sim;
   state.activeTool = null;
   state.selectedCivId = null;
+  state.selectedEntity = null;
   state.playing = true; // 새 세계는 항상 살아 움직이는 상태로 시작한다
   state.accumulator = 0;
   state.lastTime = performance.now();
@@ -856,6 +983,7 @@ async function loadWorld(seed, opts = {}) {
   if (r) {
     try {
       if (typeof r.setSelectedCiv === 'function') r.setSelectedCiv(null);
+      if (typeof r.setSelectedEntity === 'function') r.setSelectedEntity(null);
       if (typeof r.setActiveTool === 'function') r.setActiveTool(null);
       if (typeof r.setShowLabels === 'function') r.setShowLabels(state.labelsOn);
       if (typeof r.resize === 'function') r.resize();
@@ -996,6 +1124,11 @@ function onKeydown(e) {
     } else if (state.ui && state.ui.getMobileTab() !== 'map') {
       e.preventDefault();
       state.ui.closeMobilePanel();
+    } else if (state.selectedEntity != null) {
+      // 선택적 동작: 엔티티 인스펙터를 닫고 총람으로 (문명 선택 해제 동작은 기존 그대로)
+      e.preventDefault();
+      selectCiv(null, { source: 'keyboard' });
+      if (state.ui) state.ui.announce('관찰 대상 선택을 해제했습니다.');
     }
     return;
   }
@@ -1182,6 +1315,10 @@ async function init() {
       ui.closeMobilePanel();
     },
     onChronicleClick: (ev) => handleChronicleClick(ev),
+    onFocusEntity: (opts = {}) => {
+      focusEntityAt(opts.kind, opts.x, opts.y);
+      ui.closeMobilePanel();
+    },
     onToolToggle: (toolId) => toggleTool(toolId),
     onCancelTool: () => cancelTool(),
     onMobileTab: () => {
@@ -1213,6 +1350,8 @@ async function init() {
         get state() { return state; },
         get seed() { return state.seed; },
         selectCiv,
+        selectEntity,
+        focusEntityAt,
         setActiveTool,
         setSpeed,
         setPlaying,

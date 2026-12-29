@@ -13,6 +13,7 @@ import {
   MAX_PROVIDENCE, START_PROVIDENCE, PROVIDENCE_REGEN,
   TERRAIN_META, ERAS, getEraForTech, CIV_PALETTE, CIV_NAMES, CITY_NAMES,
   INTERVENTIONS, INTERVENTION_LIST, EVENT_META, EVENT_TYPES, DEFAULT_SEED,
+  BUILDING_TYPES, BUILDING_BY_KEY, LEADER_NAMES,
 } from '../js/config.js';
 import { Simulation, TUNING } from '../js/simulation.js';
 
@@ -86,6 +87,142 @@ function checkEventText(events, names) {
     if (issues.length > 8) break;
   }
   return issues;
+}
+
+/* ------------------------------------------------------------------ */
+/* Living-world helpers (buildings / roads / cohorts / armies)         */
+/* ------------------------------------------------------------------ */
+
+const AGENT_STAT_KEYS = [
+  'buildingsCompleted', 'buildingsDamaged', 'buildingsRepaired', 'roadsCompleted', 'caravanTrips',
+  'campaigns', 'campaignsWon', 'campaignsLost', 'citiesStormed', 'rebellions',
+];
+const MERCHANT_CARGO = ['곡물', '포도주', '직물', '도자기', '무기', '자재'];
+const BUILDING_STATUSES = ['building', 'active', 'damaged', 'ruined'];
+const COHORT_KINDS = ['builder', 'merchant', 'rebel'];
+const ALLOWED_CARGO = ['자재', '곡물', '포도주', '직물', '도자기', '무기', '민병대'];
+
+function buildingFactor(status) {
+  return status === 'active' ? 1 : status === 'damaged' ? 0.5 : 0;
+}
+
+/** Contract capacity formula, recomputed independently from sim state. */
+function calcExpectedCapacity(sim, city, civ, opts = {}) {
+  let housing = 0;
+  let aqueduct = 0;
+  let harbor = 0;
+  for (const b of sim.buildings) {
+    if (b.cityId !== city.id || city.ownerId !== b.civId) continue;
+    const f = buildingFactor(b.status);
+    if (b.type === 'housing') housing += f;
+    else if (b.type === 'aqueduct') aqueduct += f;
+    else if (b.type === 'harbor') harbor += f;
+  }
+  let mult = 1 + TUNING.CAP_ERA * civ.era;
+  if (!opts.ignoreBless && civ._blessUntil > sim.year) mult *= TUNING.BLESS_CAP;
+  if (city.calUntil > sim.year) {
+    mult *= TUNING.CALAMITY_CAP + TUNING.BUILDING_AQUEDUCT_CAL_BONUS * aqueduct;
+  }
+  mult *=
+    1 +
+    TUNING.BUILDING_HOUSING_CAP * housing +
+    TUNING.BUILDING_AQUEDUCT_CAP * aqueduct +
+    TUNING.BUILDING_HARBOR_CAP * harbor;
+  return Math.max(40, Math.round(city.baseCapacity * mult));
+}
+
+/** White-box helper: attach a synthetic building on a unique free land tile. */
+function addTestBuilding(sim, city, civ, typeKey, status = 'active') {
+  const def = BUILDING_BY_KEY[typeKey];
+  assert.ok(def, `addTestBuilding: unknown type ${typeKey}`);
+  let tile = null;
+  for (let i = 0; i < sim.N; i += 1) {
+    if (!sim._land[i] || sim._buildingTileSet.has(i) || sim._cityCenterTiles.has(i)) continue;
+    tile = { tx: i % sim.W, ty: (i / sim.W) | 0 };
+    break;
+  }
+  assert.ok(tile, 'addTestBuilding: free land tile');
+  const b = {
+    id: sim._nextBuildingId++,
+    cityId: city.id,
+    civId: civ.id,
+    type: typeKey,
+    name: def.name,
+    x: tile.tx + 0.5,
+    y: tile.ty + 0.5,
+    tx: tile.tx,
+    ty: tile.ty,
+    status,
+    progress: status === 'active' ? 1 : 0,
+    yearsTotal: 3,
+    builtYear: status === 'active' ? sim.year : null,
+    hp: status === 'active' ? 100 : status === 'damaged' ? 55 : status === 'ruined' ? 15 : 0,
+    maxHp: 100,
+    eraStyle: civ.era,
+    _isRepair: false,
+    _wasRuined: false,
+  };
+  sim._addBuilding(b);
+  return b;
+}
+
+/** White-box helper: add a second city near `civ`'s capital whose straight road samples are land. */
+function addRoadTestCity(sim, world, civ) {
+  const cap = sim.cities[civ.capitalCityId];
+  const W = sim.W;
+  const H = sim.H;
+  for (let r = 4; r <= 11 && r < 12; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = cap.x + dx;
+        const y = cap.y + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const idx = y * W + x;
+        if (!world.land[idx] || sim.tileOwner[idx] !== -1) continue;
+        if (world.suitability[idx] < 0.35) continue;
+        let ok = true;
+        for (const t of [0.25, 0.5, 0.75]) {
+          const sx = Math.floor(cap.x + 0.5 + dx * t);
+          const sy = Math.floor(cap.y + 0.5 + dy * t);
+          if (!world.land[sy * W + sx]) { ok = false; break; }
+        }
+        if (!ok) continue;
+        if (sim._tooCloseToCity(x, y, 3.5)) continue;
+        // Ensure 3x3-ish land around the site for claimed tiles is not required; just found the city.
+        const city = sim._foundCity(civ, x, y, 150, {});
+        for (let k = 0; k < 4; k += 1) sim._claimOne(civ, city.id);
+        sim._recalcCiv(civ);
+        return city;
+      }
+    }
+  }
+  return null;
+}
+
+function checkEntityDetailsShape(d, label, expectedKind) {
+  assert.ok(d && typeof d === 'object', `${label}: details object`);
+  assert.equal(d.kind, expectedKind, `${label}: kind`);
+  assert.ok(Number.isInteger(d.id), `${label}: id integer`);
+  assert.equal(typeof d.title, 'string', `${label}: title string`);
+  assert.ok(d.title.length > 0, `${label}: title non-empty`);
+  assert.equal(typeof d.subtitle, 'string', `${label}: subtitle string`);
+  assert.ok(d.civId === null || (Number.isInteger(d.civId) && d.civId >= 0), `${label}: civId`);
+  assert.ok(Number.isFinite(d.x) && Number.isFinite(d.y), `${label}: x,y finite`);
+  assert.equal(typeof d.status, 'string', `${label}: status string`);
+  assert.ok(d.status.length > 0, `${label}: status non-empty`);
+  assert.ok(['ok', 'info', 'warn', 'bad'].includes(d.statusKind), `${label}: statusKind ${d.statusKind}`);
+  assert.equal(typeof d.note, 'string', `${label}: note string`);
+  assert.ok(d.note.length > 0, `${label}: note non-empty`);
+  assert.ok(d.progress === null || (typeof d.progress === 'object' && typeof d.progress.label === 'string' && d.progress.value >= 0 && d.progress.value <= 1), `${label}: progress shape`);
+  assert.ok(Array.isArray(d.rows) && d.rows.length >= 3 && d.rows.length <= 8, `${label}: rows 3..8 (${Array.isArray(d.rows) ? d.rows.length : 'n/a'})`);
+  for (const r of d.rows) {
+    assert.equal(typeof r.label, 'string', `${label}: row label string`);
+    assert.equal(typeof r.value, 'string', `${label}: row value string`);
+    assert.ok(r.label.length > 0 && r.value.length > 0, `${label}: row non-empty`);
+  }
+  if (d.color !== undefined) assert.match(d.color, /^#[0-9a-f]{6}$/i, `${label}: color hex`);
+  if (d.leaderName !== undefined) assert.equal(typeof d.leaderName, 'string', `${label}: leaderName`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -400,6 +537,288 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
     }
     assert.equal(summary.totalLand, owned, ctx('summary.totalLand === owned tile count'));
   }
+
+  // --- living world: buildings, roads, cohorts, armies, battles, unrest
+  assert.ok(Array.isArray(sim.buildings) && Array.isArray(sim.roads) && Array.isArray(sim.cohorts) && Array.isArray(sim.armies) && Array.isArray(sim.battles), ctx('living-world arrays'));
+  assert.ok(sim.agentStats && typeof sim.agentStats === 'object', ctx('agentStats object'));
+  for (const k of AGENT_STAT_KEYS) {
+    assert.ok(Number.isInteger(sim.agentStats[k]) && sim.agentStats[k] >= 0, ctx(`agentStats.${k} non-negative integer (${sim.agentStats[k]})`));
+  }
+  assert.ok(sim.agentStats.buildingsRepaired <= sim.agentStats.buildingsDamaged, ctx('buildingsRepaired <= buildingsDamaged'));
+  assert.ok(sim.agentStats.citiesStormed <= sim.agentStats.campaignsWon, ctx('citiesStormed <= campaignsWon'));
+  assert.ok(sim.agentStats.campaignsWon + sim.agentStats.campaignsLost <= sim.agentStats.campaigns, ctx('campaign results <= campaigns'));
+  const indepEvents = sim.events.filter((e) => e.type === 'independence').length;
+  assert.equal(sim.agentStats.rebellions, indepEvents, ctx(`agentStats.rebellions === independence events (${sim.agentStats.rebellions} vs ${indepEvents})`));
+  for (const c of active) {
+    assert.ok(c.trade !== undefined && Number.isFinite(c.trade) && c.trade >= 0, ctx(`civ ${c.id} trade finite >= 0`));
+    assert.ok(c.founderLeader === null || LEADER_NAMES.includes(c.founderLeader), ctx(`civ ${c.id} founderLeader valid (${c.founderLeader})`));
+  }
+
+  // Building invariants
+  const buildingTiles = new Map();
+  const cityBuildingTypes = new Set();
+  const cityProjects = new Map();
+  const buildingIds = new Set();
+  for (const b of sim.buildings) {
+    const bb = (msg) => ctx(`building ${b.id}(${b.type}): ${msg}`);
+    assert.ok(Number.isInteger(b.id) && b.id > 0 && !buildingIds.has(b.id), bb('unique integer id'));
+    buildingIds.add(b.id);
+    assert.equal(sim.getBuilding(b.id), b, bb('getBuilding(id) lookup'));
+    assert.ok(BUILDING_BY_KEY[b.type], bb('type in BUILDING_TYPES'));
+    assert.equal(b.name, BUILDING_BY_KEY[b.type].name, bb('name from config'));
+    assert.ok(BUILDING_STATUSES.includes(b.status), bb(`status valid (${b.status})`));
+    assert.ok(b.progress >= 0 && b.progress <= 1, bb(`progress 0..1 (${b.progress})`));
+    assert.ok(b.hp >= 0 && b.hp <= b.maxHp && b.maxHp === 100, bb(`hp 0..100 (${b.hp}/${b.maxHp})`));
+    assert.equal(b.tx, Math.floor(b.x), bb('tx === floor(x)'));
+    assert.equal(b.ty, Math.floor(b.y), bb('ty === floor(y)'));
+    assert.ok(Number.isInteger(b.tx) && b.tx >= 0 && b.tx < W && Number.isInteger(b.ty) && b.ty >= 0 && b.ty < H, bb('tile in bounds'));
+    const idx = b.ty * W + b.tx;
+    assert.equal(world.land[idx], 1, bb('building never on water'));
+    assert.ok(!sim._cityCenterTiles.has(idx), bb('building never on a city-center tile'));
+    const tileKey = `${b.tx},${b.ty}`;
+    assert.equal(buildingTiles.has(tileKey), false, bb(`unique tile (${tileKey})`));
+    buildingTiles.set(tileKey, b.id);
+    const bCity = sim.cities[b.cityId];
+    assert.ok(bCity && bCity.alive, bb('belongs to an alive city'));
+    assert.equal(b.civId, bCity.ownerId, bb('civId follows city owner'));
+    const ctKey = `${b.cityId}:${b.type}`;
+    assert.equal(cityBuildingTypes.has(ctKey), false, bb(`at most one ${b.type} per city ${b.cityId}`));
+    cityBuildingTypes.add(ctKey);
+    if (b.status === 'building') {
+      assert.equal(b.progress < 1 || b._isRepair, true, bb('unfinished project progress < 1'));
+      cityProjects.set(b.cityId, (cityProjects.get(b.cityId) || 0) + 1);
+    }
+    if (b.status === 'active') {
+      assert.ok(Number.isInteger(b.builtYear) && b.builtYear <= year, bb('active building has builtYear <= year'));
+    }
+  }
+  for (const [cid, n] of cityProjects) assert.ok(n <= 1, ctx(`city ${cid} has at most one building project (${n})`));
+  for (const city of sim.cities) {
+    if (!city.alive) continue;
+    const hasHousing = sim.buildings.some((b) => b.cityId === city.id && b.type === 'housing');
+    assert.ok(hasHousing, ctx(`alive city ${city.id} keeps its housing building record`));
+    const owner = sim.civs[city.ownerId];
+    const expectedCap = calcExpectedCapacity(sim, city, owner);
+    assert.ok(Math.abs(city.capacity - expectedCap) <= 1, ctx(`city ${city.id} capacity reflects building/calamity state (${city.capacity} vs ${expectedCap})`));
+  }
+
+  // Road invariants
+  const roadPairs = new Set();
+  const roadIds = new Set();
+  const buildingRoadsPerCiv = new Map();
+  for (const r of sim.roads) {
+    const rr = (msg) => ctx(`road ${r.id}: ${msg}`);
+    assert.ok(Number.isInteger(r.id) && r.id > 0 && !roadIds.has(r.id), rr('unique integer id'));
+    roadIds.add(r.id);
+    assert.equal(sim.getRoad(r.id), r, rr('getRoad(id) lookup'));
+    const a = sim.cities[r.fromCityId];
+    const b = sim.cities[r.toCityId];
+    assert.ok(a && b && a.alive && b.alive && a.id !== b.id, rr('both endpoint cities alive and distinct'));
+    assert.equal(a.ownerId, b.ownerId, rr('endpoints share an owner civilization'));
+    assert.equal(r.civId, a.ownerId, rr('civId matches endpoint owner'));
+    assert.ok(r.status === 'building' || r.status === 'active', rr(`status valid (${r.status})`));
+    assert.ok(r.progress >= 0 && r.progress <= 1, rr(`progress 0..1 (${r.progress})`));
+    assert.ok(r.length > 0 && r.length <= TUNING.ROAD_MAX_LENGTH + 1e-6, rr(`length <= 12 (${r.length})`));
+    assert.ok(Math.abs(r.ax - (a.x + 0.5)) < 1e-9 && Math.abs(r.ay - (a.y + 0.5)) < 1e-9, rr('ax/ay endpoint center'));
+    assert.ok(Math.abs(r.bx - (b.x + 0.5)) < 1e-9 && Math.abs(r.by - (b.y + 0.5)) < 1e-9, rr('bx/by endpoint center'));
+    assert.ok(Number.isInteger(r.yearsTotal) && r.yearsTotal >= 1, rr('yearsTotal'));
+    if (r.status === 'building') {
+      assert.equal(r.builtYear, null, rr('building road builtYear null'));
+      buildingRoadsPerCiv.set(r.civId, (buildingRoadsPerCiv.get(r.civId) || 0) + 1);
+    } else {
+      assert.ok(Number.isInteger(r.builtYear) && r.builtYear <= year, rr('active road builtYear <= year'));
+    }
+    const pairKey = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
+    assert.equal(roadPairs.has(pairKey), false, rr(`unique city pair ${pairKey}`));
+    roadPairs.add(pairKey);
+    for (const t of [0.25, 0.5, 0.75]) {
+      const sx = Math.floor(r.ax + (r.bx - r.ax) * t);
+      const sy = Math.floor(r.ay + (r.by - r.ay) * t);
+      assert.equal(world.land[sy * W + sx], 1, rr(`straight-line sample ${t} is land`));
+    }
+  }
+  for (const [cid, n] of buildingRoadsPerCiv) assert.ok(n <= 1, ctx(`civ ${cid} has at most one building road at a time (${n})`));
+
+  // Cohort invariants
+  const cohortIds = new Set();
+  const merchantsByCity = new Map();
+  let merchantTotal = 0;
+  const rebelsByCiv = new Map();
+  for (const c of sim.cohorts) {
+    const cc = (msg) => ctx(`cohort ${c.id}(${c.kind}): ${msg}`);
+    assert.ok(Number.isInteger(c.id) && c.id > 0 && !cohortIds.has(c.id), cc('unique integer id'));
+    cohortIds.add(c.id);
+    assert.equal(sim.getCohort(c.id), c, cc('getCohort(id) lookup'));
+    assert.ok(COHORT_KINDS.includes(c.kind), cc(`kind valid (${c.kind})`));
+    assert.ok(civExists(sim, c.civId), cc('civId alive'));
+    assert.equal(typeof c.label, 'string', cc('label string'));
+    assert.ok(c.label.length > 0, cc('label non-empty'));
+    assert.ok(c.cargo === null || ALLOWED_CARGO.includes(c.cargo), cc(`cargo allowed (${c.cargo})`));
+    assert.ok(Number.isInteger(c.count) && c.count > 0, cc(`count integer > 0 (${c.count})`));
+    assert.ok(Number.isInteger(c.figures) && c.figures >= 2 && c.figures <= 6, cc(`figures 2..6 (${c.figures})`));
+    assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y) && c.x >= 0 && c.x <= W && c.y >= 0 && c.y <= H, cc('position in map bounds'));
+    assert.ok(Array.isArray(c.path), cc('path array'));
+    for (const p of c.path) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H, cc('path point in bounds'));
+    assert.ok(Number.isFinite(c.speed) && c.speed > 0, cc(`speed > 0 (${c.speed})`));
+    assert.ok(c.phase >= 0 && c.phase <= 1, cc(`phase 0..1 (${c.phase})`));
+    assert.ok(['travel', 'working', 'returning'].includes(c.state), cc(`state valid (${c.state})`));
+    const home = sim.cities[c.homeCityId];
+    assert.ok(home && home.alive && home.ownerId === c.civId, cc('home city alive and owned by cohort civ'));
+    if (c.kind === 'builder') {
+      assert.equal(c.label, '인부', cc('builder label'));
+      assert.equal(c.cargo, '자재', cc('builder cargo'));
+      assert.ok(c.figures >= 2 && c.figures <= 4, cc('builder figures 2..4'));
+      assert.ok(c.count >= 20 && c.count <= 80, cc(`builder count 20..80 (${c.count})`));
+      const hasB = c.targetBuildingId !== null && c.targetBuildingId !== undefined;
+      const hasR = c.targetRoadId !== null && c.targetRoadId !== undefined;
+      assert.ok(hasB !== hasR, cc('builder targets exactly one building or road'));
+      if (c.state !== 'returning') {
+        if (hasB) {
+          const b = sim.getBuilding(c.targetBuildingId);
+          assert.ok(b && b.civId === c.civId && b.status === 'building' && b.cityId === home.id, cc('builder building target is an active project in home city'));
+        } else {
+          const r = sim.getRoad(c.targetRoadId);
+          assert.ok(r && r.civId === c.civId && r.status === 'building', cc('builder road target is a building road'));
+        }
+      } else {
+        assert.ok(c.path.length >= 1, cc('returning builder has home path'));
+      }
+    } else if (c.kind === 'merchant') {
+      assert.equal(c.label, '상인 대상', cc('merchant label'));
+      assert.ok(MERCHANT_CARGO.includes(c.cargo), cc('merchant cargo'));
+      assert.ok(c.figures >= 2 && c.figures <= 3, cc('merchant figures 2..3'));
+      assert.ok(c.count >= 8 && c.count <= 18, cc('merchant count 8..18'));
+      assert.equal(c.state, 'travel', cc('merchant always travelling'));
+      const target = sim.cities[c.targetCityId];
+      const road = sim.getRoad(c.targetRoadId);
+      assert.ok(target && target.alive && target.ownerId === c.civId, cc('merchant target city alive & owned'));
+      assert.notEqual(target.id, home.id, cc('merchant target differs from home'));
+      assert.ok(road && road.status === 'active' && road.civId === c.civId, cc('merchant uses active road of same civ'));
+      assert.ok(
+        (road.fromCityId === home.id && road.toCityId === target.id) ||
+        (road.fromCityId === target.id && road.toCityId === home.id),
+        cc('merchant road connects home & target'),
+      );
+      assert.ok(c.path.length >= 1, cc('merchant has route path'));
+      const dest = c.path[c.path.length - 1];
+      assert.ok(Math.abs(dest.x - (target.x + 0.5)) < 1e-9 && Math.abs(dest.y - (target.y + 0.5)) < 1e-9, cc('merchant path ends at target center'));
+      merchantTotal += 1;
+      merchantsByCity.set(home.id, (merchantsByCity.get(home.id) || 0) + 1);
+      merchantsByCity.set(target.id, (merchantsByCity.get(target.id) || 0) + 1);
+    } else {
+      assert.equal(c.label, '반란 민병대', cc('rebel label'));
+      assert.equal(c.cargo, '민병대', cc('rebel cargo'));
+      assert.ok(c.figures >= 4 && c.figures <= 6, cc('rebel figures 4..6'));
+      assert.ok(c.count >= 100 && c.count <= 300, cc(`rebel count 100..300 (${c.count})`));
+      assert.ok(c.speed >= 1.5 - 1e-9 && c.speed <= 1.8 + 1e-9, cc(`rebel speed 1.5..1.8 (${c.speed})`));
+      assert.ok(LEADER_NAMES.includes(c.leaderName), cc(`rebel leaderName from LEADER_NAMES (${c.leaderName})`));
+      assert.ok(c.state === 'travel' || c.state === 'working', cc('rebel state travel/working'));
+      const target = sim.cities[c.targetCityId];
+      assert.ok(target && target.alive && target.ownerId === c.civId, cc('rebel target city alive & owned by parent'));
+      assert.equal(c.homeCityId, target.id, cc('rebel homeCityId is target'));
+      rebelsByCiv.set(c.civId, (rebelsByCiv.get(c.civId) || 0) + 1);
+    }
+  }
+  for (const [cid, n] of merchantsByCity) assert.ok(n <= 1, ctx(`city ${cid} has at most one merchant cohort (${n})`));
+  assert.ok(merchantTotal <= TUNING.MERCHANT_MAX, ctx(`merchant cohorts <= ${TUNING.MERCHANT_MAX} (${merchantTotal})`));
+  for (const [cid, n] of rebelsByCiv) assert.ok(n <= 1, ctx(`civ ${cid} has at most one rebel cohort at a time (${n})`));
+
+  // Army & battle invariants
+  const armyIds = new Set();
+  const activeArmiesByCiv = new Map();
+  const activeCampaignByWarCiv = new Set();
+  for (const a of sim.armies) {
+    const aa = (msg) => ctx(`army ${a.id}(${a.name}): ${msg}`);
+    assert.ok(Number.isInteger(a.id) && a.id > 0 && !armyIds.has(a.id), aa('unique integer id'));
+    armyIds.add(a.id);
+    assert.equal(sim.getArmy(a.id), a, aa('getArmy(id) lookup'));
+    assert.ok(civExists(sim, a.civId), aa('civId alive'));
+    assert.equal(typeof a.name, 'string', aa('name string'));
+    assert.ok(/^제\d+군단$/.test(a.name), aa(`army name format (${a.name})`));
+    assert.ok(LEADER_NAMES.includes(a.leaderName), aa(`leaderName from LEADER_NAMES (${a.leaderName})`));
+    assert.ok(['marching', 'sieging', 'returning'].includes(a.state), aa(`state valid (${a.state})`));
+    assert.ok(Number.isInteger(a.strength) && a.strength >= 0, aa(`strength non-negative integer (${a.strength})`));
+    assert.ok(Number.isInteger(a.initialStrength) && a.initialStrength > 0, aa(`initialStrength positive integer (${a.initialStrength})`));
+    assert.ok(a.morale >= 0.5 - 1e-9 && a.morale <= 1 + 1e-9, aa(`morale 0.5..1 (${a.morale})`));
+    assert.ok(Number.isFinite(a.x) && a.x >= 0 && a.x <= W && Number.isFinite(a.y) && a.y >= 0 && a.y <= H, aa('position in bounds'));
+    assert.ok(Array.isArray(a.path) && a.path.length >= 1, aa('path array non-empty'));
+    for (const p of a.path) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H, aa('path point in bounds'));
+    assert.ok(Number.isInteger(a.pathIndex) && a.pathIndex >= 0 && a.pathIndex <= a.path.length, aa(`pathIndex 0..path.length (${a.pathIndex}/${a.path.length})`));
+    assert.ok(Number.isInteger(a.figures) && a.figures >= 4 && a.figures <= 8, aa(`figures 4..8 (${a.figures})`));
+    assert.ok(Number.isInteger(a.createdYear) && a.createdYear >= 0 && a.createdYear <= year, aa('createdYear valid'));
+    assert.ok(Number.isFinite(a.speed) && a.speed > 0, aa('speed > 0'));
+    assert.ok(Number.isInteger(a.warKey), aa('warKey integer'));
+    if (a.state === 'returning') {
+      assert.equal(a.battleId, null, aa('returning army has no battle'));
+    } else {
+      activeArmiesByCiv.set(a.civId, (activeArmiesByCiv.get(a.civId) || 0) + 1);
+      const war = sim._wars.get(a.warKey);
+      assert.ok(war, aa('active army belongs to an ongoing war'));
+      const dirKey = `${a.warKey}:${a.civId}`;
+      assert.equal(activeCampaignByWarCiv.has(dirKey), false, aa('one active campaign per war direction'));
+      activeCampaignByWarCiv.add(dirKey);
+      const target = sim.cities[a.targetCityId];
+      assert.ok(target && target.alive && target.ownerId === a.targetCivId, aa('target city alive and owned by targetCivId'));
+      assert.ok(civExists(sim, a.targetCivId), aa('target civ alive'));
+      if (a.state === 'marching') {
+        assert.equal(a.battleId, null, aa('marching army has no battle'));
+      } else {
+        const b = sim.getBattle(a.battleId);
+        assert.ok(b && b.armyId === a.id && b.cityId === a.targetCityId, aa('sieging army has matching battle'));
+      }
+    }
+  }
+  for (const [cid, n] of activeArmiesByCiv) assert.ok(n <= TUNING.ARMY_MAX_ACTIVE_PER_CIV, ctx(`civ ${cid} active armies <= ${TUNING.ARMY_MAX_ACTIVE_PER_CIV} (${n})`));
+
+  const battleIds = new Set();
+  const battleCities = new Set();
+  for (const b of sim.battles) {
+    const bb = (msg) => ctx(`battle ${b.id}: ${msg}`);
+    assert.ok(Number.isInteger(b.id) && b.id > 0 && !battleIds.has(b.id), bb('unique integer id'));
+    battleIds.add(b.id);
+    assert.equal(sim.getBattle(b.id), b, bb('getBattle(id) lookup'));
+    const army = sim.getArmy(b.armyId);
+    const city = sim.cities[b.cityId];
+    assert.ok(army && army.state === 'sieging' && army.battleId === b.id, bb('battle army is sieging with battleId'));
+    assert.equal(army.civId, b.attackerCivId, bb('attackerCivId matches army'));
+    assert.ok(city && city.alive, bb('battle city alive'));
+    assert.equal(city.ownerId, b.defenderCivId, bb('defenderCivId matches city owner'));
+    assert.ok(civExists(sim, b.attackerCivId) && civExists(sim, b.defenderCivId), bb('both battle civs alive'));
+    assert.equal(b.cityId, army.targetCityId, bb('battle city === army target'));
+    assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y), bb('battle x/y finite'));
+    assert.ok(b.progress >= 0 && b.progress < 1, bb(`battle progress 0..<1 (${b.progress})`));
+    assert.ok(Number.isInteger(b.years) && b.years >= 0, bb(`battle years integer >= 0 (${b.years})`));
+    assert.ok(Number.isFinite(b.atkStart) && b.atkStart > 0, bb('atkStart > 0'));
+    assert.ok(Number.isFinite(b.defStart) && b.defStart > 0, bb('defStart > 0'));
+    assert.ok(city.underSiege && city.underSiege.attackerCivId === b.attackerCivId && city.underSiege.armyId === b.armyId && city.underSiege.leaderName === army.leaderName, bb('city.underSiege mirrors battle'));
+    assert.ok(city.underSiege.progress >= 0 && city.underSiege.progress <= 1, bb('city.underSiege.progress 0..1'));
+    assert.equal(battleCities.has(b.cityId), false, bb('at most one battle per city'));
+    battleCities.add(b.cityId);
+  }
+
+  for (const c of sim.cities) {
+    const ccc = (msg) => ctx(`city ${c.id}(${c.name}): ${msg}`);
+    assert.ok(Number.isFinite(c.unrest) && c.unrest >= 0 && c.unrest <= 100, ccc(`unrest 0..100 (${c.unrest})`));
+    assert.ok(Array.isArray(c.unrestReasons) && c.unrestReasons.length <= 4, ccc(`unrestReasons array <= 4 (${Array.isArray(c.unrestReasons) ? c.unrestReasons.length : 'n/a'})`));
+    for (const r of c.unrestReasons) {
+      assert.equal(typeof r, 'string', ccc('unrestReasons entries strings'));
+      assert.ok(r.length > 0, ccc('unrestReasons non-empty strings'));
+    }
+    assert.ok(c.capturedYear === null || (Number.isInteger(c.capturedYear) && c.capturedYear >= 0 && c.capturedYear <= year), ccc(`capturedYear valid (${c.capturedYear})`));
+    if (c.alive) {
+      if (battleCities.has(c.id)) {
+        assert.ok(c.underSiege && Number.isInteger(c.underSiege.armyId), ccc('besieged city has underSiege'));
+      } else {
+        assert.equal(c.underSiege, null, ccc('non-besieged city underSiege null'));
+      }
+    } else {
+      assert.equal(c.underSiege, null, ccc('dead city underSiege null'));
+    }
+  }
+}
+
+function civExists(sim, id) {
+  return Number.isInteger(id) && id >= 0 && id < sim.civs.length && sim.civs[id].alive;
 }
 
 /* ------------------------------------------------------------------ */
@@ -659,9 +1078,21 @@ for (const seed of SEEDS) {
   });
 
   const count = (type) => sim.events.filter((e) => e.type === type).length;
+  // `war` events now cover declarations, campaign launches ("장군 …") and failed campaigns ("원정 실패 — …").
+  // Balance assertions about war frequency count declarations only; campaign counts come from agentStats.
+  const warEventKind = (e) => {
+    if (e.type !== 'war') return null;
+    if (e.title.startsWith('장군 ')) return 'campaign';
+    if (e.title.startsWith('원정 실패 — ')) return 'failure';
+    return 'declaration';
+  };
   const counts = {
     found: count('found'), city: count('city'), era: count('era'), golden: count('golden'),
-    war: count('war'), conquest: count('conquest'), peace: count('peace'), collapse: count('collapse'),
+    war: sim.events.filter((e) => warEventKind(e) === 'declaration').length,
+    warTotal: count('war'),
+    campaignLaunches: sim.events.filter((e) => warEventKind(e) === 'campaign').length,
+    campaignFailures: sim.events.filter((e) => warEventKind(e) === 'failure').length,
+    conquest: count('conquest'), peace: count('peace'), collapse: count('collapse'),
     indep: count('independence'), disaster: count('disaster'), intervene: count('intervene'),
   };
   const alive = sim.getActiveCivs();
@@ -672,7 +1103,7 @@ for (const seed of SEEDS) {
 
   // ---------------- post-run derived metrics (after warm start, year > 100) ----------------
   const eventsAfter = sim.events.filter((e) => e.year > WARM_START_YEARS);
-  const firstWarEv = eventsAfter.find((e) => e.type === 'war');
+  const firstWarEv = eventsAfter.find((e) => warEventKind(e) === 'declaration');
   const firstWarYear = firstWarEv ? firstWarEv.year : null;
   const evYears = Array.from(new Set(eventsAfter.map((e) => e.year))).sort((a, b) => a - b);
   let maxEventGap = 0;
@@ -747,6 +1178,15 @@ for (const seed of SEEDS) {
     assert.ok(counts.war >= 25, `wars happened often enough (${counts.war})`);
     assert.ok(counts.war <= 110, `wars not too frequent (${counts.war})`);
     assert.ok(counts.conquest >= 3, `conquests happened (${counts.conquest})`);
+    assert.equal(sim.agentStats.citiesStormed, counts.conquest, 'every natural conquest was stormed by a real army');
+    assert.equal(sim.agentStats.campaignsWon, counts.conquest, 'stormed cities match won campaigns');
+    assert.ok(sim.agentStats.campaigns >= counts.conquest, `campaigns launched cover stormed cities (${sim.agentStats.campaigns} >= ${counts.conquest})`);
+    assert.equal(counts.campaignLaunches, sim.agentStats.campaigns, 'each campaign launch emits exactly one war event');
+    assert.equal(counts.campaignFailures, sim.agentStats.campaignsLost, 'each failed campaign emits exactly one war event');
+    assert.ok(sim.agentStats.roadsCompleted >= 5, `roads were actually built (${sim.agentStats.roadsCompleted})`);
+    assert.ok(sim.agentStats.buildingsCompleted >= 20, `buildings were actually built (${sim.agentStats.buildingsCompleted})`);
+    assert.ok(sim.buildings.length >= 50, `standing buildings (${sim.buildings.length})`);
+    assert.ok(sim.agentStats.caravanTrips >= 50, `merchant caravans completed trips (${sim.agentStats.caravanTrips})`);
     assert.ok(counts.peace >= 10, `wars ended in peace (${counts.peace})`);
     assert.ok(counts.era >= 10, `era advances (${counts.era})`);
     assert.ok(counts.golden >= 2, `golden ages (${counts.golden})`);
@@ -809,6 +1249,12 @@ for (const seed of SEEDS) {
     max12Streak, max12Range, capRegimeTurns, capEntries, capExits, absorbEvents, naturalSplitEvents, maxBirthGap, maxBirthGapRange, maxEventGap, maxEventGapRange, firstWarYear,
     maxGoldenPerCiv, maxGoldenSameText, goldenConsecutiveSame, maxWarPair, maxWarSameText, suffixCount,
     textIssueCount: textIssues.length,
+    campaigns: sim.agentStats.campaigns, campaignsWon: sim.agentStats.campaignsWon, campaignsLost: sim.agentStats.campaignsLost,
+    citiesStormed: sim.agentStats.citiesStormed, rebellions: sim.agentStats.rebellions,
+    buildings: sim.buildings.length, roads: sim.roads.length, cohorts: sim.cohorts.length,
+    buildingsCompleted: sim.agentStats.buildingsCompleted, buildingsDamaged: sim.agentStats.buildingsDamaged,
+    buildingsRepaired: sim.agentStats.buildingsRepaired, roadsCompleted: sim.agentStats.roadsCompleted,
+    caravanTrips: sim.agentStats.caravanTrips, tradeTotal: alive.reduce((s, c) => s + (c.trade || 0), 0),
   };
   perfRows.push({ seed, msWorld: row.msWorld, msWarm, msRun });
   balanceRows.push(row);
@@ -1046,10 +1492,13 @@ function seedToCap(sim, w) {
     assert.equal(res.effects.x, tile.x);
     assert.equal(res.effects.y, tile.y);
     assert.equal(res.effects.civId, civ.id);
-    // ~30 years later the capacity bonus is gone
+    // ~30 years later the capacity bonus is gone (building multipliers still apply)
     sim.tick(TUNING.BLESS_YEARS + 2);
-    const expected = city.baseCapacity * (1 + TUNING.CAP_ERA * civ.era);
-    assert.ok(Math.abs(city.capacity - expected) <= 1, `blessing expired (${city.capacity} vs ${expected.toFixed(0)})`);
+    assert.ok(civ._blessUntil <= sim.year, 'blessing window expired');
+    if (city.alive && sim.civs[city.ownerId] === civ) {
+      const expected = calcExpectedCapacity(sim, city, civ);
+      assert.ok(Math.abs(city.capacity - expected) <= 1, `blessing expired (${city.capacity} vs ${expected.toFixed(0)})`);
+    }
   });
 
   test('bless overlap (L-07): re-casting extends the remaining blessing by +30 years', () => {
@@ -1075,11 +1524,19 @@ function seedToCap(sim, w) {
     assert.equal(civ._blessUntil, endBefore + 30, 'third cast extends previous end');
     // observable: still boosted at year Y+55 (single cast would have expired at Y+30)
     sim.tick(45); // year Y+55
-    const boosted = Math.round(city.baseCapacity * (1 + TUNING.CAP_ERA * civ.era) * TUNING.BLESS_CAP);
-    assert.ok(Math.abs(city.capacity - boosted) <= 1, `still blessed at Y+55 (${city.capacity} vs ${boosted})`);
+    assert.ok(civ._blessUntil > sim.year, 'still inside extended blessing at Y+55');
+    if (city.alive && sim.civs[city.ownerId] === civ) {
+      const boosted = calcExpectedCapacity(sim, city, civ);
+      const withoutBless = calcExpectedCapacity(sim, city, civ, { ignoreBless: true });
+      assert.ok(boosted > withoutBless, `blessing multiplier raises capacity (${boosted} > ${withoutBless})`);
+      assert.ok(Math.abs(city.capacity - boosted) <= 1, `still blessed at Y+55 (${city.capacity} vs ${boosted})`);
+    }
     sim.tick(36); // year Y+91 > Y+90
-    const normal = Math.round(city.baseCapacity * (1 + TUNING.CAP_ERA * civ.era));
-    assert.ok(Math.abs(city.capacity - normal) <= 1, `blessing expired after extended window (${city.capacity} vs ${normal})`);
+    assert.ok(civ._blessUntil <= sim.year, 'extended blessing expired after Y+90');
+    if (city.alive && sim.civs[city.ownerId] === civ) {
+      const normal = calcExpectedCapacity(sim, city, civ);
+      assert.ok(Math.abs(city.capacity - normal) <= 1, `blessing expired after extended window (${city.capacity} vs ${normal})`);
+    }
     checkState(sim, world, 'after bless overlap', true);
   });
 
@@ -1354,19 +1811,32 @@ function seedToCap(sim, w) {
     assert.equal(r3.ok, false);
     assert.equal(sim.providence, prov1);
     assert.equal(sim.version, ver1);
-    // capacity recovers after 10 years
+    // calamity capacity penalty expires after 10 years (building state still applies)
     sim.tick(TUNING.CALAMITY_YEARS + 1);
-    const expectedBase = city.baseCapacity * (1 + TUNING.CAP_ERA * civ.era);
+    assert.ok(city.calUntil <= sim.year, 'calamity window expired');
     if (civ.alive && city.alive && sim.civs[city.ownerId] === civ) {
-      assert.ok(Math.abs(city.capacity - expectedBase) <= 1, `capacity restored after 10 years (${city.capacity} vs ${expectedBase.toFixed(0)})`);
+      const expectedBase = calcExpectedCapacity(sim, city, civ);
+      assert.ok(Math.abs(city.capacity - expectedBase) <= 1, `capacity reflects buildings after calamity window (${city.capacity} vs ${expectedBase.toFixed(0)})`);
     }
     checkState(sim, world, 'after calamity', true);
   });
 
   test('calamity on a fragile civilization ends the polity but cities, land and people persist through successors', () => {
     const sim = new Simulation(world);
-    // Pick the polity closest to 3 cities (warm-start state has 3-city polities).
-    const civ = sim.getActiveCivs().slice().sort((a, b) => Math.abs(a.cityCount - 3) - Math.abs(b.cityCount - 3) || a.id - b.id)[0];
+    // White-box setup: build a fresh 3-city polity on free fertile land (warm-start polities may hold 4+ cities).
+    const home = findTile((x, y, i) => world.land[i] === 1 && sim.tileOwner[i] === -1 && world.suitability[i] >= 0.5 && nearestCityDist(sim, x, y) >= 6);
+    assert.ok(home, 'setup: found free fertile land for a 3-city test polity');
+    const { civ } = sim._createCiv({ x: home.x, y: home.y, tech: 20, initialPop: 200, initialTiles: 10 });
+    civ.culture = 12; // white-box setup: give the fresh test polity some culture to inherit
+    let extraTries = 0;
+    while (civ.cityIds.length < 3 && extraTries < 12) {
+      extraTries += 1;
+      const site = findTile((x, y, i) => world.land[i] === 1 && sim.tileOwner[i] === -1 && world.suitability[i] >= 0.45 && nearestCityDist(sim, x, y) >= 5);
+      if (!site) break;
+      const extra = sim._foundCity(civ, site.x, site.y, 120, {});
+      for (let k = 0; k < 3; k += 1) sim._claimOne(civ, extra.id);
+    }
+    sim._recalcCiv(civ);
     assert.equal(civ.cityCount, 3, 'setup: 3-city polity');
     civ.stability = 10; // white-box setup: bring stability into collapse range
     const city = sim.getCity(civ.capitalCityId);
@@ -1722,56 +2192,84 @@ function seedToCap(sim, w) {
     checkState(sim, w, 'after conquest collapse', true);
   });
 
-  test('independence split regression: parent survives, fresh color, predecessorId null, default ratios', () => {
+  test('rebellion regression: arriving rebel cohort founds a new polity (leader, ratios, truce, cities, no legacy link)', () => {
     const seed = 70417;
     const w = generateWorld(seed);
     const sim = new Simulation(w);
     let ev = null;
     let parentBefore = null;
+    let rebelsBefore = sim.agentStats.rebellions;
+    let rebStatAtEvent = 0;
     for (let y = 0; y < 1200 && !ev; y += 1) {
       const snap = new Map(sim.getActiveCivs().map((c) => [c.id, {
         cityIds: c.cityIds.slice(),
         successorIds: c.successorIds.slice(),
         predecessorId: c.predecessorId,
       }]));
+      const rb = sim.agentStats.rebellions;
       sim.tick(1);
       ev = sim.events.find((e) => e.year === sim.year && e.type === 'independence');
-      if (ev) parentBefore = snap.get(ev.civId);
+      if (ev) {
+        parentBefore = snap.get(ev.civId);
+        rebStatAtEvent = sim.agentStats.rebellions - rb;
+      }
     }
-    assert.ok(ev, 'found an independence event within 1200 years');
-    assert.ok(parentBefore, 'parent existed before split');
+    assert.ok(ev, 'found an independence (rebellion) event within 1200 years');
+    assert.ok(parentBefore, 'parent existed before uprising');
+    assert.ok(rebStatAtEvent >= 1, 'agentStats.rebellions incremented for the uprising(s) this year');
+    assert.ok(sim.agentStats.rebellions > rebelsBefore);
+    assert.ok(ev.title.startsWith('봉기 — '), `rebellion event uses 봉기 title: ${ev.title}`);
     const parent = sim.civs[ev.civId];
     assert.equal(parent.alive, true, 'parent survives a breakaway');
     assert.ok(parent.cityCount >= 1, 'parent keeps its remaining cities');
     const newIds = ev.involved.slice(1);
-    assert.ok(newIds.length >= 1);
+    assert.equal(newIds.length, 1, 'one new polity per rebel cohort arrival');
     assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, sim.getActiveCivs().length, 'active colors unique after split');
     for (const nid of newIds) {
       const nc = sim.civs[nid];
       assert.equal(nc.alive, true);
       assert.equal(nc.bornYear, sim.year);
-      assert.equal(nc.predecessorId, null, 'independence is not legacy succession');
+      assert.equal(nc.predecessorId, null, 'rebellion is not legacy succession');
       assert.deepEqual(nc.successorIds, []);
-      assert.deepEqual(nc.heirIds, [], 'independence civ starts with empty heirIds');
+      assert.deepEqual(nc.heirIds, [], 'rebel polity starts with empty heirIds');
+      assert.equal(parent.successorIds.includes(nid), false, 'parent.successorIds untouched by rebellion');
       assert.notEqual(nc.colorName, parent.colorName, 'breakaway picks a fresh color');
-      assert.equal(parent.successorIds.includes(nid), false, 'parent.successorIds untouched by independence');
-      assert.ok(nc.cityCount >= 1);
+      assert.ok(LEADER_NAMES.includes(nc.founderLeader), `founderLeader from LEADER_NAMES (${nc.founderLeader})`);
+      assert.ok(nc.trade >= 0 && Number.isFinite(nc.trade), 'new civ has a trade counter');
+      assert.ok(ev.title.includes(nc.founderLeader), 'event title names the rebel leader');
+      assert.ok(ev.title.includes(nc.name), 'event title names the new polity');
+      assert.ok(ev.text.includes('시민군'), 'event text describes the rebel militia');
+      assert.ok(nc.cityCount >= 1 && nc.cityCount <= 3, `new polity holds 1..3 cities (${nc.cityCount})`);
+      assert.ok(parentBefore.cityIds.includes(ev.cityId), 'the rebel target city belonged to the parent before the uprising');
+      assert.equal(parent.cityIds.includes(ev.cityId), false, 'the rebel target city left the parent');
       for (const cid of nc.cityIds) {
         const c = sim.cities[cid];
         assert.equal(c.alive, true);
         assert.equal(c.ownerId, nc.id);
         assert.equal(c.lastOwnerId, parent.id);
         assert.equal(parent.cityIds.includes(cid), false);
+        assert.equal(c.capturedYear, null, 'rebellion city is not marked as conquered territory');
+        assert.equal(c.unrest, TUNING.REBEL_UNREST_AFTER, 'rebellion city unrest eased to 25');
+        assert.ok(sim.buildings.filter((b) => b.cityId === c.id).every((b) => b.civId === nc.id), 'buildings follow the city');
       }
+      assert.ok(nc.cityIds.includes(ev.cityId), 'event target city belongs to the new polity');
       const techRatio = nc.tech / parent.tech;
-      assert.ok(techRatio >= 0.58 - 1e-9 && techRatio <= 0.68 + 1e-9, `default tech ratio 0.58..0.68 (${techRatio.toFixed(3)})`);
-      assert.ok(Math.abs(nc.culture - parent.culture * 0.35) < 1e-9, 'default culture ratio 0.35');
-      assert.ok(nc.stability >= 55 - 1e-9 && nc.stability <= 65 + 1e-9, `default stability 55..65 (${nc.stability})`);
-      assert.equal(nc._graceUntil, sim.year + TUNING.GRACE_YEARS, 'default grace period');
+      assert.ok(techRatio >= TUNING.REBEL_TECH_MIN - 1e-9 && techRatio <= TUNING.REBEL_TECH_MAX + 1e-9, `rebellion tech ratio 0.68..0.80 (${techRatio.toFixed(3)})`);
+      const cultureRatio = nc.culture / parent.culture;
+      assert.ok(cultureRatio >= TUNING.REBEL_CULTURE_MIN - 1e-9 && cultureRatio <= TUNING.REBEL_CULTURE_MAX + 1e-9, `rebellion culture ratio 0.35..0.45 (${cultureRatio.toFixed(3)})`);
+      assert.ok(nc.stability >= TUNING.REBEL_STAB_MIN - 1e-9 && nc.stability <= TUNING.REBEL_STAB_MAX + 1e-9, `rebellion stability 54..64 (${nc.stability})`);
+      const grace = nc._graceUntil - sim.year;
+      assert.ok(grace >= TUNING.REBEL_GRACE_MIN - 1e-9 && grace <= TUNING.REBEL_GRACE_MAX + 1e-9, `rebellion grace 15..22 (${grace})`);
+      const key = sim._pkey(parent.id, nc.id);
+      const truceUntil = sim._truce.get(key);
+      assert.ok(truceUntil >= sim.year + TUNING.REBEL_TRUCE_MIN && truceUntil <= sim.year + TUNING.REBEL_TRUCE_MIN + TUNING.REBEL_TRUCE_RANGE, `parent/new polity truce 25..35y (${truceUntil - sim.year})`);
+      assert.equal(sim._getRelation(parent.id, nc.id), TUNING.REBEL_RELATION, 'parent/new polity relation -18');
+      assert.ok(parent.cityCount >= 1, 'parent retains at least one city');
+      assert.ok(parent.capitalCityId >= 0 && sim.cities[parent.capitalCityId].alive && sim.cities[parent.capitalCityId].ownerId === parent.id, 'parent capital valid after losing cities');
     }
     assert.deepEqual(parent.successorIds, parentBefore.successorIds, 'parent successorIds unchanged');
     assert.equal(parent.predecessorId, parentBefore.predecessorId);
-    assert.ok(parent.cityIds.length < parentBefore.cityIds.length, 'parent lost cities to breakaway');
+    assert.ok(sim.events.filter((e) => e.type === 'independence').every((e) => e.title.startsWith('봉기 — ')), 'natural independences are all rebellions, never legacy random 분열');
     checkState(sim, w, 'after independence', true);
   });
 
@@ -2608,6 +3106,1182 @@ function seedToCap(sim, w) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Section 4c: living world — buildings, roads, cohorts, armies, rebels */
+/* ------------------------------------------------------------------ */
+
+console.log('\n[4c] Living world: construction, infrastructure, campaigns, rebellions');
+
+{
+  const lwWorld = generateWorld(70417);
+
+  test('buildings: starter stock, real construction with builder acceleration, unique land sites, effects & repair', () => {
+    const w = lwWorld;
+    // Starter stock after warm start.
+    const warm = new Simulation(w);
+    for (const city of warm.cities) {
+      if (!city.alive) continue;
+      assert.ok(warm.buildings.some((b) => b.cityId === city.id && b.type === 'housing' && b.status === 'active'), `city ${city.name} starts/remains with active housing`);
+    }
+    for (const civ of warm.getActiveCivs()) {
+      const cap = warm.cities[civ.capitalCityId];
+      const starterExtras = warm.buildings.filter((b) => b.cityId === cap.id && b.type !== 'housing' && b.status === 'active');
+      assert.ok(starterExtras.length >= 1, `${civ.name}'s capital has an era-appropriate starter building`);
+    }
+    const warmZones = new Set(warm.buildings.map((b) => `${b.tx},${b.ty}`));
+    assert.equal(warmZones.size, warm.buildings.length, 'warm-start building tiles are unique');
+    assert.ok(warm.buildings.every((b) => w.land[b.ty * warm.W + b.tx] === 1), 'all warm-start buildings sit on land');
+    assert.ok(warm.buildings.length >= 20, `warm start has several real buildings (${warm.buildings.length})`);
+
+    // Fresh world: project start, builder cohort, working bonus, completion.
+    const s0 = new Simulation(w, { warmStartYears: 0 });
+    const civ = s0.getActiveCivs()[0];
+    const city = s0.cities[civ.capitalCityId];
+    const starters = s0.buildings.filter((b) => b.cityId === city.id);
+    assert.equal(starters.some((b) => b.type === 'housing' && b.status === 'active'), true, 'fresh capital starts with active housing');
+    assert.equal(starters.some((b) => b.type === 'temple' && b.status === 'active'), true, 'dawn-era capital starts with active temple');
+    const proj = s0._startNextBuildingProject(civ, city);
+    assert.ok(proj, 'a new building project starts when the city is below its cap');
+    assert.equal(proj.status, 'building');
+    assert.equal(proj.progress, 0);
+    assert.equal(proj.builtYear, null);
+    assert.ok(w.land[proj.ty * s0.W + proj.tx] === 1, 'project sits on land');
+    assert.ok(!s0._cityCenterTiles.has(proj.ty * s0.W + proj.tx), 'project avoids city centers');
+    // own-city territory preferred when available (starter/claimed tiles).
+    if (s0.cityTile[proj.ty * s0.W + proj.tx] === city.id) assert.equal(s0.tileOwner[proj.ty * s0.W + proj.tx], civ.id);
+    const builder = s0.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === proj.id);
+    assert.ok(builder, 'building project spawns a builder cohort');
+    assert.equal(builder.civId, civ.id);
+    assert.equal(builder.homeCityId, city.id);
+    assert.equal(builder.cargo, '자재');
+    assert.equal(builder.label, '인부');
+    assert.equal(builder.state, 'travel');
+    assert.ok(builder.count >= 20 && builder.count <= 80, `builder count 20..80 (${builder.count})`);
+    assert.ok(builder.figures >= 2 && builder.figures <= 4, 'builder figures 2..4');
+    checkEntityDetailsShape(s0.getEntityDetails('building', proj.id), 'building project details', 'building');
+    assert.equal(s0.getEntityDetails('building', proj.id).status, '공사 중');
+    checkEntityDetailsShape(s0.getEntityDetails('cohort', builder.id), 'builder details (travel)', 'cohort');
+    assert.equal(s0.getEntityDetails('cohort', builder.id).status, '이동 중');
+
+    // Builder working on site gives +35%; construction progressing only while project exists.
+    const speedNoBuilder = s0._constructionSpeed(civ, city, 'building', proj.id, null);
+    assert.equal(s0._hasWorkingBuilder(proj.id, null), false);
+    assert.equal(s0._hasWorkingBuilder(null, proj.id), false);
+    builder.state = 'working';
+    builder.x = proj.x;
+    builder.y = proj.y;
+    builder.path = [];
+    assert.equal(s0._hasWorkingBuilder(proj.id, null), true);
+    const speedWithBuilder = s0._constructionSpeed(civ, city, 'building', proj.id, null);
+    assert.ok(Math.abs(speedWithBuilder - speedNoBuilder * (1 + TUNING.BUILDER_WORK_BONUS)) < 1e-9, `working builder gives +35% (${speedNoBuilder.toFixed(3)} → ${speedWithBuilder.toFixed(3)})`);
+    checkEntityDetailsShape(s0.getEntityDetails('cohort', builder.id), 'builder details (working)', 'cohort');
+    assert.equal(s0.getEntityDetails('cohort', builder.id).status, '작업 중');
+
+    // Advance via real ticks until completion; the project must finish automatically.
+    const pBefore = proj.progress;
+    s0.tick(1);
+    if (proj.status === 'building') assert.ok(proj.progress > pBefore, `project progresses per year (${pBefore} → ${proj.progress})`);
+    let guard = 0;
+    while (proj.status === 'building' && guard < 12) {
+      s0.tick(1);
+      guard += 1;
+    }
+    assert.equal(proj.status, 'active', 'project completes automatically');
+    assert.equal(proj.hp, 100);
+    assert.ok(proj.builtYear > 0 && proj.builtYear <= s0.year, 'completion sets builtYear');
+    assert.equal(proj.progress, 1);
+    assert.ok(s0.agentStats.buildingsCompleted >= 1, 'agentStats.buildingsCompleted incremented');
+    assert.ok(s0.events.some((e) => e.type === 'city' && e.title.includes(city.name) && e.title.includes(proj.name) && e.title.includes('완공')), 'completion emits a city chronicle event');
+    assert.equal(s0.cohorts.some((c) => c.kind === 'builder' && c.targetBuildingId === proj.id && c.state === 'working'), false, 'no builder keeps working after completion');
+    const afterDetails = s0.getEntityDetails('building', proj.id);
+    checkEntityDetailsShape(afterDetails, 'completed building details', 'building');
+    assert.equal(afterDetails.status, '활성');
+    assert.equal(afterDetails.progress, null);
+    // Builder returned home (or is on the way home) and eventually disappears.
+    for (let i = 0; i < 6; i += 1) s0.tick(1);
+    assert.equal(s0.cohorts.some((c) => c.kind === 'builder' && c.targetBuildingId === proj.id), false, 'returning builder disappears after reaching home');
+
+    // Cap: city with a project never starts a second; cap bounds count; each type at most once per city.
+    const list = s0.buildings.filter((b) => b.cityId === city.id);
+    assert.ok(list.length <= s0._buildingCap(civ, city) + 2, `building count stays near cap (${list.length})`);
+    assert.equal(new Set(list.map((b) => b.type)).size, list.length, 'no duplicate type in one city');
+    // Unique tile check across the grown world.
+    const seenTiles = new Set();
+    for (const b of s0.buildings) {
+      const k = `${b.tx},${b.ty}`;
+      assert.equal(seenTiles.has(k), false, `building tile ${k} unique`);
+      seenTiles.add(k);
+    }
+
+    // Capacity effect: housing active → damaged → ruined; expected factors 1 / .5 / 0.
+    const sCap = new Simulation(w, { warmStartYears: 0 });
+    const capCiv = sCap.getActiveCivs()[0];
+    const capCity = sCap.cities[capCiv.capitalCityId];
+    const house = sCap.buildings.find((b) => b.cityId === capCity.id && b.type === 'housing');
+    assert.ok(house && house.status === 'active');
+    sCap._recalcCityCapacity(capCity, capCiv);
+    assert.equal(capCity.capacity, calcExpectedCapacity(sCap, capCity, capCiv));
+    assert.ok(Math.abs(capCity.capacity - Math.round(capCity.baseCapacity * (1 + TUNING.CAP_ERA * capCiv.era) * 1.06)) <= 1, 'active housing = +6% capacity');
+    sCap._damageBuilding(house, false);
+    assert.equal(house.status, 'damaged');
+    sCap._recalcCityCapacity(capCity, capCiv);
+    assert.equal(capCity.capacity, calcExpectedCapacity(sCap, capCity, capCiv));
+    assert.ok(Math.abs(capCity.capacity - Math.round(capCity.baseCapacity * (1 + TUNING.CAP_ERA * capCiv.era) * 1.03)) <= 1, 'damaged housing = +3% capacity');
+    assert.equal(sCap.getEntityDetails('building', house.id).status, '손상');
+    sCap._damageBuilding(house, true);
+    assert.equal(house.status, 'ruined');
+    assert.equal(house.progress, 0);
+    sCap._recalcCityCapacity(capCity, capCiv);
+    assert.equal(capCity.capacity, calcExpectedCapacity(sCap, capCity, capCiv));
+    assert.ok(Math.abs(capCity.capacity - Math.round(capCity.baseCapacity * (1 + TUNING.CAP_ERA * capCiv.era))) <= 1, 'ruined housing gives no capacity bonus');
+    assert.equal(sCap.getEntityDetails('building', house.id).status, '폐허');
+    checkEntityDetailsShape(sCap.getEntityDetails('building', house.id), 'ruined building details', 'building');
+
+    // Research/culture/trade: two identical warm worlds, all buildings of one civ ruined in B.
+    const techA = new Simulation(w);
+    const techB = new Simulation(w);
+    const pickCivId = techA.getActiveCivs().slice().sort((a, b) => {
+      const count = (sim, civ) => sim.buildings.filter((bl) => bl.civId === civ.id && bl.status === 'active' && ['market', 'academy', 'harbor', 'workshop', 'temple'].includes(bl.type)).length;
+      return count(techB, b) - count(techA, a) || a.id - b.id;
+    })[0].id;
+    const civA = techA.civs[pickCivId];
+    const civB = techB.civs[pickCivId];
+    let ruinedCount = 0;
+    for (const bl of techB.buildings) {
+      if (bl.civId === civB.id) {
+        bl.status = 'ruined';
+        bl.progress = 0;
+        bl.hp = 15;
+        techB._invalidateCityMods(bl.cityId);
+        ruinedCount += 1;
+      }
+    }
+    assert.ok(ruinedCount >= 2, 'test setup ruined the civ buildings');
+    for (const cid of civB.cityIds) techB._recalcCityCapacity(techB.cities[cid], civB);
+    const tA0 = { tech: civA.tech, culture: civA.culture, trade: civA.trade, pop: civA.pop };
+    const tB0 = { tech: civB.tech, culture: civB.culture, trade: civB.trade, pop: civB.pop };
+    techA._tickCivEconomy(civA);
+    techB._tickCivEconomy(civB);
+    assert.ok(civA.tech - tA0.tech > civB.tech - tB0.tech + 1e-9, `markets/academies/harbors/workshops boost tech (${(civA.tech - tA0.tech).toFixed(3)} > ${(civB.tech - tB0.tech).toFixed(3)})`);
+    assert.ok(civA.culture - tA0.culture > civB.culture - tB0.culture + 1e-9, `temples/markets/harbors boost culture (${(civA.culture - tA0.culture).toFixed(3)} > ${(civB.culture - tB0.culture).toFixed(3)})`);
+    assert.ok(civA.trade - tA0.trade > civB.trade - tB0.trade + 1e-9, `trade buildings boost yearly trade (${(civA.trade - tA0.trade).toFixed(3)} > ${(civB.trade - tB0.trade).toFixed(3)})`);
+    assert.ok(civA.pop - tA0.pop >= civB.pop - tB0.pop - 1e-9, 'housing capacity does not reduce growth');
+
+    // Temple stability target: identical warm worlds, temples ruined in D; starting from stability 50, C gains more.
+    const socC = new Simulation(w);
+    const socD = new Simulation(w);
+    const socCivId = socC.getActiveCivs().slice().sort((a, b) => {
+      const temples = (sim, civ) => sim.buildings.filter((bl) => bl.civId === civ.id && bl.type === 'temple' && bl.status === 'active').length;
+      return temples(socD, b) - temples(socC, a) || a.id - b.id;
+    })[0].id;
+    const sCiv = socC.civs[socCivId];
+    const dCiv = socD.civs[socCivId];
+    const templeCount = socC.buildings.filter((bl) => bl.civId === sCiv.id && bl.type === 'temple' && bl.status === 'active').length;
+    assert.ok(templeCount >= 1, 'setup: chosen civ has an active temple');
+    for (const bl of socD.buildings) {
+      if (bl.civId === dCiv.id) {
+        bl.status = 'ruined';
+        bl.progress = 0;
+        socD._invalidateCityMods(bl.cityId);
+      }
+    }
+    for (const cid of dCiv.cityIds) socD._recalcCityCapacity(socD.cities[cid], dCiv);
+    sCiv.stability = 50;
+    dCiv.stability = 50;
+    socC._tickCivSociety(sCiv);
+    socD._tickCivSociety(dCiv);
+    assert.ok(sCiv.stability > dCiv.stability, `temple target + stability raises stability (${sCiv.stability.toFixed(2)} > ${dCiv.stability.toFixed(2)})`);
+
+    // Walls: +35% active, half effect damaged, none ruined.
+    const sDef = new Simulation(w, { warmStartYears: 0 });
+    const defCiv = sDef.getActiveCivs()[0];
+    const defCity = sDef.cities[defCiv.capitalCityId];
+    assert.equal(sDef._cityBuildingMods(defCity.id).walls, 0);
+    const baseDef = sDef._cityDefensePower(defCity, defCiv);
+    const walls = addTestBuilding(sDef, defCity, defCiv, 'walls', 'active');
+    assert.equal(sDef._cityBuildingMods(defCity.id).walls, 1);
+    const wallDef = sDef._cityDefensePower(defCity, defCiv);
+    assert.ok(Math.abs(wallDef - baseDef * 1.35) < 1e-6, `active walls = +35% defense (${baseDef.toFixed(1)} → ${wallDef.toFixed(1)})`);
+    sDef._damageBuilding(walls, false);
+    assert.ok(Math.abs(sDef._cityDefensePower(defCity, defCiv) - baseDef * (1 + TUNING.SIEGE_WALL_DEF * 0.5)) < 1e-6, 'damaged walls = half defense bonus');
+    sDef._damageBuilding(walls, true);
+    assert.ok(Math.abs(sDef._cityDefensePower(defCity, defCiv) - baseDef) < 1e-6, 'ruined walls give no defense bonus');
+
+    // Construction speed modifiers: bless +15%, golden +15%, war -20%, workshop +25%, builder +35%.
+    const sS = new Simulation(w, { warmStartYears: 0 });
+    const spCiv = sS.getActiveCivs()[0];
+    const spCity = sS.cities[spCiv.capitalCityId];
+    const spProj = sS._startNextBuildingProject(spCiv, spCity);
+    assert.ok(spProj);
+    assert.equal(sS._roadConnected.size, 0);
+    const baseSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    spCiv._blessUntil = sS.year + 10;
+    const blessSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(blessSpeed - baseSpeed * (1 + TUNING.BUILDING_BLESS_BONUS)) < 1e-9, 'bless speeds construction +15%');
+    spCiv.goldenAgeUntil = sS.year + 10;
+    const goldenBlessSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(goldenBlessSpeed - baseSpeed * (1 + TUNING.BUILDING_BLESS_BONUS + TUNING.BUILDING_GOLDEN_BONUS)) < 1e-9, 'golden age adds +15% construction speed');
+    spCiv._blessUntil = -1;
+    spCiv.goldenAgeUntil = -1;
+    const spBuilder = sS.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === spProj.id);
+    spBuilder.state = 'working';
+    const builderSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(builderSpeed - baseSpeed * (1 + TUNING.BUILDER_WORK_BONUS)) < 1e-9, 'builder working +35%');
+    const savedWars = spCiv.wars;
+    spCiv.wars = [1];
+    const warSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(warSpeed - builderSpeed * (1 - TUNING.BUILDING_WAR_PENALTY)) < 1e-9, 'war slows construction -20%');
+    spCiv.wars = savedWars;
+    const shop = addTestBuilding(sS, spCity, spCiv, 'workshop', 'active');
+    const shopSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(shopSpeed - builderSpeed * (1 + TUNING.BUILDING_WORKSHOP_BONUS)) < 1e-9, 'active workshop +25% city construction');
+    sS._damageBuilding(shop, false);
+    const shopDamagedSpeed = sS._constructionSpeed(spCiv, spCity, 'building', spProj.id, null);
+    assert.ok(Math.abs(shopDamagedSpeed - builderSpeed * (1 + TUNING.BUILDING_WORKSHOP_BONUS * 0.5)) < 1e-9, 'damaged workshop gives half bonus');
+
+    // Auto repair priority: damaged / ruined buildings are repaired before new projects.
+    const sRep = new Simulation(w, { warmStartYears: 0 });
+    const repCiv = sRep.getActiveCivs()[0];
+    const repCity = sRep.cities[repCiv.capitalCityId];
+    const repHouse = sRep.buildings.find((b) => b.cityId === repCity.id && b.type === 'housing');
+    const repTemple = sRep.buildings.find((b) => b.cityId === repCity.id && b.type === 'temple');
+    sRep._damageBuilding(repHouse, false);
+    sRep._damageBuilding(repTemple, true);
+    const repProj = sRep._startNextBuildingProject(repCiv, repCity);
+    assert.equal(repProj.id, repTemple.id, 'ruined building is selected for repair first');
+    assert.equal(repProj.status, 'building');
+    assert.equal(repProj._isRepair, true);
+    assert.equal(repProj.progress, 0);
+    const repBuilder = sRep.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === repProj.id);
+    assert.ok(repBuilder, 'repair spawns a builder cohort');
+    const repairDetail = sRep.getEntityDetails('building', repProj.id);
+    checkEntityDetailsShape(repairDetail, 'repair project details', 'building');
+    assert.equal(repairDetail.status, '복구 공사 중');
+    let repGuard = 0;
+    const repairedBefore = sRep.agentStats.buildingsRepaired;
+    while (repProj.status === 'building' && repGuard < 16) {
+      sRep.tick(1);
+      repGuard += 1;
+    }
+    assert.equal(repProj.status, 'active', 'ruined building is rebuilt');
+    assert.equal(sRep.agentStats.buildingsRepaired, repairedBefore + 1, 'repair completion increments buildingsRepaired');
+    assert.ok(sRep.events.some((e) => e.type === 'city' && e.title.includes('재건') && e.title.includes(repTemple.name)), 'rebuilding a ruin emits a city event');
+  });
+
+  test('roads: construction→active, real economy effects, merchant round trips, ownership sync & cleanup', () => {
+    const w = lwWorld;
+    // Fresh world: add a second city and build the first road through real ticks.
+    const s = new Simulation(w, { warmStartYears: 0 });
+    const civ = s.getActiveCivs()[0];
+    const extra = addRoadTestCity(s, w, civ);
+    assert.ok(extra, 'setup: second city within road range');
+    assert.equal(civ.cityCount, 2);
+    const road = s._startNextRoad(civ);
+    assert.ok(road, 'road project starts');
+    assert.equal(road.status, 'building');
+    assert.equal(road.progress, 0);
+    assert.equal(road.civId, civ.id);
+    assert.ok([road.fromCityId, road.toCityId].includes(extra.id));
+    assert.ok(road.length > 0 && road.length <= 12 + 1e-9, `road length ≤ 12 (${road.length})`);
+    assert.ok(Math.abs(road.ax - (s.cities[road.fromCityId].x + 0.5)) < 1e-9);
+    const roadBuilder = s.cohorts.find((c) => c.kind === 'builder' && c.targetRoadId === road.id);
+    assert.ok(roadBuilder, 'road project spawns a builder cohort');
+    assert.equal(roadBuilder.homeCityId, road.fromCityId);
+    const roadDetail0 = s.getEntityDetails('road', road.id);
+    checkEntityDetailsShape(roadDetail0, 'road project details', 'road');
+    assert.equal(roadDetail0.status, '공사 중');
+    assert.ok(roadDetail0.progress && roadDetail0.progress.label.includes('공사'));
+    const roadEventsBefore = s.events.length;
+    const roadsDoneBefore = s.agentStats.roadsCompleted;
+    let guard = 0;
+    while (road.status === 'building' && guard < 12) {
+      s.tick(1);
+      guard += 1;
+    }
+    assert.equal(road.status, 'active', 'road completes through normal ticks');
+    assert.ok(road.builtYear > 0);
+    assert.equal(road.progress, 1);
+    assert.equal(s.agentStats.roadsCompleted, roadsDoneBefore + 1, 'roadsCompleted incremented');
+    assert.ok(s.events.slice(roadEventsBefore).some((e) => e.type === 'city' && e.title.includes('도로 개통') && e.title.includes(s.cities[road.fromCityId].name) && e.title.includes(s.cities[road.toCityId].name)), 'road completion emits a city event');
+    assert.equal(s.cohorts.some((c) => c.kind === 'builder' && c.targetRoadId === road.id && c.state === 'working'), false, 'road builder stops working after completion');
+    const roadDetail1 = s.getEntityDetails('road', road.id);
+    checkEntityDetailsShape(roadDetail1, 'active road details', 'road');
+    assert.equal(roadDetail1.status, '활성');
+    assert.equal(roadDetail1.progress, null);
+    // One building road per civ at most after ticks.
+    for (let i = 0; i < 8; i += 1) s.tick(1);
+    for (const c of s.getActiveCivs()) {
+      assert.ok(s.roads.filter((r) => r.civId === c.id && r.status === 'building').length <= 1, 'at most one building road per civ');
+    }
+
+    // Economy effects: identical warm worlds, roads of one civ downgraded to building in B.
+    const ecoA = new Simulation(w);
+    const ecoB = new Simulation(w);
+    const roadCivId = ecoA.getActiveCivs().filter((c) => ecoA.roads.some((r) => r.status === 'active' && r.civId === c.id)).sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0].id;
+    const eCivA = ecoA.civs[roadCivId];
+    const eCivB = ecoB.civs[roadCivId];
+    const activeRoadsBefore = ecoA.roads.filter((r) => r.status === 'active' && r.civId === roadCivId).length;
+    assert.ok(activeRoadsBefore >= 1, 'setup: chosen civ has active roads');
+    for (const r of ecoB.roads) {
+      if (r.civId === roadCivId && r.status === 'active') r.status = 'building';
+    }
+    ecoB._roadDirty = true;
+    ecoB._refreshRoadNetworks();
+    ecoA._refreshRoadNetworks();
+    assert.ok(ecoA._roadConnected.size > ecoB._roadConnected.size, 'road network connectivity differs between A and B');
+    const eA0 = { tech: eCivA.tech, culture: eCivA.culture, trade: eCivA.trade, pop: eCivA.pop };
+    const eB0 = { tech: eCivB.tech, culture: eCivB.culture, trade: eCivB.trade, pop: eCivB.pop };
+    ecoA._tickCivEconomy(eCivA);
+    ecoB._tickCivEconomy(eCivB);
+    assert.ok(eCivA.tech - eA0.tech > eCivB.tech - eB0.tech + 1e-9, 'roads boost tech growth (+6%)');
+    assert.ok(eCivA.culture - eA0.culture > eCivB.culture - eB0.culture + 1e-9, 'roads boost culture growth (+6%)');
+    assert.ok(eCivA.trade - eA0.trade > eCivB.trade - eB0.trade + 1e-9, 'roads boost trade');
+    assert.ok(eCivA.pop >= eCivB.pop, 'roads do not reduce population growth');
+
+    // Merchant round trip: force one arrival on a real warm-start merchant.
+    const mSim = new Simulation(w);
+    const allMerchants = mSim.cohorts.filter((c) => c.kind === 'merchant');
+    assert.ok(allMerchants.length >= 1, 'warm start has active merchant caravans');
+    const merchant = allMerchants.find((c) => {
+      const dest = mSim.cities[c.targetCityId];
+      return dest && dest.pop < dest.capacity * 1.04;
+    }) || allMerchants[0];
+    if (mSim.cities[merchant.targetCityId].pop >= mSim.cities[merchant.targetCityId].capacity * 1.05) {
+      mSim.cities[merchant.targetCityId].pop = mSim.cities[merchant.targetCityId].capacity * 0.5;
+    }
+    const mCiv = mSim.civs[merchant.civId];
+    const mDest = mSim.cities[merchant.targetCityId];
+    const oldHome = merchant.homeCityId;
+    const oldTarget = merchant.targetCityId;
+    const oldCargo = merchant.cargo;
+    const oldTrips = merchant.trips || 0;
+    const mTrade = mCiv.trade;
+    const mTech = mCiv.tech;
+    const mCulture = mCiv.culture;
+    const mPop = mDest.pop;
+    const mTrips = mSim.agentStats.caravanTrips;
+    const mDetail0 = mSim.getEntityDetails('cohort', merchant.id);
+    checkEntityDetailsShape(mDetail0, 'merchant details', 'cohort');
+    assert.equal(mDetail0.status, '이동 중');
+    assert.equal(mDetail0.rows.find((r) => r.label === '출발 도시').value, mSim.cities[oldHome].name);
+    // Arrival happens when the path collapses to the current position.
+    merchant.path = [{ x: merchant.x + 0.01, y: merchant.y + 0.01 }];
+    mSim._tickCohorts();
+    assert.equal(merchant.homeCityId, oldTarget, 'merchant turns around: home ← old target');
+    assert.equal(merchant.targetCityId, oldHome, 'merchant turns around: target ← old home');
+    assert.notEqual(merchant.cargo, oldCargo, 'merchant rotates cargo after arrival');
+    assert.ok(MERCHANT_CARGO.includes(merchant.cargo), 'rotated cargo is valid');
+    assert.equal(merchant.trips, oldTrips + 1, 'merchant trip counter increments');
+    assert.ok(mSim.agentStats.caravanTrips >= mTrips + 1, 'agentStats.caravanTrips increments (plus any other arrivals in the same step)');
+    const tradeGain = mCiv.trade - mTrade;
+    assert.ok(tradeGain >= TUNING.MERCHANT_TRADE_MIN - 1e-9, `merchant arrival adds at least +1 trade (${tradeGain.toFixed(2)}; includes simultaneous arrivals)`);
+    assert.ok(mCiv.tech > mTech && mCiv.culture > mCulture, 'merchant arrival adds small tech & culture');
+    assert.ok(mDest.pop > mPop && mDest.pop <= mDest.capacity * 1.05 + 1e-6, 'merchant arrival adds a little population within capacity');
+    const lastPoint = merchant.path[merchant.path.length - 1];
+    const newTarget = mSim.cities[merchant.targetCityId];
+    assert.ok(Math.abs(lastPoint.x - (newTarget.x + 0.5)) < 1e-9 && Math.abs(lastPoint.y - (newTarget.y + 0.5)) < 1e-9, 'merchant return path heads to the swapped target city');
+    // Spawn cap / per-city rule after more caravans move.
+    mSim.tick(80);
+    const merchantList = mSim.cohorts.filter((c) => c.kind === 'merchant');
+    assert.ok(merchantList.length <= TUNING.MERCHANT_MAX, `merchant count respects global cap (${merchantList.length} <= ${TUNING.MERCHANT_MAX})`);
+    assert.ok(TUNING.MERCHANT_MAX >= 40 && TUNING.MERCHANT_MAX <= 60, 'merchant cap tuning in 40..60');
+    assert.ok(merchantList.length >= 3, 'caravans keep operating over time');
+    const cityMerchantCount = new Map();
+    for (const c of merchantList) {
+      for (const cid of [c.homeCityId, c.targetCityId]) cityMerchantCount.set(cid, (cityMerchantCount.get(cid) || 0) + 1);
+    }
+    for (const [cid, n] of cityMerchantCount) assert.ok(n <= 1, `city ${cid} hosts at most one merchant (${n})`);
+
+    // Ownership sync: transferring one endpoint removes the road + cohorts; transferring both re-owns it.
+    const sync1 = new Simulation(w);
+    const syncRoad1 = sync1.roads.find((r) => {
+      const p = sync1.civs[r.civId];
+      return r.status === 'active' && p && p.cityCount >= 3;
+    });
+    assert.ok(syncRoad1, 'setup: road in a 3+ city civ');
+    const p1 = sync1.civs[syncRoad1.civId];
+    const target1 = sync1.cities[syncRoad1.toCityId];
+    const succ1 = sync1._createSuccessorCiv(p1, [target1], { legacy: false });
+    sync1._recalcCiv(p1);
+    assert.equal(sync1.getRoad(syncRoad1.id), null, 'road is removed when its endpoints get different owners');
+    assert.equal(sync1.roads.includes(syncRoad1), false);
+    assert.equal(sync1.cohorts.some((c) => c.targetRoadId === syncRoad1.id), false, 'cohorts tied to removed road are cleaned');
+    assert.ok(sync1.buildings.filter((b) => b.cityId === target1.id).every((b) => b.civId === succ1.id), 'buildings of the ceded city follow the new owner');
+    assert.equal(sync1.getEntityDetails('road', syncRoad1.id), null);
+    checkState(sync1, w, 'after road split ownership', true, false);
+
+    const sync2 = new Simulation(w);
+    const syncRoad2 = sync2.roads.find((r) => {
+      const p = sync2.civs[r.civId];
+      return r.status === 'active' && p && p.cityCount >= 3 && r.toCityId !== p.capitalCityId && r.fromCityId !== p.capitalCityId;
+    });
+    assert.ok(syncRoad2, 'setup: road between two non-capital cities');
+    const p2 = sync2.civs[syncRoad2.civId];
+    const a2 = sync2.cities[syncRoad2.fromCityId];
+    const b2 = sync2.cities[syncRoad2.toCityId];
+    const succ2 = sync2._createSuccessorCiv(p2, [a2, b2], { legacy: false });
+    sync2._recalcCiv(p2);
+    assert.equal(sync2.getRoad(syncRoad2.id), syncRoad2, 'road survives when both endpoints move to the same new owner');
+    assert.equal(syncRoad2.civId, succ2.id, 'road civId re-owned to the common new owner');
+    assert.equal(syncRoad2.status, 'active');
+    checkState(sync2, w, 'after road common-owner transfer', true, false);
+
+    // Road lost while still under construction cleans its builder too.
+    const sync3 = new Simulation(w, { warmStartYears: 0 });
+    const p3 = sync3.getActiveCivs()[0];
+    const extra3 = addRoadTestCity(sync3, w, p3);
+    assert.ok(extra3);
+    const road3 = sync3._startNextRoad(p3);
+    assert.ok(road3 && road3.status === 'building');
+    assert.ok(sync3.cohorts.some((c) => c.kind === 'builder' && c.targetRoadId === road3.id));
+    sync3._createSuccessorCiv(p3, [extra3], { legacy: false });
+    sync3._recalcCiv(p3);
+    assert.equal(sync3.getRoad(road3.id), null, 'unfinished road is removed on border change');
+    assert.equal(sync3.cohorts.some((c) => c.kind === 'builder' && c.targetRoadId === road3.id), false, 'builder cohort cleaned with unfinished road');
+    checkState(sync3, w, 'after unfinished road removed', true, false);
+  });
+
+  function createCampaignScenario(seed = 70417) {
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    let pair = null;
+    let guard = 0;
+    while (!pair && guard < 80) {
+      if (guard > 0) sim.tick(1);
+      guard += 1;
+      const acts = sim.getActiveCivs();
+      for (const A of acts) {
+        for (const B of acts) {
+          if (A.id === B.id) continue;
+          const target = sim._pickConquestTarget(A, B, null);
+          if (target && target.alive && target.ownerId === B.id) {
+            pair = { A, B, target };
+            break;
+          }
+        }
+        if (pair) break;
+      }
+    }
+    assert.ok(pair, `campaign scenario: reachable target exists within ${guard} years`);
+    const { A: winner, B: loser, target } = pair;
+    const popsBefore = new Map(winner.cityIds.map((cid) => [cid, sim.cities[cid].pop]));
+    const acts = sim.getActiveCivs();
+    const key = sim._pkey(winner.id, loser.id);
+    if (!sim._wars.has(key)) {
+      sim._declareWar(winner, loser, false, new Map(acts.map((c, i) => [c.id, i])), acts.length);
+    }
+    const war = sim._wars.get(key);
+    assert.ok(war, 'campaign scenario: war exists');
+    war.startYear = sim.year - 1;
+    war.endBy = sim.year + 30;
+    // Score sign is canonical (positive = war.a winning); make the chosen winner the favoured side.
+    war.score = (winner.id === war.a ? 1 : -1) * (TUNING.CONQUEST_SCORE + 3);
+    war.conquests = war.conquests || 0;
+    const eventsBefore = sim.events.length;
+    const statsBefore = sim.agentStats.campaigns;
+    sim._tickWars();
+    const army = sim.armies.find((a) => a.civId === winner.id && a.warKey === key);
+    assert.ok(army, 'campaign scenario: _tickWars launches a real army');
+    const src = sim.cities[army.homeCityId];
+    const srcPopBefore = popsBefore.get(src.id);
+    const levy = Math.min(
+      TUNING.ARMY_LEVY_MAX,
+      Math.max(
+        TUNING.ARMY_LEVY_MIN,
+        Math.round(srcPopBefore * TUNING.ARMY_LEVY_RATIO + winner.era * TUNING.ARMY_LEVY_ERA + TUNING.ARMY_LEVY_BASE),
+      ),
+    );
+    return { w, sim, winner, loser, target, src, army, war, key, levy, srcPopBefore, eventsBefore, statsBefore, guard };
+  }
+
+  test('armies: score threshold launches a real campaign (no instant conquest), A* march, siege, capture, loot/buildings & return', () => {
+    const w = lwWorld;
+    const sNoWar = new Simulation(w, { warmStartYears: 0 });
+    const noWarCivs = sNoWar.getActiveCivs();
+    assert.equal(sNoWar._launchCampaign(noWarCivs[0], noWarCivs[1], { score: TUNING.CONQUEST_SCORE }), false, 'no campaign without an actual war');
+
+    const sc = createCampaignScenario();
+    const { sim, winner, loser, target, src, army, war, key, levy, srcPopBefore, eventsBefore, statsBefore } = sc;
+    assert.equal(sim.agentStats.campaigns, statsBefore + 1, 'agentStats.campaigns incremented');
+    assert.equal(sim.cities[target.id].ownerId, loser.id, 'no instant conquest when score reaches threshold');
+    assert.equal(sim.events.slice(eventsBefore).filter((e) => e.type === 'conquest').length, 0, 'threshold launch emits no conquest yet');
+    assert.ok(sim.events.slice(eventsBefore).some((e) => e.type === 'war' && e.title.startsWith('장군 ')), 'campaign launch emits a war event');
+    assert.ok(war.endBy >= sim.year + 10, 'war endBy extended by at least 10y');
+    assert.ok(war.score <= TUNING.CONQUEST_SCORE + 1e-9, `war score capped at threshold while campaign is active (${war.score})`);
+
+    assert.equal(army.civId, winner.id);
+    assert.equal(army.targetCivId, loser.id);
+    assert.equal(army.targetCityId, target.id);
+    assert.equal(army.homeCityId, src.id);
+    assert.equal(army.warKey, key);
+    assert.equal(army.strength, levy, `levy formula (${army.strength} === ${levy})`);
+    assert.equal(army.initialStrength, levy);
+    assert.ok(army.morale >= 0.5 && army.morale <= 1, 'initial morale 0.5..1');
+    assert.equal(army.state, 'marching');
+    assert.equal(army.battleId, null);
+    assert.equal(army.createdYear, sim.year);
+    assert.equal(army.pathIndex, 1);
+    assert.equal(army.figures, Math.min(8, Math.max(4, Math.round(levy / 35))), 'figures = clamp(round(strength/35), 4, 8)');
+    assert.ok(LEADER_NAMES.includes(army.leaderName), 'leader from LEADER_NAMES');
+    assert.match(army.name, /^제\d+군단$/);
+    assert.ok(army.speed >= TUNING.ARMY_SPEED_BASE - 1e-9, 'army speed set');
+    assert.ok(Math.abs(src.pop - Math.max(30, srcPopBefore - levy * TUNING.ARMY_LEVY_COST)) < 1e-6, `source city pop decremented by levy*0.85 (${srcPopBefore.toFixed(1)} → ${src.pop.toFixed(1)})`);
+    assert.ok(army.path.length >= 2, 'path has start and end');
+    assert.ok(Math.abs(army.path[0].x - (src.x + 0.5)) < 1e-9 && Math.abs(army.path[0].y - (src.y + 0.5)) < 1e-9, 'path starts at source center');
+    const lastWp = army.path[army.path.length - 1];
+    assert.ok(Math.abs(lastWp.x - (target.x + 0.5)) < 1e-9 && Math.abs(lastWp.y - (target.y + 0.5)) < 1e-9, 'path ends at target center');
+    for (let i = 1; i < army.path.length; i += 1) {
+      const dx = Math.abs(army.path[i].x - army.path[i - 1].x);
+      const dy = Math.abs(army.path[i].y - army.path[i - 1].y);
+      assert.ok(dx <= 1 + 1e-9 && dy <= 1 + 1e-9 && dx + dy > 0, 'A* moves to an adjacent tile per step');
+      assert.ok(Math.abs((army.path[i].x % 1) - 0.5) < 1e-9 && Math.abs((army.path[i].y % 1) - 0.5) < 1e-9, 'waypoints are tile centers');
+    }
+    const cornerPath = sim._findArmyPath(0, 0, sim.W - 1, sim.H - 1);
+    assert.ok(Array.isArray(cornerPath) && cornerPath.length > 50, 'A* crosses the whole map with all tile types passable');
+    assert.ok(Math.abs(cornerPath[0].x - 0.5) < 1e-9 && Math.abs(cornerPath[cornerPath.length - 1].x - (sim.W - 0.5)) < 1e-9, 'corner path endpoints');
+    const launchEv = sim.events.slice(eventsBefore).find((e) => e.type === 'war' && e.title.startsWith('장군 '));
+    assert.ok(launchEv && launchEv.title.includes(army.leaderName) && launchEv.title.includes(army.name) && launchEv.title.includes(target.name), 'launch event names general, army and target');
+    assert.ok(launchEv.text.includes(String(levy)) && launchEv.text.includes(winner.name), 'launch text includes levy and civilization');
+    assert.equal(launchEv.importance, 2);
+    assert.equal(sim.getEntityDetails('army', army.id).status, '행군 중');
+    checkEntityDetailsShape(sim.getEntityDetails('army', army.id), 'marching army details', 'army');
+    assert.equal(sim._launchCampaign(winner, loser, war), false, 'a second campaign in the same war direction is refused while one is active');
+    const peaceBefore = sim.events.filter((e) => e.type === 'peace').length;
+    war.endBy = sim.year;
+    sim._tickWars();
+    assert.ok(sim._wars.has(key), 'active campaign defers peace even past endBy');
+    assert.equal(sim.events.filter((e) => e.type === 'peace').length, peaceBefore, 'no peace event during active campaign');
+    war.endBy = sim.year + 20;
+
+    army.strength = Math.max(army.strength, 420);
+    army.initialStrength = army.strength;
+    const startPos = { x: army.x, y: army.y };
+    let moved = false;
+    let guard = 0;
+    while (army.state === 'marching' && guard < 40) {
+      sim._tickArmies();
+      guard += 1;
+      if (!sim.armies.includes(army)) break;
+      if (army.x !== startPos.x || army.y !== startPos.y) moved = true;
+    }
+    assert.ok(moved, 'army actually moved along its path');
+    assert.equal(army.state, 'sieging', 'army begins siege on arrival');
+    assert.ok(army.battleId !== null, 'army.battleId set when besieging');
+    const battle = sim.getBattle(army.battleId);
+    assert.ok(battle, 'battle created');
+    assert.equal(battle.armyId, army.id);
+    assert.equal(battle.attackerCivId, winner.id);
+    assert.equal(battle.defenderCivId, loser.id);
+    assert.equal(battle.cityId, target.id);
+    assert.equal(battle.progress, 0);
+    assert.equal(battle.years, 0);
+    assert.equal(battle.atkStart, army.strength);
+    assert.ok(battle.defStart > 0);
+    assert.equal(Math.floor(battle.x), target.x);
+    assert.equal(Math.floor(battle.y), target.y);
+    assert.ok(target.underSiege && target.underSiege.attackerCivId === winner.id && target.underSiege.armyId === army.id && target.underSiege.leaderName === army.leaderName, 'city.underSiege populated');
+    checkEntityDetailsShape(sim.getEntityDetails('army', army.id), 'sieging army details', 'army');
+    assert.equal(sim.getEntityDetails('army', army.id).status, '공성 중');
+    assert.equal(sim.getEntityDetails('army', army.id).progress.label, '공성 진행률');
+    const bDetails = sim.getEntityDetails('battle', battle.id);
+    checkEntityDetailsShape(bDetails, 'battle details', 'battle');
+    assert.equal(bDetails.status, '공성 중');
+    assert.equal(bDetails.leaderName, army.leaderName);
+    const bByArmy = sim.getEntityDetails('battle', army.id);
+    assert.ok(bByArmy && bByArmy.id === battle.id, 'getEntityDetails("battle", armyId) resolves the active battle');
+
+    const prog0 = battle.progress;
+    const str0 = army.strength;
+    const pop0 = target.pop;
+    sim._tickArmies();
+    assert.equal(army.state, 'sieging', 'battle should still be running after the first round');
+    assert.ok(battle.progress > prog0, 'siege progress increases each round');
+    assert.ok(army.strength < str0, 'attacker loses troops in siege');
+    assert.ok(target.pop < pop0, 'siege inflicts civilian/population damage');
+    assert.equal(battle.years, 1, 'battle.years increments');
+    assert.ok(army.morale >= 0.5 && army.morale <= 1, 'morale stays in 0.5..1');
+    assert.ok(Math.abs(target.underSiege.progress - Math.min(1, battle.progress)) < 1e-9, 'underSiege.progress tracks battle');
+
+    const activeBldBefore = sim.buildings.filter((b) => b.cityId === target.id && b.status === 'active').length;
+    const dmgBefore = sim.agentStats.buildingsDamaged;
+    const stormedBefore = sim.agentStats.citiesStormed;
+    const wonBefore = sim.agentStats.campaignsWon;
+    const conqBefore = sim.events.filter((e) => e.type === 'conquest').length;
+    const sign = war.a === winner.id ? 1 : -1;
+    let lastScoreBefore = war.score;
+    let rounds = 0;
+    while (sim.cities[target.id].ownerId === loser.id && rounds < 16) {
+      lastScoreBefore = war.score;
+      sim._tickArmies();
+      rounds += 1;
+    }
+    assert.equal(sim.cities[target.id].ownerId, winner.id, 'city is captured only after siege rounds');
+    assert.ok(rounds >= 1 && rounds < 15, `capture happened after several rounds (${rounds})`);
+    assert.equal(target.lastOwnerId, loser.id);
+    assert.equal(target.capturedYear, sim.year, 'capturedYear recorded');
+    assert.equal(target.underSiege, null, 'underSiege cleared after capture');
+    assert.equal(sim.getBattle(battle.id), null, 'battle removed after capture');
+    assert.equal(sim.agentStats.citiesStormed, stormedBefore + 1);
+    assert.equal(sim.agentStats.campaignsWon, wonBefore + 1);
+    assert.equal(sim.events.filter((e) => e.type === 'conquest').length, conqBefore + 1);
+    if (activeBldBefore > 0) {
+      assert.ok(sim.agentStats.buildingsDamaged > dmgBefore, 'some active buildings are damaged/ruined on capture');
+      assert.ok(sim.buildings.some((b) => b.cityId === target.id && (b.status === 'damaged' || b.status === 'ruined')), 'captured city has damaged/ruined building(s)');
+    }
+    assert.ok(sim.buildings.filter((b) => b.cityId === target.id).every((b) => b.civId === winner.id), 'buildings follow captured city owner');
+    assert.ok(target.unrest >= TUNING.UNREST_CAPTURE_BONUS - 1e-9, `captured city unrest rises (${target.unrest})`);
+    const expectedScoreVal = lastScoreBefore - sign * TUNING.CONQUEST_SCORE;
+    const expectedMag = Math.round(Math.abs(expectedScoreVal) * 100) / 100;
+    const expectedScore = expectedMag === 0 ? 0 : Math.sign(expectedScoreVal) * expectedMag;
+    assert.ok(Math.abs(war.score - expectedScore) < 0.011, `capture subtracts CONQUEST_SCORE toward the winner (${war.score} vs ${expectedScore})`);
+    const conqEv = sim.events.filter((e) => e.type === 'conquest' && e.cityId === target.id).slice(-1)[0];
+    assert.ok(conqEv, 'conquest event emitted');
+    assert.ok(conqEv.title.includes('장군') && conqEv.title.includes(army.leaderName) && conqEv.title.includes(army.name) && conqEv.title.includes(target.name), `conquest event names general/army/city: ${conqEv.title}`);
+    assert.ok(conqEv.text.includes(army.leaderName) && conqEv.text.includes(target.name), 'conquest text names general & city');
+    assert.ok(conqEv.involved.includes(winner.id) && conqEv.involved.includes(loser.id));
+
+    if (sim.armies.includes(army)) {
+      assert.equal(army.state, 'returning', 'army turns home after capture');
+      assert.equal(army.battleId, null);
+      checkEntityDetailsShape(sim.getEntityDetails('army', army.id), 'returning army details', 'army');
+      assert.equal(sim.getEntityDetails('army', army.id).status, '귀환 중');
+    }
+    const home = sim.cities[army.homeCityId];
+    sim._recalcCityCapacity(home, winner);
+    const homePopBefore = home.pop;
+    const homeCap = home.capacity * 1.05;
+    const back = Math.floor(army.strength * TUNING.ARMY_RETURN_FRACTION);
+    let retGuard = 0;
+    while (sim.armies.includes(army) && retGuard < 50) {
+      sim._tickArmies();
+      retGuard += 1;
+    }
+    assert.equal(sim.armies.includes(army), false, 'army removed after returning home');
+    assert.equal(sim.getArmy(army.id), null);
+    assert.equal(sim.getEntityDetails('army', army.id), null);
+    const expectedHomePop = homePopBefore + back <= homeCap ? homePopBefore + back : Math.max(homePopBefore, homeCap);
+    assert.ok(Math.abs(home.pop - expectedHomePop) < 1e-6, `half of surviving troops return to home population (${home.pop} vs ${expectedHomePop})`);
+    checkState(sim, w, 'after army capture + return', true, false);
+    const anyCityBld = sim.buildings.find((b) => b.cityId === target.id);
+    if (anyCityBld) checkEntityDetailsShape(sim.getEntityDetails('building', anyCityBld.id), 'post-conquest building details', 'building');
+  });
+
+  test('armies: retreat on weakness and stalemate (war score shifts, failure event, return), and peace sends armies home', () => {
+    const w = lwWorld;
+    const helperMarchToSiege = (sc) => {
+      let g = 0;
+      while (sc.army.state === 'marching' && g < 40) {
+        sc.sim._tickArmies();
+        g += 1;
+      }
+      assert.equal(sc.army.state, 'sieging', 'helper: army reaches siege');
+      return sc.sim.getBattle(sc.army.battleId);
+    };
+
+    const scA = createCampaignScenario();
+    const battleA = helperMarchToSiege(scA);
+    const signA = scA.war.a === scA.winner.id ? 1 : -1;
+    scA.army.strength = 25;
+    scA.army.initialStrength = 100;
+    const lostBeforeA = scA.sim.agentStats.campaignsLost;
+    const failEvBeforeA = scA.sim.events.filter((e) => e.type === 'war' && e.title.startsWith('원정 실패 — ')).length;
+    const scoreBeforeA = scA.war.score;
+    let gA = 0;
+    while (scA.army.state === 'sieging' && gA < 6) {
+      scA.sim._tickArmies();
+      gA += 1;
+    }
+    assert.equal(scA.army.state, 'returning', 'weakened army retreats');
+    assert.equal(scA.army.battleId, null);
+    assert.equal(scA.sim.getBattle(battleA.id), null, 'retreat removes the battle');
+    assert.equal(scA.target.underSiege, null, 'retreat clears city.underSiege');
+    assert.equal(scA.sim.agentStats.campaignsLost, lostBeforeA + 1, 'campaignsLost incremented on retreat');
+    const failA = scA.sim.events.filter((e) => e.type === 'war' && e.title.startsWith('원정 실패 — '));
+    assert.equal(failA.length, failEvBeforeA + 1, 'retreat emits one war failure event');
+    const failEvA = failA[failA.length - 1];
+    assert.equal(failEvA.importance, 2);
+    assert.ok(failEvA.title.includes(scA.army.leaderName) && failEvA.title.includes(scA.army.name) && failEvA.title.includes(scA.target.name), 'failure event names general, army, city');
+    assert.deepEqual(failEvA.involved, [scA.winner.id, scA.loser.id]);
+    const expA = scoreBeforeA - signA * TUNING.SIEGE_RETREAT_LOSS;
+    const expAMag = Math.round(Math.abs(expA) * 100) / 100;
+    assert.ok(Math.abs(scA.war.score - (expAMag === 0 ? 0 : Math.sign(expA) * expAMag)) < 0.011, `retreat shifts war score toward the loser (${scA.war.score} vs ${expA})`);
+    checkEntityDetailsShape(scA.sim.getEntityDetails('army', scA.army.id), 'retreating army details', 'army');
+    assert.equal(scA.sim.getEntityDetails('army', scA.army.id).status, '귀환 중');
+    let gA2 = 0;
+    while (scA.sim.armies.includes(scA.army) && gA2 < 50) {
+      scA.sim._tickArmies();
+      gA2 += 1;
+    }
+    assert.equal(scA.sim.armies.includes(scA.army), false, 'retreated army eventually returns and disbands');
+    checkState(scA.sim, w, 'after weak retreat', true, false);
+
+    const scB = createCampaignScenario();
+    const battleB = helperMarchToSiege(scB);
+    scB.army.strength = Math.max(scB.army.strength, 420);
+    scB.army.initialStrength = scB.army.strength;
+    battleB.progress = 0;
+    battleB.years = TUNING.SIEGE_MAX_YEARS;
+    scB.target.underSiege.progress = 0;
+    const signB = scB.war.a === scB.winner.id ? 1 : -1;
+    const lostBeforeB = scB.sim.agentStats.campaignsLost;
+    const scoreBeforeB = scB.war.score;
+    scB.sim._tickArmies();
+    assert.equal(scB.army.state, 'returning', 'stalled siege retreats');
+    assert.equal(scB.sim.agentStats.campaignsLost, lostBeforeB + 1);
+    assert.equal(scB.sim.getBattle(battleB.id), null);
+    assert.equal(scB.target.underSiege, null);
+    assert.ok(scB.sim.events.some((e) => e.type === 'war' && e.title.startsWith('원정 실패 — ') && e.title.includes(scB.target.name)), 'stalemate failure event');
+    const expB = scoreBeforeB - signB * TUNING.SIEGE_RETREAT_LOSS;
+    const expBMag = Math.round(Math.abs(expB) * 100) / 100;
+    assert.ok(Math.abs(scB.war.score - (expBMag === 0 ? 0 : Math.sign(expB) * expBMag)) < 0.011, 'stalemate retreat shifts war score');
+
+    const scP = createCampaignScenario();
+    const battleP = helperMarchToSiege(scP);
+    const lostBeforeP = scP.sim.agentStats.campaignsLost;
+    const failureBeforeP = scP.sim.events.filter((e) => e.type === 'war' && e.title.startsWith('원정 실패 — ')).length;
+    const peaceBeforeP = scP.sim.events.filter((e) => e.type === 'peace').length;
+    scP.sim._makePeace(scP.war, '중재');
+    assert.equal(scP.sim._wars.has(scP.key), false, 'peace removes the war');
+    assert.equal(scP.sim.events.filter((e) => e.type === 'peace').length, peaceBeforeP + 1, 'peace event emitted');
+    assert.equal(scP.sim.getBattle(battleP.id), null, 'peace removes the battle');
+    assert.equal(scP.target.underSiege, null, 'peace clears siege state');
+    assert.equal(scP.army.state, 'returning', 'peace turns the army home');
+    assert.equal(scP.army.battleId, null);
+    assert.equal(scP.sim.agentStats.campaignsLost, lostBeforeP, 'peace does not count as a failed campaign');
+    assert.equal(scP.sim.events.filter((e) => e.type === 'war' && e.title.startsWith('원정 실패 — ')).length, failureBeforeP, 'peace emits no failure event');
+    const truceUntilP = scP.sim._truce.get(scP.key);
+    assert.ok(truceUntilP >= scP.sim.year + 30, 'arbitrated peace gives a long truce');
+    checkEntityDetailsShape(scP.sim.getEntityDetails('army', scP.army.id), 'peace-returning army details', 'army');
+    assert.equal(scP.sim.getEntityDetails('army', scP.army.id).status, '귀환 중');
+    let gP = 0;
+    while (scP.sim.armies.includes(scP.army) && gP < 50) {
+      scP.sim._tickArmies();
+      gP += 1;
+    }
+    assert.equal(scP.sim.armies.includes(scP.army), false, 'peace-returned army disbands at home');
+    checkState(scP.sim, w, 'after peace return', true, false);
+  });
+
+  test('unrest: real causes & relief (captured city, war fatigue, low stability, temple, calamity, siege, overcrowding, overextension)', () => {
+    const w = lwWorld;
+    const s1 = new Simulation(w);
+    const pickCity = (sim, civ) => sim.cities[civ.cityIds.find((cid) => {
+      const c = sim.cities[cid];
+      return !c.isCapital && sim.buildings.some((b) => b.cityId === c.id && b.type === 'temple' && b.status === 'active');
+    })];
+    const civ1 = s1.getActiveCivs().find((c) => !!pickCity(s1, c));
+    assert.ok(civ1, 'setup: a non-capital city with active temple exists');
+    const city1 = pickCity(s1, civ1);
+    const someOtherCiv = s1.getActiveCivs().find((c) => c.id !== civ1.id);
+    city1.capturedYear = s1.year;
+    city1.lastOwnerId = someOtherCiv.id;
+    city1.unrest = 0;
+    s1._tickUnrest(civ1);
+    const capReasons = city1.unrestReasons.join(' | ');
+    assert.ok(city1.unrestReasons.some((r) => r.startsWith('정복지의 불만 +')), `captured city reason appears: ${capReasons}`);
+    const capVal = Number(city1.unrestReasons.find((r) => r.startsWith('정복지의 불만 +')).split('+')[1]);
+    assert.ok(capVal >= 24 && capVal <= 25, `captured-city unrest ≈ +25 (${capVal})`);
+    assert.ok(city1.unrestReasons.some((r) => r.startsWith('사원의 위안 -')), `temple relief reason appears: ${capReasons}`);
+    assert.ok(city1.unrestReasons.length <= 4, 'unrestReasons max 4');
+    const temple = s1.buildings.find((b) => b.cityId === city1.id && b.type === 'temple' && b.status === 'active');
+    const beforeDamage = city1.unrest;
+    s1._damageBuilding(temple, false);
+    s1._tickUnrest(civ1);
+    assert.ok(city1.unrest >= beforeDamage + 3, `damaged temple raises unrest (${beforeDamage} → ${city1.unrest})`);
+    assert.ok(city1.unrestReasons.every((r) => typeof r === 'string' && r.length > 0));
+    s1._damageBuilding(temple, true);
+    s1._tickUnrest(civ1);
+    assert.ok(city1.unrest >= beforeDamage + 7, `ruined temple removes relief (${beforeDamage} → ${city1.unrest})`);
+
+    const s2 = new Simulation(w);
+    const civ2 = s2.getActiveCivs()[0];
+    const cap2 = s2.cities[civ2.capitalCityId];
+    civ2.stability = 90;
+    s2._tickUnrest(civ2);
+    const calmUnrest = cap2.unrest;
+    civ2.stability = 25;
+    s2._tickUnrest(civ2);
+    assert.ok(cap2.unrestReasons.some((r) => r.startsWith('낮은 안정 +')), `low stability reason appears (${cap2.unrestReasons.join(' | ')})`);
+    assert.ok(cap2.unrest > calmUnrest, 'low stability raises unrest');
+    const other2 = s2.getActiveCivs().find((c) => c.id !== civ2.id);
+    const key2 = s2._pkey(civ2.id, other2.id);
+    if (!s2._wars.has(key2)) {
+      const acts2 = s2.getActiveCivs();
+      s2._declareWar(civ2, other2, false, new Map(acts2.map((c, i) => [c.id, i])), acts2.length);
+    }
+    const war2 = s2._wars.get(key2);
+    war2.startYear = s2.year - 12;
+    s2._syncWars(civ2);
+    s2._tickUnrest(civ2);
+    assert.ok(cap2.unrestReasons.some((r) => r.startsWith('전쟁 피로 +')), `war fatigue reason appears (${cap2.unrestReasons.join(' | ')})`);
+    const warUnrest = cap2.unrest;
+    cap2.calUntil = s2.year + 3;
+    cap2.underSiege = { attackerCivId: other2.id, armyId: 999, leaderName: '시험', progress: 0.2 };
+    s2._tickUnrest(civ2);
+    assert.ok(cap2.unrestReasons.some((r) => r.startsWith('재앙의 상흔 +')), `calamity reason appears (${cap2.unrestReasons.join(' | ')})`);
+    assert.ok(cap2.unrest > warUnrest, 'calamity/siege raise unrest');
+    assert.ok(cap2.unrestReasons.length <= 4, 'reasons capped at 4');
+
+    const s3 = new Simulation(w);
+    const civ3 = s3.getActiveCivs()[0];
+    const cap3 = s3.cities[civ3.capitalCityId];
+    cap3.pop = cap3.capacity * 1.04;
+    s3._tickUnrest(civ3);
+    assert.ok(cap3.unrestReasons.some((r) => r.startsWith('인구 과밀 +')), `overcrowding reason appears (${cap3.unrestReasons.join(' | ')})`);
+    const savedLand = civ3.land;
+    civ3.land = Math.ceil(s3._adminCapacity(civ3) * 1.5);
+    s3._tickUnrest(civ3);
+    assert.ok(cap3.unrestReasons.some((r) => r.startsWith('과팽창 +')), `overextension reason appears (${cap3.unrestReasons.join(' | ')})`);
+    assert.ok(cap3.unrestReasons.length <= 4 && cap3.unrestReasons.every((r) => typeof r === 'string' && /[+-]\d+$/.test(r)), 'reasons remain formatted inspector strings');
+    civ3.land = savedLand;
+
+    const s4 = new Simulation(w);
+    const plain = new Simulation(w);
+    const civ4 = s4.getActiveCivs()[0];
+    const pCiv = plain.civs[civ4.id];
+    const cap4 = s4.cities[civ4.capitalCityId];
+    const pCap = plain.cities[cap4.id];
+    const other4 = s4.getActiveCivs()[1];
+    const otherP = plain.getActiveCivs().find((c) => c.id === other4.id);
+    civ4.stability = 80;
+    pCiv.stability = 80;
+    cap4.capturedYear = s4.year;
+    cap4.lastOwnerId = other4.id;
+    pCap.capturedYear = plain.year;
+    pCap.lastOwnerId = otherP.id;
+    plain._tickUnrest(pCiv);
+    const plainUnrest = pCap.unrest;
+    civ4.stability = 95;
+    civ4.goldenAgeUntil = s4.year + 5;
+    civ4._blessUntil = s4.year + 5;
+    s4._tickUnrest(civ4);
+    assert.ok(cap4.unrest < plainUnrest, `golden age/blessing/high stability reduce unrest (${cap4.unrest} < ${plainUnrest})`);
+    assert.ok(cap4.unrestReasons.every((r) => typeof r === 'string'), 'reasons strings');
+  });
+
+  test('rebellions: cooldown-gated rebel cohort → arrival founds a new polity with leader, grouping, truce & synced entities', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w);
+    const parent = sim.getActiveCivs().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    assert.ok(parent.cityCount >= 3, 'setup: parent has 3+ cities');
+    let target = null;
+    let nearCity = null;
+    for (const aid of parent.cityIds) {
+      for (const bid of parent.cityIds) {
+        if (aid === bid) continue;
+        const a = sim.cities[aid];
+        const b = sim.cities[bid];
+        if (Math.hypot(a.x - b.x, a.y - b.y) <= TUNING.REBEL_NEAR_CITY_DIST) {
+          target = a;
+          nearCity = b;
+          break;
+        }
+      }
+      if (target) break;
+    }
+    assert.ok(target && nearCity, 'setup: parent has two cities within 6 tiles');
+    for (const cid of parent.cityIds) sim.cities[cid].unrest = 0;
+    target.unrest = 90;
+    nearCity.unrest = 70;
+    const parentStabBefore = parent.stability;
+    const activeBefore = sim.getActiveCivs().length;
+    const civCountBefore = sim.civs.length;
+    const rebBefore = sim.agentStats.rebellions;
+    const evBefore = sim.events.length;
+    sim._tickRebellions();
+    const rebels = sim.cohorts.filter((c) => c.kind === 'rebel');
+    assert.equal(rebels.length, 1, 'one rebel cohort spawned for the high-unrest city');
+    const rebel = rebels[0];
+    assert.equal(rebel.civId, parent.id);
+    assert.equal(rebel.targetCityId, target.id);
+    assert.equal(rebel.homeCityId, target.id);
+    assert.equal(rebel.label, '반란 민병대');
+    assert.equal(rebel.cargo, '민병대');
+    assert.ok(LEADER_NAMES.includes(rebel.leaderName), 'rebel leader from LEADER_NAMES');
+    assert.ok(rebel.figures >= 4 && rebel.figures <= 6, 'rebel figures 4..6');
+    assert.ok(rebel.count >= 100 && rebel.count <= 300, 'rebel count 100..300');
+    assert.ok(rebel.speed >= 1.5 - 1e-9 && rebel.speed <= 1.8 + 1e-9, 'rebel speed 1.5..1.8');
+    assert.equal(rebel.state, 'travel');
+    const startDist = Math.hypot(rebel.x - (target.x + 0.5), rebel.y - (target.y + 0.5));
+    assert.ok(startDist >= TUNING.REBEL_SPAWN_RADIUS_MIN - 0.15 && startDist <= TUNING.REBEL_SPAWN_RADIUS_MAX + 0.15, `rebel spawns 2..4 tiles outside the city (${startDist.toFixed(2)})`);
+    assert.equal(w.land[Math.floor(rebel.y) * sim.W + Math.floor(rebel.x)], 1, 'rebel spawn point is on land');
+    assert.equal(rebel.path.length, 1);
+    assert.ok(Math.abs(rebel.path[0].x - (target.x + 0.5)) < 1e-9 && Math.abs(rebel.path[0].y - (target.y + 0.5)) < 1e-9, 'rebel path targets the city center');
+    assert.equal(sim.civs.length, civCountBefore, 'no new civ yet while the rebel is marching');
+    assert.equal(sim.getActiveCivs().length, activeBefore);
+    assert.equal(sim.agentStats.rebellions, rebBefore);
+    const cooldown = sim._rebellionCooldownUntil.get(parent.id);
+    assert.ok(cooldown >= sim.year + TUNING.REBEL_COOLDOWN_MIN && cooldown <= sim.year + TUNING.REBEL_COOLDOWN_MAX, 'per-civ rebellion cooldown 25..35y set at spawn');
+    checkEntityDetailsShape(sim.getEntityDetails('cohort', rebel.id), 'rebel cohort details (marching)', 'cohort');
+    assert.equal(sim.getEntityDetails('cohort', rebel.id).status, '행군 중');
+    assert.equal(sim.getEntityDetails('cohort', rebel.id).leaderName, rebel.leaderName);
+    sim._tickRebellions();
+    assert.equal(sim.cohorts.filter((c) => c.kind === 'rebel').length, 1, 'no duplicate rebel cohort while one exists/cooldown');
+    let marchGuard = 0;
+    while (rebel.state === 'travel' && marchGuard < 6) {
+      sim._tickCohorts();
+      marchGuard += 1;
+    }
+    assert.equal(rebel.state, 'working', 'rebel reaches the city and occupies it');
+    assert.equal(rebel.path.length, 0);
+    assert.ok(Math.abs(rebel.x - (target.x + 0.5)) < 1e-9 && Math.abs(rebel.y - (target.y + 0.5)) < 1e-9);
+    checkEntityDetailsShape(sim.getEntityDetails('cohort', rebel.id), 'rebel cohort details (occupying)', 'cohort');
+    assert.equal(sim.getEntityDetails('cohort', rebel.id).status, '점거 중');
+
+    const parentTech = parent.tech;
+    const parentCulture = parent.culture;
+    const parentCityIdsBefore = parent.cityIds.slice();
+    const parentCitiesBefore = parent.cityCount;
+    const targetPopBefore = target.pop;
+    sim._tickRebellions();
+    assert.equal(sim.cohorts.some((c) => c.kind === 'rebel'), false, 'rebel cohort removed after founding the new polity');
+    assert.equal(sim.getEntityDetails('cohort', rebel.id), null);
+    assert.equal(sim.civs.length, civCountBefore + 1, 'one new civilization created');
+    const nc = sim.civs[sim.civs.length - 1];
+    assert.equal(nc.alive, true);
+    assert.equal(nc.bornYear, sim.year);
+    assert.equal(nc.predecessorId, null);
+    assert.deepEqual(nc.successorIds, []);
+    assert.deepEqual(nc.heirIds, []);
+    assert.equal(nc.founderLeader, rebel.leaderName, 'new civ records founderLeader');
+    assert.equal(nc.cityCount, 2, 'target + nearby high-unrest city within 6 tiles join the new polity');
+    assert.ok(nc.cityIds.includes(target.id) && nc.cityIds.includes(nearCity.id));
+    assert.equal(parent.alive, true);
+    assert.equal(parent.cityCount, parentCitiesBefore - 2, 'parent loses exactly the two ceded cities');
+    assert.equal(parent.cityIds.length, parentCityIdsBefore.length - 2);
+    assert.equal(parent.cityIds.includes(target.id), false);
+    assert.ok(nc.tech / parentTech >= TUNING.REBEL_TECH_MIN - 1e-9 && nc.tech / parentTech <= TUNING.REBEL_TECH_MAX + 1e-9, `rebel tech ratio 0.68..0.80 (${(nc.tech / parentTech).toFixed(3)})`);
+    assert.ok(nc.culture / parentCulture >= TUNING.REBEL_CULTURE_MIN - 1e-9 && nc.culture / parentCulture <= TUNING.REBEL_CULTURE_MAX + 1e-9, `rebel culture ratio 0.35..0.45 (${(nc.culture / parentCulture).toFixed(3)})`);
+    assert.ok(nc.stability >= TUNING.REBEL_STAB_MIN - 1e-9 && nc.stability <= TUNING.REBEL_STAB_MAX + 1e-9, 'rebel stability 54..64');
+    assert.ok(nc._graceUntil - sim.year >= TUNING.REBEL_GRACE_MIN && nc._graceUntil - sim.year <= TUNING.REBEL_GRACE_MAX, 'rebel grace 15..22y');
+    assert.ok(Math.abs(parent.stability - Math.max(0, parentStabBefore - TUNING.REBEL_STAB_HIT)) < 1e-9, `parent stability drops exactly by ${TUNING.REBEL_STAB_HIT} (${parentStabBefore} → ${parent.stability})`);
+    assert.ok(parent.capitalCityId >= 0 && sim.cities[parent.capitalCityId].alive && sim.cities[parent.capitalCityId].ownerId === parent.id, 'parent retains a valid capital');
+    const keyPN = sim._pkey(parent.id, nc.id);
+    const truce = sim._truce.get(keyPN);
+    assert.ok(truce >= sim.year + TUNING.REBEL_TRUCE_MIN && truce <= sim.year + TUNING.REBEL_TRUCE_MIN + TUNING.REBEL_TRUCE_RANGE, 'truce 25..35y with parent');
+    assert.equal(sim._getRelation(parent.id, nc.id), TUNING.REBEL_RELATION, 'relation -18 with parent');
+    for (const cid of nc.cityIds) {
+      const c = sim.cities[cid];
+      assert.equal(c.ownerId, nc.id);
+      assert.equal(c.lastOwnerId, parent.id);
+      assert.equal(c.capturedYear, null);
+      assert.equal(c.unrest, TUNING.REBEL_UNREST_AFTER, 'ceded city unrest eased to 25');
+      assert.ok(sim.buildings.filter((b) => b.cityId === cid).every((b) => b.civId === nc.id), 'buildings of ceded cities now belong to the new polity');
+    }
+    const expPopLo = Math.max(1, Math.min(targetPopBefore * TUNING.REBEL_POP_MIN, target.capacity));
+    const expPopHi = Math.max(1, Math.min(targetPopBefore * TUNING.REBEL_POP_MAX, target.capacity));
+    assert.ok(target.pop >= expPopLo - 1e-6 && target.pop <= expPopHi + 1e-6, `rebel popFactor 0.94..0.98 applied then clamped (${target.pop} vs ${expPopLo}..${expPopHi})`);
+    assert.equal(sim.agentStats.rebellions, rebBefore + 1, 'agentStats.rebellions incremented');
+    const newEvs = sim.events.slice(evBefore);
+    assert.equal(newEvs.length, 1, 'exactly one event emitted by the uprising');
+    const ev = newEvs[0];
+    assert.equal(ev.type, 'independence');
+    assert.ok(ev.title.startsWith('봉기 — '), `uprising title: ${ev.title}`);
+    assert.ok(ev.title.includes(rebel.leaderName) && ev.title.includes(target.name) && ev.title.includes(nc.name) && ev.title.includes('새 나라'), 'uprising title includes leader, city, new polity');
+    assert.ok(ev.title.length <= 80 && ev.text.length <= 200, 'uprising text lengths within limits');
+    assert.ok(ev.text.includes('시민군') && ev.text.includes('새 나라') && ev.text.includes(parent.name), 'uprising text natural');
+    assert.deepEqual(ev.involved, [parent.id, nc.id]);
+    assert.equal(ev.cityId, target.id);
+    assert.equal(ev.x, target.x);
+    assert.equal(ev.y, target.y);
+    assert.ok(ev.importance === 2 || ev.importance === 3);
+    for (const r of sim.roads) {
+      const a = sim.cities[r.fromCityId];
+      const b = sim.cities[r.toCityId];
+      assert.equal(a.ownerId, b.ownerId, 'no road crosses the new border');
+      assert.equal(r.civId, a.ownerId);
+    }
+    assert.equal(sim.cohorts.some((c) => c.kind === 'builder' && c.civId === parent.id && nc.cityIds.includes(c.homeCityId)), false, 'cohorts tied to ceded cities cleaned');
+    checkState(sim, w, 'after scripted rebellion', true, false);
+  });
+
+  test('rebellions: dissolve (slot/city lost) without new civ, and legacy random independence is never called', () => {
+    const w = lwWorld;
+    const sSlot = new Simulation(w);
+    const pSlot = sSlot.getActiveCivs().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    const tSlot = sSlot.cities[pSlot.cityIds.find((cid) => !sSlot.cities[cid].isCapital) || pSlot.cityIds[0]];
+    for (const cid of pSlot.cityIds) sSlot.cities[cid].unrest = 0;
+    tSlot.unrest = 90;
+    sSlot._tickRebellions();
+    assert.equal(sSlot.cohorts.filter((c) => c.kind === 'rebel').length, 1, 'setup: rebel spawned');
+    const rebelSlot = sSlot.cohorts.find((c) => c.kind === 'rebel');
+    const stabBefore = pSlot.stability;
+    const rebBefore = sSlot.agentStats.rebellions;
+    const civsBefore = sSlot.civs.length;
+    sSlot.getActiveCivs = () => new Array(MAX_ACTIVE_CIVS).fill(pSlot);
+    try {
+      sSlot._tickRebellions();
+    } finally {
+      delete sSlot.getActiveCivs;
+    }
+    assert.equal(sSlot.cohorts.filter((c) => c.kind === 'rebel').length, 0, 'rebel dissolves when no active slot exists');
+    assert.equal(sSlot.civs.length, civsBefore, 'no civ created when no slot is available');
+    assert.equal(sSlot.agentStats.rebellions, rebBefore, 'agentStats.rebellions does not count dissolved rebels');
+    assert.ok(Math.abs(pSlot.stability - Math.max(0, stabBefore - TUNING.REBEL_DISSOLVE_STAB)) < 1e-9, 'dissolved rebel costs parent stability -2');
+    assert.equal(sSlot.getCohort(rebelSlot.id), null);
+    checkState(sSlot, w, 'after slot-loss rebel dissolve', true, false);
+
+    const sLost = new Simulation(w);
+    const pLost = sLost.getActiveCivs().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    const tLost = sLost.cities[pLost.cityIds.find((cid) => !sLost.cities[cid].isCapital) || pLost.cityIds[0]];
+    for (const cid of pLost.cityIds) sLost.cities[cid].unrest = 0;
+    tLost.unrest = 90;
+    sLost._tickRebellions();
+    assert.equal(sLost.cohorts.filter((c) => c.kind === 'rebel').length, 1);
+    const stabLost = pLost.stability;
+    const rebLost = sLost.agentStats.rebellions;
+    const lc = sLost._createSuccessorCiv(pLost, [tLost], { legacy: false });
+    sLost._recalcCiv(pLost);
+    assert.equal(sLost.cohorts.filter((c) => c.kind === 'rebel').length, 0, 'rebel dissolves when its target city leaves the parent');
+    assert.equal(sLost.agentStats.rebellions, rebLost, 'no uprising counted');
+    assert.ok(Math.abs(pLost.stability - Math.max(0, stabLost - TUNING.REBEL_DISSOLVE_STAB)) < 1e-9, 'lost-city dissolve costs parent stability -2');
+    assert.equal(lc.alive, true);
+    checkState(sLost, w, 'after lost-city rebel dissolve', true, false);
+
+    const sNoInd = new Simulation(w);
+    let called = 0;
+    sNoInd._checkIndependence = () => { called += 1; return false; };
+    sNoInd.tick(150);
+    assert.equal(called, 0, 'legacy random _checkIndependence is never invoked from ticks');
+    checkState(sNoInd, w, 'after no-independence run', true);
+  });
+
+  test('getEntityDetails: all kinds are inspector-ready; removed/unknown lookups return null', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w);
+    const bActive = sim.buildings.find((b) => b.status === 'active');
+    const dB = sim.getEntityDetails('building', bActive.id);
+    checkEntityDetailsShape(dB, 'building details', 'building');
+    assert.equal(dB.status, '활성');
+    assert.equal(dB.statusKind, 'ok');
+    assert.equal(dB.progress, null);
+    assert.ok(dB.title.length > 0 && dB.rows.some((r) => r.label === '현재 효과'));
+    const rActive = sim.roads.find((r) => r.status === 'active');
+    const dR = sim.getEntityDetails('road', rActive.id);
+    checkEntityDetailsShape(dR, 'road details', 'road');
+    assert.equal(dR.status, '활성');
+    assert.ok(dR.rows.some((r) => r.label === '구간'));
+    const merchant = sim.cohorts.find((c) => c.kind === 'merchant');
+    const dM = sim.getEntityDetails('cohort', merchant.id);
+    checkEntityDetailsShape(dM, 'merchant details', 'cohort');
+    assert.ok(dM.title.includes('상인 대상'));
+
+    const sB = new Simulation(w, { warmStartYears: 0 });
+    const civB = sB.getActiveCivs()[0];
+    const cityB = sB.cities[civB.capitalCityId];
+    const projB = sB._startNextBuildingProject(civB, cityB);
+    const builderB = sB.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === projB.id);
+    const bTravel = sB.getEntityDetails('cohort', builderB.id);
+    checkEntityDetailsShape(bTravel, 'builder travel details', 'cohort');
+    assert.equal(bTravel.status, '이동 중');
+    builderB.state = 'working';
+    const bWork = sB.getEntityDetails('cohort', builderB.id);
+    checkEntityDetailsShape(bWork, 'builder work details', 'cohort');
+    assert.equal(bWork.status, '작업 중');
+    assert.ok(bWork.progress && bWork.progress.label === '현장 공정');
+    builderB.state = 'returning';
+    const bRet = sB.getEntityDetails('cohort', builderB.id);
+    checkEntityDetailsShape(bRet, 'builder return details', 'cohort');
+    assert.equal(bRet.status, '귀환 중');
+
+    const sD = new Simulation(w, { warmStartYears: 0 });
+    const civD = sD.getActiveCivs()[0];
+    const cityD = sD.cities[civD.capitalCityId];
+    const houseD = sD.buildings.find((b) => b.cityId === cityD.id && b.type === 'housing');
+    sD._damageBuilding(houseD, false);
+    const dDmg = sD.getEntityDetails('building', houseD.id);
+    checkEntityDetailsShape(dDmg, 'damaged building details', 'building');
+    assert.equal(dDmg.status, '손상');
+    assert.equal(dDmg.statusKind, 'warn');
+    sD._damageBuilding(houseD, true);
+    const dRuin = sD.getEntityDetails('building', houseD.id);
+    checkEntityDetailsShape(dRuin, 'ruined building details', 'building');
+    assert.equal(dRuin.status, '폐허');
+    assert.equal(dRuin.statusKind, 'bad');
+
+    const sReb = new Simulation(w);
+    const pReb = sReb.getActiveCivs().find((c) => c.cityCount >= 2);
+    const tReb = sReb.cities[pReb.cityIds[0]];
+    const rebel = sReb._spawnRebel(pReb, tReb);
+    const dReb0 = sReb.getEntityDetails('cohort', rebel.id);
+    checkEntityDetailsShape(dReb0, 'rebel marching details', 'cohort');
+    assert.ok(dReb0.title.includes('반란 민병대') && dReb0.title.includes(rebel.leaderName));
+    assert.equal(dReb0.status, '행군 중');
+    assert.equal(dReb0.leaderName, rebel.leaderName);
+    assert.ok(dReb0.rows.some((r) => r.label === '지도자' && r.value === rebel.leaderName));
+    assert.ok(dReb0.rows.some((r) => r.label === '병력'));
+
+    for (const kind of ['building', 'road', 'cohort', 'army', 'battle']) {
+      assert.equal(sim.getEntityDetails(kind, 987654321), null, `missing ${kind} details → null`);
+    }
+    assert.equal(sim.getEntityDetails('unknown-kind', 1), null);
+    assert.equal(sim.getBuilding(987654321), null);
+    assert.equal(sim.getRoad(987654321), null);
+    assert.equal(sim.getCohort(987654321), null);
+    assert.equal(sim.getArmy(987654321), null);
+    assert.equal(sim.getBattle(987654321), null);
+  });
+
+  test('5,000-year endurance on a second seed (12345): living-world invariants, agent activity & clean chronicle text', () => {
+    const seed = 12345;
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    const t0 = performance.now();
+    sim.tick(5000);
+    const ms = performance.now() - t0;
+    assert.equal(sim.year, WARM_START_YEARS + 5000);
+    checkState(sim, w, 'second 5000y final', true);
+    const alive = sim.getActiveCivs();
+    assert.ok(alive.length >= 3 && alive.length <= MAX_ACTIVE_CIVS, `active ${alive.length}`);
+    const hp = sim.history[sim.year];
+    const topShare = hp.civs.reduce((m, c) => Math.max(m, c.pop / Math.max(1, hp.totalPop)), 0);
+    assert.ok(topShare < 0.5, `no monopoly over 5,000 years (top pop share ${(topShare * 100).toFixed(1)}%)`);
+    assert.ok(sim.agentStats.campaigns >= 100, `many real campaigns (${sim.agentStats.campaigns})`);
+    assert.equal(sim.agentStats.citiesStormed, sim.agentStats.campaignsWon, 'stormed cities = won campaigns');
+    assert.ok(sim.agentStats.rebellions >= 30, `many successful rebellions (${sim.agentStats.rebellions})`);
+    assert.ok(sim.agentStats.roadsCompleted >= 200, `roads completed (${sim.agentStats.roadsCompleted})`);
+    assert.ok(sim.agentStats.buildingsCompleted >= 300, `buildings completed (${sim.agentStats.buildingsCompleted})`);
+    assert.ok(sim.agentStats.buildingsRepaired >= 200, `buildings repaired after damage (${sim.agentStats.buildingsRepaired})`);
+    assert.ok(sim.agentStats.caravanTrips >= 5000, `caravan trips (${sim.agentStats.caravanTrips})`);
+    assert.ok(sim.buildings.length >= 100, `buildings still standing (${sim.buildings.length})`);
+    assert.ok(sim.roads.length >= 40, `roads in use (${sim.roads.length})`);
+    assert.ok(sim.cohorts.some((c) => c.kind === 'merchant'), 'merchants still active');
+    for (const b of sim.buildings) assert.equal(sim.getBuilding(b.id), b);
+    for (const r of sim.roads) assert.equal(sim.getRoad(r.id), r);
+    for (const c of sim.cohorts) assert.equal(sim.getCohort(c.id), c);
+    const names = [...new Set([...sim.civs.map((c) => c.name), ...sim.cities.map((c) => c.name)])];
+    const textIssues = checkEventText(sim.events, names);
+    assert.deepEqual(textIssues, [], `5,000y seed ${seed} chronicle text clean: ${textIssues.slice(0, 3).join(' | ')}`);
+    for (const e of sim.events) assert.ok(EVENT_META[e.type], `event type valid (${e.type})`);
+    console.log(`       5000y seed ${seed}: ${(ms / 1000).toFixed(2)}s, active=${alive.length}, campaigns=${sim.agentStats.campaigns}, stormed=${sim.agentStats.citiesStormed}, rebellions=${sim.agentStats.rebellions}, buildings=${sim.buildings.length}, roads=${sim.roads.length}, events=${sim.events.length}`);
+  });
+
+  test('clean tick performance (seed 70417, 1,000 years after warm): avg ≤ 1ms, p99 a few ms', () => {
+    const w = generateWorld(70417);
+    const sim = new Simulation(w);
+    for (let i = 0; i < 20; i += 1) sim.tick(1); // short JIT warm-up window
+    const times = [];
+    const t0 = performance.now();
+    for (let i = 0; i < 1000; i += 1) {
+      const a = performance.now();
+      sim.tick(1);
+      times.push(performance.now() - a);
+    }
+    const total = performance.now() - t0;
+    const sorted = times.slice().sort((a, b) => a - b);
+    const avg = total / times.length;
+    const p50 = sorted[Math.floor(sorted.length * 0.5)];
+    const p95 = sorted[Math.floor(sorted.length * 0.95)];
+    const p99 = sorted[Math.floor(sorted.length * 0.99)];
+    const max = sorted[sorted.length - 1];
+    console.log(`       clean ticks 1000y seed 70417: avg ${avg.toFixed(3)}ms, p50 ${p50.toFixed(3)}ms, p95 ${p95.toFixed(3)}ms, p99 ${p99.toFixed(3)}ms, max ${max.toFixed(2)}ms (buildings=${sim.buildings.length}, roads=${sim.roads.length}, cohorts=${sim.cohorts.length})`);
+    assert.ok(avg <= 1.0, `clean tick average ≤ 1ms (${avg.toFixed(3)}ms)`);
+    assert.ok(p99 <= 8.0, `clean tick p99 within a few ms (${p99.toFixed(3)}ms)`);
+    checkState(sim, w, 'after perf run', true);
+  });
+
+}
+
+/* ------------------------------------------------------------------ */
 /* Section 4b: L-02 / L-12 natural 12-seed regression                  */
 /* ------------------------------------------------------------------ */
 
@@ -2627,11 +4301,30 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
   let maxEventGap = 0;
   let endedBelowCap = 0;
   let seedUsableSeeds = 0;
+  let totalCampaigns = 0;
+  let totalWon = 0;
+  let totalLost = 0;
+  let totalStormed = 0;
+  let totalRebellions = 0;
+  let totalBldDone = 0;
+  let totalRoadsDone = 0;
+  let totalTrips = 0;
   const textIssuesAll = [];
-  const examples = { absorption: null, k2: null };
+  const examples = { absorption: null, k2: null, campaign: null, rebellion: null };
   for (const seed of seeds) {
     const w = generateWorld(seed);
     const sim = new Simulation(w);
+    // Warm start: six founders survive, construction/roads/merchants run, but no rebels or campaigns yet.
+    assert.equal(sim.getActiveCivs().length, INITIAL_CIVS, `seed ${seed}: warm start keeps all ${INITIAL_CIVS} founders`);
+    assert.equal(sim.getActiveCivs().every((c) => c.bornYear === 0), true, `seed ${seed}: all warm civs are founders`);
+    assert.equal(sim.cohorts.filter((c) => c.kind === 'rebel').length, 0, `seed ${seed}: no rebel cohort during warm start`);
+    assert.equal(sim.armies.length, 0, `seed ${seed}: no campaign army during warm start`);
+    assert.equal(sim.agentStats.campaigns, 0, `seed ${seed}: no campaign launched during warm start`);
+    assert.ok(sim.buildings.length >= 12, `seed ${seed}: starter buildings exist after warm start (${sim.buildings.length})`);
+    assert.ok(sim.roads.length >= 1, `seed ${seed}: roads exist after warm start (${sim.roads.length})`);
+    assert.ok(sim.cohorts.some((c) => c.kind === 'merchant'), `seed ${seed}: merchants operate after warm start`);
+    assert.ok(sim.agentStats.buildingsCompleted >= 10 && sim.agentStats.roadsCompleted >= 1, `seed ${seed}: warm construction happened (${sim.agentStats.buildingsCompleted} buildings, ${sim.agentStats.roadsCompleted} roads)`);
+    assert.ok(sim.buildings.every((b, i) => sim.getBuilding(b.id) === b), `seed ${seed}: building lookup works`);
     let cur12 = 0;
     let lastEventYear = WARM_START_YEARS;
     let evCursor = sim.events.length;
@@ -2701,6 +4394,33 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
     const names = [...new Set([...sim.civs.map((c) => c.name), ...sim.cities.map((c) => c.name)])];
     const tIss = checkEventText(sim.events.filter((e) => e.year > WARM_START_YEARS), names);
     if (tIss.length) textIssuesAll.push(`seed ${seed}: ${tIss.slice(0, 2).join(' | ')}`);
+    // Living-world agents must have been active naturally on every seed.
+    assert.ok(sim.buildings.length >= 20, `seed ${seed}: standing buildings after 1200y (${sim.buildings.length})`);
+    assert.ok(sim.roads.length >= 5, `seed ${seed}: roads after 1200y (${sim.roads.length})`);
+    assert.ok(sim.cohorts.some((c) => c.kind === 'merchant'), `seed ${seed}: merchants active after 1200y`);
+    assert.ok(sim.agentStats.buildingsCompleted >= 20, `seed ${seed}: buildings completed (${sim.agentStats.buildingsCompleted})`);
+    assert.ok(sim.agentStats.roadsCompleted >= 5, `seed ${seed}: roads completed (${sim.agentStats.roadsCompleted})`);
+    assert.ok(sim.agentStats.caravanTrips >= 20, `seed ${seed}: caravan trips (${sim.agentStats.caravanTrips})`);
+    assert.ok(sim.agentStats.campaigns >= 1, `seed ${seed}: campaigns launched (${sim.agentStats.campaigns})`);
+    assert.ok(sim.agentStats.citiesStormed >= 1, `seed ${seed}: cities stormed (${sim.agentStats.citiesStormed})`);
+    assert.ok(sim.agentStats.rebellions >= 1, `seed ${seed}: rebellions succeeded (${sim.agentStats.rebellions})`);
+    assert.ok(sim.events.some((e) => e.type === 'conquest' && e.title.startsWith('장군 ')), `seed ${seed}: a conquest names its commanding general`);
+    totalCampaigns += sim.agentStats.campaigns;
+    totalWon += sim.agentStats.campaignsWon;
+    totalLost += sim.agentStats.campaignsLost;
+    totalStormed += sim.agentStats.citiesStormed;
+    totalRebellions += sim.agentStats.rebellions;
+    totalBldDone += sim.agentStats.buildingsCompleted;
+    totalRoadsDone += sim.agentStats.roadsCompleted;
+    totalTrips += sim.agentStats.caravanTrips;
+    if (!examples.campaign) {
+      const ce = sim.events.find((e) => e.year > WARM_START_YEARS && e.type === 'conquest' && e.title.startsWith('장군 '));
+      if (ce) examples.campaign = { seed, year: ce.year, title: ce.title, text: ce.text };
+    }
+    if (!examples.rebellion) {
+      const re = sim.events.find((e) => e.year > WARM_START_YEARS && e.type === 'independence' && e.title.startsWith('봉기 — '));
+      if (re) examples.rebellion = { seed, year: re.year, title: re.title, text: re.text };
+    }
     checkState(sim, w, `L-02/L-12 natural seed ${seed}`, true);
   }
   assert.deepEqual(textIssuesAll, [], `natural absorption/successor chronicle text clean: ${textIssuesAll.slice(0, 2).join(' || ')}`);
@@ -2714,9 +4434,20 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
   assert.ok(maxPopShare < 0.35, `no pop monopoly (top pop share ${(maxPopShare * 100).toFixed(1)}% < 35%)`);
   assert.ok(maxLandShare < 0.35, `no land monopoly (top land share ${(maxLandShare * 100).toFixed(1)}% < 35%)`);
   assert.ok(maxEventGap <= 25, `event gap bounded (${maxEventGap}y ≤ 25)`);
+  assert.ok(totalCampaigns >= 100, `real campaigns across 12 seeds (${totalCampaigns})`);
+  assert.ok(totalWon >= 90, `won campaigns across 12 seeds (${totalWon})`);
+  assert.ok(totalWon + totalLost <= totalCampaigns, 'campaign outcome accounting');
+  assert.equal(totalStormed, totalWon, 'stormed cities equal won campaigns');
+  assert.ok(totalRebellions >= 36, `successful rebellions across 12 seeds (${totalRebellions})`);
+  assert.ok(totalBldDone >= 1200, `buildings completed across 12 seeds (${totalBldDone})`);
+  assert.ok(totalRoadsDone >= 200, `roads completed across 12 seeds (${totalRoadsDone})`);
+  assert.ok(totalTrips >= 1500, `caravan trips across 12 seeds (${totalTrips})`);
   console.log(`       L-02/L-12 12 seeds: 12-share ${(yearsAt12 / totalYears * 100).toFixed(1)}% maxStreak ${max12Streak}y | absorbed ${absorbed} (multi ${multiHeir}) | natural k2/3 ${naturalK23} | k1 ${k1Successors} | ended<12 ${endedBelowCap} seedUsable ${seedUsableSeeds} | top ${(maxPopShare * 100).toFixed(1)}%/${(maxLandShare * 100).toFixed(1)}% | gap ${maxEventGap}y`);
+  console.log(`       agents 12 seeds: campaigns ${totalCampaigns} (won ${totalWon}, lost ${totalLost}, stormed ${totalStormed}) | rebellions ${totalRebellions} | buildings ${totalBldDone} | roads ${totalRoadsDone} | caravans ${totalTrips}`);
   if (examples.absorption) console.log(`       absorption example @${examples.absorption.year} (seed ${examples.absorption.seed}, ${examples.absorption.cause}): ${examples.absorption.title} — ${examples.absorption.text}`);
   if (examples.k2) console.log(`       natural split example @${examples.k2.year} (seed ${examples.k2.seed}, k=${examples.k2.k}): ${examples.k2.title} — ${examples.k2.text}`);
+  if (examples.campaign) console.log(`       campaign conquest example @${examples.campaign.year} (seed ${examples.campaign.seed}): ${examples.campaign.title} — ${examples.campaign.text}`);
+  if (examples.rebellion) console.log(`       rebellion example @${examples.rebellion.year} (seed ${examples.rebellion.seed}): ${examples.rebellion.title} — ${examples.rebellion.text}`);
 });
 
 /* ------------------------------------------------------------------ */
@@ -2769,13 +4500,18 @@ test('1500-year run stays consistent, alive and non-monopolised', () => {
 /* ------------------------------------------------------------------ */
 
 console.log('\n================ BALANCE REPORT (warm start = year 100, run = 1000 years) ================');
-const header = ['seed', 'active', 'civs', 'found', 'collapse', 'indep', 'war', 'conq', 'peace', 'era', 'golden', 'disaster', 'minA', 'maxA', 'maxPop%', 'maxLand%', 'pop', 'land', 'topEra'];
+const header = ['seed', 'active', 'civs', 'found', 'collapse', 'indep', 'warDecl', 'warEv', 'camp', 'won', 'lost', 'conq', 'peace', 'era', 'golden', 'disaster', 'minA', 'maxA', 'maxPop%', 'maxLand%', 'pop', 'land', 'topEra'];
 console.log(header.join('\t'));
 for (const r of balanceRows) {
   console.log([
-    r.seed, r.active, r.totalCivs, r.found, r.collapse, r.indep, r.war, r.conquest, r.peace, r.era, r.golden, r.disaster,
+    r.seed, r.active, r.totalCivs, r.found, r.collapse, r.indep, r.war, r.warTotal, r.campaigns, r.campaignsWon, r.campaignsLost, r.conquest, r.peace, r.era, r.golden, r.disaster,
     r.minActive, r.maxActive, (r.maxPopShare * 100).toFixed(0), (r.maxLandShare * 100).toFixed(0), r.totalPop, r.totalLand, r.topEra,
   ].join('\t'));
+}
+console.log('\n---- living world (end of 1000-year run, seed-specific) ----');
+console.log(['seed', 'bld', 'bldDone', 'bldDmg', 'bldRep', 'roads', 'roadDone', 'cohorts', 'caravanTrips', 'tradeTotal'].join('\t'));
+for (const r of balanceRows) {
+  console.log([r.seed, r.buildings, r.buildingsCompleted, r.buildingsDamaged, r.buildingsRepaired, r.roads, r.roadsCompleted, r.cohorts, r.caravanTrips, Math.round(r.tradeTotal)].join('\t'));
 }
 console.log('\n---- observability / text metrics (after warm start) ----');
 console.log(['seed', '12max(y)', 'capTurns', 'abs/natK23', 'capIn/out', 'birthGap', 'evGap', 'firstWar', 'goldenMax/civ', 'goldenSameText', 'warSameText', 'suffix', 'textIssues'].join('\t'));

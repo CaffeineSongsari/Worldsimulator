@@ -21,6 +21,7 @@ import {
   MAX_PROVIDENCE,
   START_PROVIDENCE,
   PROVIDENCE_REGEN,
+  TERRAIN,
   TERRAIN_META,
   ERAS,
   getEraForTech,
@@ -29,6 +30,9 @@ import {
   CITY_NAMES,
   INTERVENTIONS,
   EVENT_META,
+  BUILDING_TYPES,
+  BUILDING_BY_KEY,
+  LEADER_NAMES,
 } from './config.js';
 import { RNG, hashSeed } from './rng.js';
 
@@ -93,7 +97,7 @@ export const TUNING = Object.freeze({
   GOLDEN_STAB: 82,
   GOLDEN_POP: 650,
   GOLDEN_CULTURE: 28,
-  GOLDEN_COOLDOWN: 58,
+  GOLDEN_COOLDOWN: 80,
   GOLDEN_DURATION: 28,
 
   // Crisis / rise & fall
@@ -144,8 +148,8 @@ export const TUNING = Object.freeze({
   CONTACT_INTERVAL: 3,
   WAR_BASE: 0.0019,
   GRACE_YEARS: 9,
-  WAR_SCORE_RATE: 1.3,
-  CONQUEST_SCORE: 6.5,
+  WAR_SCORE_RATE: 1.4,
+  CONQUEST_SCORE: 5.2,
   WAR_MIN_YEARS: 13,
   WAR_RANDOM_YEARS: 12,
   TRUCE_BASE: 24,
@@ -176,6 +180,120 @@ export const TUNING = Object.freeze({
   GAP_SOFT_YEARS: 8,
   GAP_BASE_CHANCE: 0.16,
   GAP_RAMP: 0.05,
+
+  // Buildings / roads / cohorts (living world, AGENT_SYSTEM.md §1)
+  BUILDING_RATE: 0.34, // base construction progress per year (~3 years)
+  BUILDING_WORKSHOP_BONUS: 0.25,
+  BUILDING_ROAD_BONUS: 0.10,
+  BUILDING_BLESS_BONUS: 0.15,
+  BUILDING_GOLDEN_BONUS: 0.15,
+  BUILDING_WAR_PENALTY: 0.20,
+  BUILDER_WORK_BONUS: 0.35,
+  BUILDING_HOUSING_CAP: 0.06,
+  BUILDING_AQUEDUCT_CAP: 0.04,
+  BUILDING_HARBOR_CAP: 0.04,
+  BUILDING_AQUEDUCT_CAL_BONUS: 0.12,
+  BUILDING_TEMPLE_CULTURE: 0.08,
+  BUILDING_TEMPLE_STAB: 2,
+  BUILDING_TEMPLE_STAB_CAP: 3,
+  BUILDING_TEMPLE_UNREST: 8,
+  BUILDING_MARKET_BONUS: 0.04,
+  BUILDING_MARKET_UNREST: 4,
+  BUILDING_ACADEMY_TECH: 0.09,
+  BUILDING_ACADEMY_UNREST: 3,
+  BUILDING_HARBOR_BONUS: 0.03,
+  BUILDING_WALLS_DEF: 0.35,
+  BUILDING_WORKSHOP_TECH: 0.04,
+  ROAD_RATE: 0.4,
+  ROAD_MAX_LENGTH: 12,
+  ROAD_TECH_BONUS: 0.06,
+  ROAD_CULTURE_BONUS: 0.06,
+  ROAD_GROWTH_BONUS: 0.04,
+  BUILDER_SPEED: 2.6,
+  MERCHANT_SPAWN_CHANCE: 0.10,
+  MERCHANT_MAX: 48,
+  MERCHANT_SPEED: 2.4,
+  MERCHANT_TRADE_MIN: 1,
+  MERCHANT_TRADE_MAX: 2,
+
+  // Armies & sieges
+  ARMY_SPEED_BASE: 2.2,
+  ARMY_SPEED_ERA: 0.1,
+  ARMY_ROAD_MULT: 1.7, // near own active road (+70%)
+  ARMY_MAX_ACTIVE_PER_CIV: 2,
+  ARMY_LEVY_RATIO: 0.16,
+  ARMY_LEVY_ERA: 15,
+  ARMY_LEVY_BASE: 25,
+  ARMY_LEVY_MIN: 30,
+  ARMY_LEVY_MAX: 350,
+  ARMY_LEVY_COST: 0.85,
+  ARMY_RETURN_FRACTION: 0.5,
+  ARMY_MORALE_MIN: 0.5,
+  SIEGE_WALL_DEF: 0.35,
+  SIEGE_BASE_DEF: 28,
+  SIEGE_POP_DEF: 1.7,
+  SIEGE_ERA_DEF: 18,
+  SIEGE_STAB_DEF: 0.3,
+  SIEGE_ATK_LOSS_MIN: 0.07,
+  SIEGE_ATK_LOSS_MAX: 0.11,
+  SIEGE_PROGRESS_MIN: 0.34,
+  SIEGE_PROGRESS_MAX: 0.44,
+  SIEGE_MAX_YEARS: 6,
+  SIEGE_RETREAT_LOSS: 2.5,
+
+  // Unrest & rebellions
+  UNREST_BASE: 8,
+  UNREST_THRESHOLD: 62,
+  UNREST_LOW_STAB: 45,
+  UNREST_LOW_STAB_MULT: 1.0,
+  UNREST_WAR_BASE: 5,
+  UNREST_WAR_RATE: 0.4,
+  UNREST_WAR_RATE_CAP: 12,
+  UNREST_WAR_CAP: 28,
+  UNREST_CAPTURED: 25,
+  UNREST_CAPTURED_DECAY: 40,
+  UNREST_CAPTURE_BONUS: 25,
+  UNREST_SIEGE: 14,
+  UNREST_CALAMITY: 10,
+  UNREST_TEMPLE: 8,
+  UNREST_MARKET: 4,
+  UNREST_ACADEMY: 3,
+  UNREST_GOLDEN: 8,
+  UNREST_BLESS: 5,
+  UNREST_CAPITAL: 5,
+  UNREST_HIGH_STAB: 70,
+  UNREST_HIGH_STAB_RELIEF: 5,
+  UNREST_OVEREXTEND: 11,
+  UNREST_OVEREXTEND_CAP: 20,
+  UNREST_OVER_CROWD: 50,
+  UNREST_OVER_CROWD_CAP: 8,
+  UNREST_DISCONNECT: 14,
+  REBEL_COOLDOWN_MIN: 25,
+  REBEL_COOLDOWN_MAX: 35,
+  REBEL_SPEED_MIN: 1.5,
+  REBEL_SPEED_RANGE: 0.3,
+  REBEL_COUNT_MIN: 100,
+  REBEL_COUNT_MAX: 300,
+  REBEL_SPAWN_RADIUS_MIN: 2,
+  REBEL_SPAWN_RADIUS_MAX: 4,
+  REBEL_NEAR_CITY_DIST: 6,
+  REBEL_NEAR_UNREST: 50,
+  REBEL_STAB_HIT: 7,
+  REBEL_DISSOLVE_STAB: 2,
+  REBEL_TRUCE_MIN: 25,
+  REBEL_TRUCE_RANGE: 10,
+  REBEL_RELATION: -18,
+  REBEL_TECH_MIN: 0.68,
+  REBEL_TECH_MAX: 0.80,
+  REBEL_CULTURE_MIN: 0.35,
+  REBEL_CULTURE_MAX: 0.45,
+  REBEL_STAB_MIN: 54,
+  REBEL_STAB_MAX: 64,
+  REBEL_POP_MIN: 0.94,
+  REBEL_POP_MAX: 0.98,
+  REBEL_GRACE_MIN: 15,
+  REBEL_GRACE_MAX: 22,
+  REBEL_UNREST_AFTER: 25,
 
   // tick() safety cap (years per call)
   MAX_TICK_YEARS: 10000,
@@ -228,6 +346,27 @@ function roundWarScore(v) {
   if (mag === 0) return 0;
   return v < 0 ? -mag : mag;
 }
+
+function fmtInt(v) {
+  return Math.round(Number.isFinite(v) ? v : 0).toLocaleString('en-US');
+}
+
+const MERCHANT_CARGOS = ['곡물', '포도주', '직물', '도자기', '무기', '자재'];
+
+// Reused scratch buffers for yearly per-city unrest evaluation (single-threaded, non-reentrant).
+const UNREST_SCRATCH_LABELS = new Array(24);
+const UNREST_SCRATCH_VALS = new Float64Array(24);
+
+const BUILDING_DONE_PHRASES = {
+  housing: '사람이 모여 살 집들이 줄지어 들어섰다.',
+  market: '상인들의 천막과 수레가 광장을 채우기 시작했다.',
+  temple: '기도와 축제의 소리가 골목마다 울려 퍼졌다.',
+  walls: '높은 성벽이 도시를 빙 둘러 도시의 안위를 지켰다.',
+  aqueduct: '먼 물줄기가 아치를 타고 도시 곳곳으로 흘러들었다.',
+  academy: '학자들이 모여 글과 셈, 하늘의 이치를 논하기 시작했다.',
+  harbor: '부두에 배들이 드나들며 먼 바다의 소식이 도시에 닿았다.',
+  workshop: '망치 소리와 풀무 불길이 골목을 붉게 물들였다.',
+};
 
 /* ------------------------------------------------------------------ */
 /* City-name generator (used once config.CITY_NAMES is exhausted)      */
@@ -360,6 +499,44 @@ export class Simulation {
     this._slotHoldUntil = -1; // L-02: hold rebirth/independence after an absorption freed a slot
     this._warCounts = new Map(); // pairKey -> number of past declarations (text rotation)
 
+    // --- Living world: real buildings, roads, cohorts, armies, battles (AGENT_SYSTEM.md §1)
+    this.buildings = [];
+    this.roads = [];
+    this.cohorts = [];
+    this.armies = [];
+    this.battles = [];
+    this.agentStats = {
+      buildingsCompleted: 0,
+      buildingsDamaged: 0,
+      buildingsRepaired: 0,
+      roadsCompleted: 0,
+      caravanTrips: 0,
+      campaigns: 0,
+      campaignsWon: 0,
+      campaignsLost: 0,
+      citiesStormed: 0,
+      rebellions: 0,
+    };
+    this._buildingById = new Map();
+    this._roadById = new Map();
+    this._cohortById = new Map();
+    this._armyById = new Map();
+    this._battleById = new Map();
+    this._cityBuildings = new Map(); // cityId -> Building[]
+    this._cityModsCache = new Map(); // cityId -> { housing, aqueduct, ... } (invalidated on status changes)
+    this._buildingTileSet = new Set(); // ty * W + tx of every standing/planned building
+    this._cityCenterTiles = new Set(); // tile indices ever used as a city center
+    this._nextBuildingId = 1;
+    this._nextRoadId = 1;
+    this._nextCohortId = 1;
+    this._nextArmyId = 1;
+    this._nextBattleId = 1;
+    this._roadDirty = true;
+    this._roadConnected = new Set(); // cities touching an active road
+    this._capitalConnected = new Map(); // civId -> Set of cities linked to capital by active roads
+    this._rebellionCooldownUntil = new Map(); // civId -> year
+    this._campaignTally = 0;
+
     this._foundInitialCivs();
 
     // Year 0 snapshot, then warm start (no providence regen while warming).
@@ -403,6 +580,27 @@ export class Simulation {
 
   getCity(id) {
     return this.cities[id];
+  }
+
+  /* ---- Living-world entity lookups (renderer / UI contract) ---- */
+  getBuilding(id) {
+    return this._buildingById.get(id) || null;
+  }
+
+  getRoad(id) {
+    return this._roadById.get(id) || null;
+  }
+
+  getCohort(id) {
+    return this._cohortById.get(id) || null;
+  }
+
+  getArmy(id) {
+    return this._armyById.get(id) || null;
+  }
+
+  getBattle(id) {
+    return this._battleById.get(id) || null;
   }
 
   getCivAtTile(x, y) {
@@ -710,6 +908,12 @@ export class Simulation {
       city.calUntil = this.year + TUNING.CALAMITY_YEARS;
       civ.stability = clamp(civ.stability - TUNING.CALAMITY_STAB, 0, 100);
       civ._recentCalamityYear = this.year;
+      // Fire from the sky damages one active building (50% chance ruined); repairs are automatic.
+      const activeB = this._activeBuildingsOf(city.id);
+      if (activeB.length > 0) {
+        const hit = this.rng.pick(activeB);
+        this._damageBuilding(hit, this.rng.chance(0.5));
+      }
       this._recalcCityCapacity(city, civ);
       this._recalcCiv(civ);
       event = this._emitEvent('intervene', {
@@ -1033,7 +1237,10 @@ export class Simulation {
       peakLand: 0,
       peakPower: 0,
       wars: [],
+      trade: 0,
+      founderLeader: null,
       // internal bookkeeping
+      _armyCount: 0,
       _frontier: [],
       _frontierFlags: new Uint8Array(this.N),
       _expAcc: 0,
@@ -1126,7 +1333,15 @@ export class Simulation {
   _capacityFor(city, civ) {
     let mult = 1 + TUNING.CAP_ERA * civ.era;
     if (civ._blessUntil > this.year) mult *= TUNING.BLESS_CAP;
-    if (city.calUntil > this.year) mult *= TUNING.CALAMITY_CAP;
+    const mods = this._cityBuildingMods(city.id);
+    if (city.calUntil > this.year) {
+      mult *= TUNING.CALAMITY_CAP + TUNING.BUILDING_AQUEDUCT_CAL_BONUS * mods.aqueduct;
+    }
+    mult *=
+      1 +
+      TUNING.BUILDING_HOUSING_CAP * mods.housing +
+      TUNING.BUILDING_AQUEDUCT_CAP * mods.aqueduct +
+      TUNING.BUILDING_HARBOR_CAP * mods.harbor;
     return Math.max(40, Math.round(city.baseCapacity * mult));
   }
 
@@ -1136,6 +1351,9 @@ export class Simulation {
 
   _foundCity(civ, x, y, pop, opts = {}) {
     const idx = y * this.W + x;
+    // A new city center must never sit on an existing building: move any such building aside first.
+    this._cityCenterTiles.add(idx);
+    this._relocateBuildingFromTile(idx);
     const quality = this._siteQuality(idx);
     const city = {
       id: this.cities.length,
@@ -1154,6 +1372,10 @@ export class Simulation {
       tiles: 0,
       baseCapacity: TUNING.CAP_BASE * quality,
       calUntil: -1,
+      unrest: 0,
+      unrestReasons: [],
+      underSiege: null,
+      capturedYear: null,
     };
     this.cities.push(city);
     this._aliveCities.add(city);
@@ -1170,6 +1392,11 @@ export class Simulation {
       civ.capitalX = x;
       civ.capitalY = y;
     }
+    // Starter buildings: every city gets a housing block; capitals also get one
+    // era-appropriate landmark (dawn: temple, ancient+: market).
+    this._ensureStarterBuildings(city, civ);
+    this._recalcCityCapacity(city, civ);
+    city.pop = Math.min(city.pop, city.capacity);
     // Expose newly adjacent unowned tiles to the frontier, flag foreign borders.
     const base = idx * 8;
     for (let d = 0; d < 8; d += 1) {
@@ -1304,6 +1531,10 @@ export class Simulation {
     this._capStreak = 0;
     this._contactDirty = true;
     for (const c of this.civs) if (c.alive) this._syncWars(c);
+    // Living-world cleanup: remove this polity's armies/cohorts, send foreign
+    // armies home, lift sieges, and re-sync buildings/roads to their cities.
+    this._cleanupAfterCivRemoved(civ.id);
+    this._syncWorldOwnership();
   }
 
   _collapseCiv(civ, cause, killer = null, fallenCity = null) {
@@ -1562,7 +1793,7 @@ export class Simulation {
       if (created.length === 1) {
         text = `오랜 내란과 흉년 끝에 ${civ.name}의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 ${josa(oldCapName, '을', '를')} 중심으로 ${josa(mainSucc.name, '이', '가')} 새 깃발을 올리고 땅과 사람들을 이어받았다.`;
       } else {
-        text = `${civ.name}의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 옛 도읍 ${oldCapName}의 ${josa(mainSucc.name, '이', '가')} 백성과 땅을 이어받았고, ${remoteBits.join(', ')} 새 깃발을 올렸다.`;
+        text = `${civ.name}의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 ${oldCapName}의 ${josa(mainSucc.name, '이', '가')} 백성과 땅을 이어받았고, ${remoteBits.join(', ')} 새 깃발을 올렸다.`;
       }
     }
     this._emitEvent('collapse', {
@@ -1995,6 +2226,9 @@ export class Simulation {
       peakLand: 0,
       peakPower: 0,
       wars: [],
+      trade: 0,
+      founderLeader: opts.founderLeader || null,
+      _armyCount: 0,
       _frontier: [],
       _frontierFlags: new Uint8Array(this.N),
       _expAcc: 0,
@@ -2050,6 +2284,8 @@ export class Simulation {
       civ.capitalY = capital.y;
     }
     this._recalcCiv(civ);
+    // Buildings follow their city; roads/cohorts tied to the old border are cleaned or re-owned.
+    this._syncWorldOwnership();
     return civ;
   }
 
@@ -2237,6 +2473,7 @@ export class Simulation {
     for (let k = 0; k < samples; k += 1) {
       const idx = fr[this.rng.int(0, fr.length - 1)];
       if (this.tileOwner[idx] !== -1 || !this._land[idx]) continue;
+      if (this._buildingTileSet.has(idx)) continue; // keep real buildings off new city centers
       const s = this._suit[idx];
       if (s < TUNING.FOUND_MIN_SUIT) continue;
       const meta = TERRAIN_META[this._terrain[idx]];
@@ -2346,6 +2583,7 @@ export class Simulation {
           if (d < TUNING.COLONY_RANGE_MIN || d > R) continue;
           const idx = y * W + x;
           if (!this._land[idx] || this.tileOwner[idx] !== -1) continue;
+          if (this._buildingTileSet.has(idx)) continue; // never plant a colony on a real building
           const s = this._suit[idx];
           if (s < 0.52) continue;
           const meta = TERRAIN_META[this._terrain[idx]];
@@ -2424,20 +2662,26 @@ export class Simulation {
     let alive = this.getActiveCivs();
     for (const civ of alive) this._tickCivEconomy(civ);
 
-    // 2. Natural disasters.
+    // 2. Natural disasters (may damage a building).
     alive = this.getActiveCivs();
     this._tickDisasters(alive);
 
-    // 3. Diplomacy: new declarations of war.
+    // 3. Construction (buildings, repairs, roads) + 4. Cohorts (builders, merchants, rebels).
+    this._tickConstruction();
+    this._tickCohorts();
+
+    // 5. Diplomacy: new declarations of war.
     this._tickDiplomacy();
 
-    // 4. Ongoing wars: score, conquests, peace.
+    // 6. Ongoing wars: score, campaign launches, peace (deferred while a campaign is active).
     this._tickWars();
     if (this._wars.size > 0) this._lastWarActivityYear = this.year;
 
-    // 5. Society: stability, golden ages, independence, collapse.
-    //    When the world has been full (MAX_ACTIVE_CIVS) for a long time, the most fragile
-    //    civilization is squeezed by cap pressure until it breaks (frees a slot for new blood).
+    // 7. Armies: march, siege/battle, actual capture, retreat, return.
+    this._tickArmies();
+
+    // 8. Society: stability, golden ages, cap pressure, collapse.
+    //    Random independence is replaced by unrest-driven rebel cohorts (step 9).
     alive = this.getActiveCivs();
     if (alive.length >= MAX_ACTIVE_CIVS) this._capStreak += 1;
     else this._capStreak = 0;
@@ -2449,13 +2693,19 @@ export class Simulation {
     }
     for (const civ of alive) this._tickCivSociety(civ);
 
-    // 6. Rebirth of civilization on empty fertile land.
+    // 9. City unrest & rebellions (rebel cohort arrival creates a new breakaway polity).
+    alive = this.getActiveCivs();
+    for (const civ of alive) this._tickUnrest(civ);
+    this._tickRebellions();
+
+    // 10. Rebirth of civilization on empty fertile land.
     this._tickRebirth();
 
-    // 6b. Quiet-peacetime chronicle filler (keeps event gaps short without spamming).
+    // 10b. Quiet-peacetime chronicle filler (keeps event gaps short without spamming).
     this._tickChronicleGap();
 
-    // 7. Final cache refresh.
+    // 11. Final ownership/entity sync and cache refresh.
+    this._syncWorldOwnership();
     for (const civ of this.civs) this._recalcCiv(civ);
 
     // 8. Providence regen (not while warming up).
@@ -2471,7 +2721,8 @@ export class Simulation {
   _tickCivEconomy(civ) {
     const golden = civ.goldenAgeUntil > this.year;
     const blessed = civ._blessUntil > this.year;
-    // --- cities: capacity + logistic growth + research output base
+    this._refreshRoadNetworks();
+    // --- cities: capacity + logistic growth + weighted research/culture building & road effects
     const growthBase =
       TUNING.GROWTH_RATE *
       (0.5 + 0.5 * civ.stability / 100) *
@@ -2480,18 +2731,47 @@ export class Simulation {
       (1 + 0.045 * civ.era) *
       (1 + civ.trait.ingenuity * 0.08);
     let S = 0;
+    let techWeighted = 0;
+    let cultureWeighted = 0;
+    let tradeGain = 0;
     for (const cid of civ.cityIds) {
       const c = this.cities[cid];
-      if (!c || !c.alive) continue;
+      if (!c || !c.alive || c.ownerId !== civ.id) continue;
       this._recalcCityCapacity(c, civ);
-      const r = growthBase * (c.calUntil > this.year ? 0.55 : 1);
+      const mods = this._cityBuildingMods(c.id);
+      const roadConnected = this._roadConnected.has(c.id);
+      let r = growthBase;
+      if (roadConnected) r *= 1 + TUNING.ROAD_GROWTH_BONUS;
+      if (c.calUntil > this.year) r *= 0.55;
       let pop = c.pop + r * c.pop * (1 - c.pop / c.capacity);
       if (pop < 5) pop = 5;
       const maxPop = c.capacity * 1.05;
       if (pop > maxPop) pop = maxPop;
       c.pop = pop;
-      S += Math.sqrt(pop);
+      const w = Math.sqrt(pop);
+      S += w;
+      const techBonus =
+        TUNING.BUILDING_MARKET_BONUS * mods.market +
+        TUNING.BUILDING_ACADEMY_TECH * mods.academy +
+        TUNING.BUILDING_WORKSHOP_TECH * mods.workshop +
+        TUNING.BUILDING_HARBOR_BONUS * mods.harbor +
+        (roadConnected ? TUNING.ROAD_TECH_BONUS : 0);
+      const cultureBonus =
+        TUNING.BUILDING_TEMPLE_CULTURE * mods.temple +
+        TUNING.BUILDING_MARKET_BONUS * mods.market +
+        TUNING.BUILDING_HARBOR_BONUS * mods.harbor +
+        (roadConnected ? TUNING.ROAD_CULTURE_BONUS : 0);
+      techWeighted += w * techBonus;
+      cultureWeighted += w * cultureBonus;
+      // Trade also accrues slowly from active markets, harbors, workshops and roads.
+      tradeGain +=
+        0.22 * mods.market +
+        0.28 * mods.harbor +
+        0.10 * mods.workshop +
+        (roadConnected ? 0.15 : 0);
     }
+    const techMult = 1 + (S > 0 ? techWeighted / S : 0);
+    const cultureMult = 1 + (S > 0 ? cultureWeighted / S : 0);
 
     // --- tech & culture
     const goldenMult = golden ? 1.32 : 1;
@@ -2504,15 +2784,18 @@ export class Simulation {
       (1 + TUNING.ERA_TECH_STEP * civ.era) *
       stabT *
       goldenMult *
-      blessMult;
+      blessMult *
+      techMult;
     civ.tech += Math.max(0.03, techGain);
     const cultGain =
       TUNING.CULTURE_RATE *
       Math.pow(S, 0.85) *
       (0.65 + civ.trait.spirituality * 0.6) *
       (0.5 + 0.5 * stabT) *
-      goldenMult;
+      goldenMult *
+      cultureMult;
     civ.culture += Math.max(0.015, cultGain);
+    if (tradeGain > 0) civ.trade = (civ.trade || 0) + tradeGain;
 
     this._checkEra(civ);
     this._recalcCiv(civ);
@@ -2604,6 +2887,13 @@ export class Simulation {
     }
     city.pop = Math.max(20, city.pop * (1 - loss));
     civ.stability = clamp(civ.stability - (3 + loss * 45), 0, 100);
+    // Natural disasters can also hurt a standing building (repair projects handle recovery).
+    const activeB = this._activeBuildingsOf(city.id);
+    if (activeB.length > 0 && this.rng.chance(0.65)) {
+      const hit = this.rng.pick(activeB);
+      this._damageBuilding(hit, this.rng.chance(kind === 0 ? 0.35 : 0.15));
+      this._recalcCityCapacity(city, civ);
+    }
     this._recalcCiv(civ);
     this._emitEvent('disaster', {
       title,
@@ -2885,16 +3175,38 @@ export class Simulation {
     return best;
   }
 
-  _conquerCity(attacker, defender, city, war) {
+  _conquerCity(attacker, defender, city, war, army = null) {
     const wasCapital = city.isCapital || defender.capitalCityId === city.id;
     const prevOwner = defender.id;
     city.ownerId = attacker.id;
     city.lastOwnerId = prevOwner;
     city.isCapital = false;
+    city.capturedYear = this.year;
+    city.underSiege = null;
+    city.unrest = clamp((city.unrest || 0) + TUNING.UNREST_CAPTURE_BONUS, 0, 100);
     city.pop = Math.max(20, city.pop * (0.74 + this.rng.next() * 0.08));
     const di = defender.cityIds.indexOf(city.id);
     if (di >= 0) defender.cityIds.splice(di, 1);
     if (!attacker.cityIds.includes(city.id)) attacker.cityIds.push(city.id);
+
+    // Buildings follow the city; active ones are looted/damaged (at least one if possible),
+    // and half-built projects may collapse into repair work under the new owner.
+    const cityBuildings = this._cityBuildings.get(city.id) || [];
+    for (const b of cityBuildings) b.civId = attacker.id;
+    const activeBuildings = cityBuildings.filter((b) => b.status === 'active');
+    if (activeBuildings.length > 0) {
+      const chosen = activeBuildings.filter(() => this.rng.chance(0.35));
+      if (chosen.length === 0) chosen.push(this.rng.pick(activeBuildings));
+      for (const b of chosen) this._damageBuilding(b, this.rng.chance(0.35));
+    }
+    for (const b of cityBuildings) {
+      if (b.status === 'building' && this.rng.chance(0.5)) {
+        this._damageBuilding(b, this.rng.chance(0.4));
+      }
+    }
+    // Any still-open builder/merchant cohorts tied to the old owner are cleaned below.
+    this._endBattlesForCity(city.id);
+
     this._recalcCityCapacity(city, attacker);
     city.pop = Math.min(city.pop, city.capacity);
 
@@ -2911,14 +3223,34 @@ export class Simulation {
     attacker.stability = clamp(attacker.stability + 3, 0, 100);
     defender.stability = clamp(defender.stability - 12, 0, 100);
     defender._crisisYears += 1;
-    war.conquests = (war.conquests || 0) + 1;
-    war.endBy = Math.max(war.endBy, this.year + 5);
+    if (war) {
+      war.conquests = (war.conquests || 0) + 1;
+      war.endBy = Math.max(war.endBy || 0, this.year + 5);
+      if (Number.isFinite(war.score) && (war.a === attacker.id || war.b === attacker.id)) {
+        const sign = war.a === attacker.id ? 1 : -1;
+        war.score = roundWarScore(
+          clamp(war.score - sign * TUNING.CONQUEST_SCORE, -TUNING.CONQUEST_SCORE * 1.5, TUNING.CONQUEST_SCORE * 1.5),
+        );
+      }
+    }
     this._contactDirty = true;
 
-    const title = wasCapital ? `수도 ${city.name} 함락` : `${city.name} 함락`;
-    const text = wasCapital
-      ? `${attacker.name}의 군대가 ${defender.name}의 수도 ${josa(city.name, '을', '를')} 함락시켰다. ${defender.name}의 조정은 새 수도를 찾아 떠돌게 되었다.`
-      : `${attacker.name}의 군대가 ${defender.name}의 도시 ${josa(city.name, '을', '를')} 함락시켰다. 도시에는 ${attacker.name}의 깃발이 내걸렸다.`;
+    let title;
+    let text;
+    if (army) {
+      const label = wasCapital ? `수도 ${city.name}` : city.name;
+      title = `장군 ${army.leaderName}의 ${army.name}, ${label} 함락`;
+      const obj = wasCapital ? `수도 ${josa(city.name, '을', '를')}` : josa(city.name, '을', '를');
+      const tail = wasCapital
+        ? `${defender.name}의 조정은 새 수도를 찾아 떠돌게 되었다.`
+        : `도시에는 ${attacker.name}의 깃발이 내걸렸다.`;
+      text = `${attacker.name}의 장군 ${josa(army.leaderName, '이', '가')} 이끄는 ${josa(army.name, '이', '가')} ${defender.name}의 ${obj} 함락시켰다. ${tail}`;
+    } else {
+      title = wasCapital ? `수도 ${city.name} 함락` : `${city.name} 함락`;
+      text = wasCapital
+        ? `${attacker.name}의 군대가 ${defender.name}의 수도 ${josa(city.name, '을', '를')} 함락시켰다. ${defender.name}의 조정은 새 수도를 찾아 떠돌게 되었다.`
+        : `${attacker.name}의 군대가 ${defender.name}의 도시 ${josa(city.name, '을', '를')} 함락시켰다. 도시에는 ${attacker.name}의 깃발이 내걸렸다.`;
+    }
     this._emitEvent('conquest', {
       title,
       text,
@@ -2930,6 +3262,9 @@ export class Simulation {
       involved: [attacker.id, defender.id],
     });
 
+    // Roads/cohorts tied to the shifted border must be removed or re-owned immediately.
+    this._syncWorldOwnership();
+
     this._recalcCiv(defender);
     if (defender.cityIds.length === 0) {
       this._collapseCiv(defender, '정복', attacker, city);
@@ -2939,6 +3274,24 @@ export class Simulation {
     this._recalcCiv(attacker);
     this._syncWars(attacker);
     this._syncWars(defender);
+  }
+
+  /** Lift every siege/battle on `cityId` and turn the affected armies home. */
+  _endBattlesForCity(cityId) {
+    for (const b of [...this.battles]) {
+      if (b.cityId !== cityId) continue;
+      const army = this.getArmy(b.armyId);
+      this._removeBattle(b);
+      if (army && this._armiesHas(army)) {
+        this._sendArmyHome(army);
+      }
+    }
+    const city = this.cities[cityId];
+    if (city) city.underSiege = null;
+  }
+
+  _armiesHas(army) {
+    return this.armies.indexOf(army) >= 0;
   }
 
   _makePeace(war, mode) {
@@ -2956,6 +3309,11 @@ export class Simulation {
     this._truce.set(key, this.year + truceYears);
     this._tension.set(key, 0);
     this._setRelation(A.id, B.id, Math.min(this._getRelation(A.id, B.id), -28));
+    // Peace lifts every siege and turns the war's armies back toward home.
+    for (const army of [...this.armies]) {
+      if (army.warKey !== key) continue;
+      if (army.state !== 'returning') this._sendArmyHome(army);
+    }
     if (A.alive) {
       A.stability = clamp(A.stability + 3, 0, 100);
       this._syncWars(A);
@@ -3003,6 +3361,7 @@ export class Simulation {
 
   _tickWars() {
     if (this._wars.size === 0) return;
+    const T = TUNING.CONQUEST_SCORE;
     const wars = Array.from(this._wars.values());
     for (const war of wars) {
       if (!this._wars.has(this._pkey(war.a, war.b))) continue;
@@ -3019,22 +3378,43 @@ export class Simulation {
       const ratio = strA / (strA + strB);
       let delta = (ratio - 0.5) * 2;
       delta += (this.rng.next() - 0.5) * 0.5;
-      war.score = clamp(
-        war.score + delta * TUNING.WAR_SCORE_RATE,
-        -TUNING.CONQUEST_SCORE * 1.5,
-        TUNING.CONQUEST_SCORE * 1.5,
-      );
-      if (war.score >= TUNING.CONQUEST_SCORE) {
-        if (this._tryConquest(A, B, war)) war.score -= TUNING.CONQUEST_SCORE;
-        else war.score = TUNING.CONQUEST_SCORE * 0.85;
-      } else if (war.score <= -TUNING.CONQUEST_SCORE) {
-        if (this._tryConquest(B, A, war)) war.score += TUNING.CONQUEST_SCORE;
-        else war.score = -TUNING.CONQUEST_SCORE * 0.85;
+      war.score = clamp(war.score + delta * TUNING.WAR_SCORE_RATE, -T * 1.5, T * 1.5);
+
+      // Score >= threshold now launches a real campaign; the actual capture happens only
+      // when that army reaches the city and wins the siege (and subtracts T then).
+      if (war.score >= T) {
+        const activeSelf = this._warHasActiveCampaign(war, A.id);
+        if (activeSelf) {
+          war.score = Math.min(war.score, T); // cap while marching/sieging; peace is deferred
+        } else if (this._warming) {
+          war.score = T * 0.85; // no campaign spawns during warm start
+        } else if (this._activeCampaignCount(A.id) >= TUNING.ARMY_MAX_ACTIVE_PER_CIV) {
+          war.score = T; // waiting near threshold for a free army slot
+        } else if (this._launchCampaign(A, B, war)) {
+          war.score = Math.min(war.score, T);
+        } else {
+          war.score = T * 0.85;
+        }
+      } else if (war.score <= -T) {
+        const activeSelf = this._warHasActiveCampaign(war, B.id);
+        if (activeSelf) {
+          war.score = Math.max(war.score, -T);
+        } else if (this._warming) {
+          war.score = -T * 0.85;
+        } else if (this._activeCampaignCount(B.id) >= TUNING.ARMY_MAX_ACTIVE_PER_CIV) {
+          war.score = -T;
+        } else if (this._launchCampaign(B, A, war)) {
+          war.score = Math.max(war.score, -T);
+        } else {
+          war.score = -T * 0.85;
+        }
       }
       if (!A.alive || !B.alive) {
         this._removeWar(war);
         continue;
       }
+      // An ongoing campaign freezes peace negotiations until it resolves (capture/retreat/peace by other means).
+      if (this._warHasActiveCampaign(war, A.id) || this._warHasActiveCampaign(war, B.id)) continue;
       let peace = false;
       if (this.year >= war.endBy) peace = true;
       else if (war.years >= 10 && Math.abs(war.score) < 1.0 && this.rng.next() < 0.18) peace = true;
@@ -3044,16 +3424,2411 @@ export class Simulation {
     }
   }
 
+  _warHasActiveCampaign(war, civId) {
+    const key = this._pkey(war.a, war.b);
+    for (const a of this.armies) {
+      if (a.warKey === key && a.civId === civId && a.state !== 'returning') return true;
+    }
+    return false;
+  }
+
+  _activeCampaignCount(civId) {
+    let n = 0;
+    for (const a of this.armies) {
+      if (a.civId === civId && a.state !== 'returning') n += 1;
+    }
+    return n;
+  }
+
+  /** Legacy name kept for compatibility; now launches a real campaign instead of instant conquest. */
   _tryConquest(winner, loser, war) {
-    const target = this._pickConquestTarget(winner, loser, war);
-    if (!target) return false;
-    this._conquerCity(winner, loser, target, war);
-    return true;
+    return this._launchCampaign(winner, loser, war);
   }
 
   /* ================================================================ */
-  /* Society: stability, golden ages, independence, collapse           */
+  /* Armies & campaigns (Phase 2)                                     */
   /* ================================================================ */
+
+  _pickLeaderName() {
+    const pool = LEADER_NAMES && LEADER_NAMES.length ? LEADER_NAMES : ['아르텐'];
+    const active = new Set();
+    for (const a of this.armies) if (a.leaderName) active.add(a.leaderName);
+    for (const c of this.cohorts) if (c.leaderName) active.add(c.leaderName);
+    const fresh = pool.filter((n) => !active.has(n));
+    return this.rng.pick(fresh.length ? fresh : pool);
+  }
+
+  _armyTileCost(idx) {
+    const t = this._terrain[idx];
+    if (t === TERRAIN.DEEP_OCEAN || t === TERRAIN.OCEAN || t === TERRAIN.COAST) return 2.2;
+    if (t === TERRAIN.FOREST || t === TERRAIN.JUNGLE || t === TERRAIN.HILLS) return 1.3;
+    if (t === TERRAIN.MOUNTAIN) return 1.7;
+    return 1.0;
+  }
+
+  _armyTerrainSpeedMod(idx) {
+    const t = this._terrain[idx];
+    if (t === TERRAIN.DEEP_OCEAN || t === TERRAIN.OCEAN || t === TERRAIN.COAST) return 0.55;
+    if (t === TERRAIN.MOUNTAIN) return 0.62;
+    if (t === TERRAIN.FOREST || t === TERRAIN.JUNGLE || t === TERRAIN.HILLS) return 0.8;
+    return 1.0;
+  }
+
+  /** 8-direction A* over tile centers (land 1, forest/hills 1.3, mountain 1.7, sea 2.2). */
+  _findArmyPath(sx, sy, tx, ty) {
+    const W = this.W;
+    const H = this.H;
+    const N = this.N;
+    const sxi = clamp(Math.floor(sx), 0, W - 1);
+    const syi = clamp(Math.floor(sy), 0, H - 1);
+    const txi = clamp(Math.floor(tx), 0, W - 1);
+    const tyi = clamp(Math.floor(ty), 0, H - 1);
+    const start = syi * W + sxi;
+    const goal = tyi * W + txi;
+    if (start === goal) return [{ x: sxi + 0.5, y: syi + 0.5 }];
+    const gScore = new Float32Array(N);
+    gScore.fill(Infinity);
+    const fScore = new Float32Array(N);
+    fScore.fill(Infinity);
+    const cameFrom = new Int32Array(N);
+    cameFrom.fill(-1);
+    const closed = new Uint8Array(N);
+    const heap = [];
+    const pushHeap = (idx) => {
+      heap.push(idx);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (fScore[heap[p]] <= fScore[heap[i]]) break;
+        const tmp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = tmp;
+        i = p;
+      }
+    };
+    const popHeap = () => {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length > 0) {
+        heap[0] = last;
+        let i = 0;
+        const len = heap.length;
+        for (;;) {
+          const l = i * 2 + 1;
+          const r = l + 1;
+          let m = i;
+          if (l < len && fScore[heap[l]] < fScore[heap[m]]) m = l;
+          if (r < len && fScore[heap[r]] < fScore[heap[m]]) m = r;
+          if (m === i) break;
+          const tmp = heap[i];
+          heap[i] = heap[m];
+          heap[m] = tmp;
+          i = m;
+        }
+      }
+      return top;
+    };
+    const heuristic = (idx) => {
+      const x = idx % W;
+      const y = (idx / W) | 0;
+      const dx = Math.abs(x - txi);
+      const dy = Math.abs(y - tyi);
+      return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+    };
+    gScore[start] = 0;
+    fScore[start] = heuristic(start);
+    pushHeap(start);
+    let found = false;
+    while (heap.length > 0) {
+      const cur = popHeap();
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      if (cur === goal) {
+        found = true;
+        break;
+      }
+      const base = cur * 8;
+      const cx = cur % W;
+      const cy = (cur / W) | 0;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = this._nbr[base + d];
+        if (ni < 0 || closed[ni]) continue;
+        const nx = ni % W;
+        const ny = (ni / W) | 0;
+        if (d >= 4 && Math.abs(nx - cx) + Math.abs(ny - cy) !== 2) continue;
+        const moveCost = this._armyTileCost(ni) * (d >= 4 ? Math.SQRT2 : 1);
+        const tentative = gScore[cur] + moveCost;
+        if (tentative + 1e-9 < gScore[ni]) {
+          gScore[ni] = tentative;
+          cameFrom[ni] = cur;
+          fScore[ni] = tentative + heuristic(ni);
+          pushHeap(ni);
+        }
+      }
+    }
+    if (!found) return null;
+    const tiles = [];
+    let cur = goal;
+    let guard = 0;
+    while (cur >= 0 && guard < N + 5) {
+      tiles.push(cur);
+      if (cur === start) break;
+      cur = cameFrom[cur];
+      guard += 1;
+    }
+    tiles.reverse();
+    return tiles.map((idx) => ({ x: (idx % W) + 0.5, y: ((idx / W) | 0) + 0.5 }));
+  }
+
+  _pointSegmentDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    if (l2 <= 1e-9) return Math.hypot(px - ax, py - ay);
+    let t = ((px - ax) * dx + (py - ay) * dy) / l2;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+  }
+
+  _armyNearRoad(x, y, civId) {
+    for (const r of this.roads) {
+      if (r.status !== 'active' || r.civId !== civId) continue;
+      if (this._pointSegmentDist(x, y, r.ax, r.ay, r.bx, r.by) <= 2.0) return true;
+    }
+    return false;
+  }
+
+  _launchCampaign(winner, loser, war) {
+    if (this._warming) return false;
+    if (!winner || !loser || !winner.alive || !loser.alive || !war) return false;
+    const key = this._pkey(winner.id, loser.id);
+    if (!this._wars.has(key)) return false;
+    if (this._warHasActiveCampaign(war, winner.id)) return false;
+    if (this._activeCampaignCount(winner.id) >= TUNING.ARMY_MAX_ACTIVE_PER_CIV) return false;
+    const target = this._pickConquestTarget(winner, loser, war);
+    if (!target || !target.alive || target.ownerId !== loser.id) return false;
+
+    // Closest living winner city to the target is the staging city.
+    let src = null;
+    let bestD = Infinity;
+    for (const cid of winner.cityIds) {
+      const c = this.cities[cid];
+      if (!c || !c.alive || c.ownerId !== winner.id) continue;
+      const d = Math.hypot(c.x - target.x, c.y - target.y);
+      if (d < bestD || (d === bestD && src && c.id < src.id)) {
+        bestD = d;
+        src = c;
+      }
+    }
+    if (!src) return false;
+
+    const levy = clamp(
+      Math.round(src.pop * TUNING.ARMY_LEVY_RATIO + winner.era * TUNING.ARMY_LEVY_ERA + TUNING.ARMY_LEVY_BASE),
+      TUNING.ARMY_LEVY_MIN,
+      TUNING.ARMY_LEVY_MAX,
+    );
+    src.pop = Math.max(30, src.pop - levy * TUNING.ARMY_LEVY_COST);
+    this._recalcCiv(winner);
+
+    const tilePath = this._findArmyPath(src.x, src.y, target.x, target.y);
+    if (!tilePath || tilePath.length === 0) return false;
+    const leaderName = this._pickLeaderName();
+    winner._armyCount = (winner._armyCount || 0) + 1;
+    const army = {
+      id: this._nextArmyId++,
+      civId: winner.id,
+      name: `제${winner._armyCount}군단`,
+      leaderName,
+      targetCivId: loser.id,
+      targetCityId: target.id,
+      homeCityId: src.id,
+      warKey: key,
+      strength: levy,
+      initialStrength: levy,
+      morale: clamp(0.72 + this.rng.next() * 0.16 + winner.trait.militarism * 0.05, 0.5, 1.0),
+      x: tilePath[0].x,
+      y: tilePath[0].y,
+      path: tilePath,
+      pathIndex: tilePath.length > 1 ? 1 : tilePath.length,
+      state: 'marching',
+      battleId: null,
+      createdYear: this.year,
+      figures: clamp(Math.round(levy / 35), 4, 8),
+      speed: TUNING.ARMY_SPEED_BASE + TUNING.ARMY_SPEED_ERA * winner.era,
+    };
+    this.armies.push(army);
+    this._armyById.set(army.id, army);
+    if (war.endBy === undefined || war.endBy < this.year + 10) war.endBy = this.year + 10;
+    this.agentStats.campaigns += 1;
+
+    this._emitEvent('war', {
+      title: `장군 ${leaderName}, ${army.name} 이끌고 ${josa(target.name, '을', '를')} 향해 행군하다`,
+      text: `${winner.name}의 장군 ${josa(leaderName, '이', '가')} ${src.name}에서 ${levy}명의 군단을 이끌고 일어섰다. ${josa(army.name, '은', '는')} ${josa(target.name, '을', '를')} 향해 진군을 시작했다.`,
+      civId: winner.id,
+      cityId: target.id,
+      x: target.x,
+      y: target.y,
+      importance: 2,
+      involved: [winner.id, loser.id],
+    });
+    return true;
+  }
+
+  _armyAdvance(army, civ) {
+    let budget = 1.0;
+    const path = army.path;
+    while (budget > 1e-9 && army.pathIndex < path.length) {
+      const wp = path[army.pathIndex];
+      const dx = wp.x - army.x;
+      const dy = wp.y - army.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 1e-7) {
+        army.x = wp.x;
+        army.y = wp.y;
+        army.pathIndex += 1;
+        continue;
+      }
+      const tx = clamp(Math.floor(wp.x), 0, this.W - 1);
+      const ty = clamp(Math.floor(wp.y), 0, this.H - 1);
+      const base = TUNING.ARMY_SPEED_BASE + TUNING.ARMY_SPEED_ERA * civ.era;
+      let speed = base * this._armyTerrainSpeedMod(ty * this.W + tx);
+      if (this._armyNearRoad(army.x, army.y, civ.id)) speed *= TUNING.ARMY_ROAD_MULT;
+      const timeNeeded = dist / speed;
+      if (timeNeeded <= budget) {
+        army.x = wp.x;
+        army.y = wp.y;
+        army.pathIndex += 1;
+        budget -= timeNeeded;
+      } else {
+        const step = speed * budget;
+        army.x += (dx / dist) * step;
+        army.y += (dy / dist) * step;
+        budget = 0;
+      }
+    }
+    return army.pathIndex >= path.length;
+  }
+
+  _armyHomeCity(army) {
+    let home = this.cities[army.homeCityId];
+    if (home && home.alive && home.ownerId === army.civId) return home;
+    let best = null;
+    let bestD = Infinity;
+    for (const cid of this.civs[army.civId]?.cityIds || []) {
+      const c = this.cities[cid];
+      if (!c || !c.alive || c.ownerId !== army.civId) continue;
+      const d = (c.x + 0.5 - army.x) ** 2 + (c.y + 0.5 - army.y) ** 2;
+      if (d < bestD || (d === bestD && best && c.id < best.id)) {
+        bestD = d;
+        best = c;
+      }
+    }
+    if (best) army.homeCityId = best.id;
+    return best;
+  }
+
+  _sendArmyHome(army) {
+    if (!this._armiesHas(army)) return false;
+    if (army.battleId !== null && army.battleId !== undefined) {
+      const b = this.getBattle(army.battleId);
+      if (b) this._removeBattle(b);
+      army.battleId = null;
+    }
+    const civ = this.civs[army.civId];
+    if (!civ || !civ.alive) {
+      this._removeArmy(army);
+      return false;
+    }
+    const home = this._armyHomeCity(army);
+    if (!home) {
+      this._removeArmy(army);
+      return false;
+    }
+    army.x = clamp(army.x, 0.5, this.W - 0.5);
+    army.y = clamp(army.y, 0.5, this.H - 0.5);
+    army.state = 'returning';
+    army.battleId = null;
+    army.path = [{ x: army.x, y: army.y }, { x: home.x + 0.5, y: home.y + 0.5 }];
+    army.pathIndex = 1;
+    return true;
+  }
+
+  _beginSiege(army, city) {
+    if (!city || !city.alive) return false;
+    const defender = this.civs[city.ownerId];
+    const attacker = this.civs[army.civId];
+    if (!defender || !defender.alive || !attacker || !attacker.alive) return false;
+    if (city.underSiege && city.underSiege.armyId !== army.id) return false;
+    const battle = {
+      id: this._nextBattleId++,
+      armyId: army.id,
+      attackerCivId: army.civId,
+      defenderCivId: city.ownerId,
+      cityId: city.id,
+      x: city.x + 0.5,
+      y: city.y + 0.5,
+      progress: 0,
+      years: 0,
+      atkStart: army.strength,
+      defStart: Math.round(this._cityDefensePower(city, defender)),
+    };
+    this.battles.push(battle);
+    this._battleById.set(battle.id, battle);
+    army.state = 'sieging';
+    army.battleId = battle.id;
+    army.x = battle.x;
+    army.y = battle.y;
+    army.pathIndex = army.path.length;
+    city.underSiege = {
+      attackerCivId: army.civId,
+      armyId: army.id,
+      leaderName: army.leaderName,
+      progress: 0,
+    };
+    return true;
+  }
+
+  _cityDefensePower(city, defender) {
+    const walls = this._cityBuildingMods(city.id).walls;
+    let raw =
+      TUNING.SIEGE_BASE_DEF +
+      Math.sqrt(Math.max(0, city.pop)) * TUNING.SIEGE_POP_DEF +
+      (defender ? defender.era : 0) * TUNING.SIEGE_ERA_DEF +
+      ((defender ? defender.stability : 50) - 50) * TUNING.SIEGE_STAB_DEF;
+    if (raw < 10) raw = 10;
+    return raw * (1 + TUNING.SIEGE_WALL_DEF * walls);
+  }
+
+  _retargetOrReturn(army, avoidCityId = -1) {
+    const loser = this.civs[army.targetCivId];
+    const war = this._wars.get(army.warKey);
+    if (!loser || !loser.alive || !war) {
+      this._sendArmyHome(army);
+      return false;
+    }
+    let best = null;
+    let bestD = Infinity;
+    for (const cid of loser.cityIds) {
+      const c = this.cities[cid];
+      if (!c || !c.alive || c.ownerId !== loser.id) continue;
+      if (avoidCityId >= 0 && c.id === avoidCityId) continue;
+      if (c.underSiege && c.underSiege.armyId !== army.id) continue;
+      const d = (c.x + 0.5 - army.x) ** 2 + (c.y + 0.5 - army.y) ** 2;
+      if (d < bestD || (d === bestD && best && c.id < best.id)) {
+        bestD = d;
+        best = c;
+      }
+    }
+    if (!best) {
+      this._sendArmyHome(army);
+      return false;
+    }
+    // Drop any old battle before switching targets (defensive; callers normally removed it already).
+    if (army.battleId !== null && army.battleId !== undefined) {
+      const oldBattle = this.getBattle(army.battleId);
+      if (oldBattle) this._removeBattle(oldBattle);
+      army.battleId = null;
+    }
+    const tilePath = this._findArmyPath(army.x, army.y, best.x, best.y);
+    if (!tilePath) {
+      this._sendArmyHome(army);
+      return false;
+    }
+    army.targetCityId = best.id;
+    army.state = 'marching';
+    army.battleId = null;
+    army.path = [{ x: army.x, y: army.y }, ...tilePath.slice(1)];
+    army.pathIndex = 1;
+    return true;
+  }
+
+  _removeBattle(battle) {
+    const idx = this.battles.indexOf(battle);
+    if (idx < 0) return;
+    this.battles.splice(idx, 1);
+    this._battleById.delete(battle.id);
+    const city = this.cities[battle.cityId];
+    if (city && city.underSiege && city.underSiege.armyId === battle.armyId) city.underSiege = null;
+    const army = this.getArmy(battle.armyId);
+    if (army && army.battleId === battle.id) army.battleId = null;
+  }
+
+  _removeArmy(army) {
+    const idx = this.armies.indexOf(army);
+    if (idx < 0) return;
+    if (army.battleId !== null && army.battleId !== undefined) {
+      const b = this.getBattle(army.battleId);
+      if (b) this._removeBattle(b);
+    }
+    this.armies.splice(idx, 1);
+    this._armyById.delete(army.id);
+  }
+
+  _retreatFromBattle(army, battle, reason) {
+    const attacker = this.civs[army.civId];
+    const defender = this.civs[battle.defenderCivId];
+    const city = this.cities[battle.cityId];
+    const war = this._wars.get(army.warKey);
+    this._removeBattle(battle);
+    if (war && Number.isFinite(war.score)) {
+      let sign = 0;
+      if (war.a === attacker.id) sign = 1;
+      else if (war.b === attacker.id) sign = -1;
+      if (sign !== 0) {
+        war.score = roundWarScore(
+          clamp(
+            war.score - sign * TUNING.SIEGE_RETREAT_LOSS,
+            -TUNING.CONQUEST_SCORE * 1.5,
+            TUNING.CONQUEST_SCORE * 1.5,
+          ),
+        );
+      }
+    }
+    this._sendArmyHome(army);
+    this.agentStats.campaignsLost += 1;
+    if (!attacker || !defender || !city) return;
+    const strengthOut = reason === 'strength';
+    const title = `원정 실패 — 장군 ${army.leaderName}의 ${army.name}, ${city.name}에서 물러나다`;
+    const text = strengthOut
+      ? `${attacker.name}의 장군 ${josa(army.leaderName, '이', '가')} 이끄는 ${josa(army.name, '이', '가')} ${defender.name}의 ${city.name} 공략에 실패했다. 병력이 크게 줄어 본국으로 물러났다.`
+      : `${attacker.name}의 장군 ${josa(army.leaderName, '이', '가')} 이끄는 ${josa(army.name, '이', '가')} ${defender.name}의 ${city.name} 앞에서 오래 버티지 못하고 물러났다. 성벽을 뚫지 못한 채 본국으로 향한다.`;
+    this._emitEvent('war', {
+      title,
+      text,
+      civId: attacker.id,
+      cityId: city.id,
+      x: city.x,
+      y: city.y,
+      importance: 2,
+      involved: [attacker.id, defender.id],
+    });
+  }
+
+  _battleRound(army) {
+    const battle = this.getBattle(army.battleId);
+    const attacker = this.civs[army.civId];
+    if (!battle || !attacker || !attacker.alive) {
+      this._sendArmyHome(army);
+      return;
+    }
+    const city = this.cities[battle.cityId];
+    const defender = this.civs[battle.defenderCivId];
+    if (!city || !city.alive || city.ownerId !== battle.defenderCivId || !defender || !defender.alive) {
+      this._removeBattle(battle);
+      this._retargetOrReturn(army, city ? city.id : -1);
+      return;
+    }
+    const def = this._cityDefensePower(city, defender);
+    const atk = army.strength * (0.6 + 0.4 * army.morale);
+    const loss = Math.max(2, def * this.rng.range(TUNING.SIEGE_ATK_LOSS_MIN, TUNING.SIEGE_ATK_LOSS_MAX));
+    army.strength = Math.max(0, Math.round(army.strength - loss));
+    const popDmg = this.rng.range(3, 6) + atk * 0.02;
+    const floorPop = city.pop >= 30 ? 30 : 1;
+    city.pop = Math.max(floorPop, city.pop - popDmg);
+    const ratio = atk / (atk + def);
+    battle.progress = Math.min(1, battle.progress + ratio * this.rng.range(TUNING.SIEGE_PROGRESS_MIN, TUNING.SIEGE_PROGRESS_MAX));
+    battle.years += 1;
+    army.morale = clamp(
+      army.morale + (ratio - 0.5) * 0.12 + (this.rng.next() - 0.5) * 0.04,
+      TUNING.ARMY_MORALE_MIN,
+      1.0,
+    );
+    if (city.underSiege && city.underSiege.armyId === army.id) {
+      city.underSiege.progress = Math.min(1, battle.progress);
+    }
+    this._recalcCiv(defender);
+
+    const garrisonBroken = city.pop <= 12 || def <= 18;
+    if (battle.progress >= 1 || garrisonBroken) {
+      this._removeBattle(battle);
+      const war = this._wars.get(army.warKey) || null;
+      this._conquerCity(attacker, defender, city, war, army);
+      this.agentStats.citiesStormed += 1;
+      this.agentStats.campaignsWon += 1;
+      // If the defender survived, the attacking army stays on the map and marches home.
+      // If the defender collapsed, _retireCiv's cleanup already sent it home.
+      if (this._armiesHas(army)) this._sendArmyHome(army);
+      return;
+    }
+    const weakened = army.strength <= Math.max(12, army.initialStrength * 0.2) || army.strength <= 0;
+    const stalled = battle.years >= TUNING.SIEGE_MAX_YEARS && battle.progress < 0.5;
+    if (weakened || stalled) {
+      this._retreatFromBattle(army, battle, weakened ? 'strength' : 'stalemate');
+    }
+  }
+
+  _tickArmies() {
+    if (this.armies.length === 0) return;
+    for (const army of [...this.armies]) {
+      if (!this._armiesHas(army)) continue;
+      const civ = this.civs[army.civId];
+      if (!civ || !civ.alive) {
+        this._removeArmy(army);
+        continue;
+      }
+      if (army.state === 'returning') {
+        const home = this._armyHomeCity(army);
+        if (!home) {
+          this._removeArmy(army);
+          continue;
+        }
+        // Keep the return path pointed at the current home city.
+        const last = army.path[army.path.length - 1];
+        if (!last || Math.abs(last.x - (home.x + 0.5)) > 0.01 || Math.abs(last.y - (home.y + 0.5)) > 0.01) {
+          army.path = [{ x: army.x, y: army.y }, { x: home.x + 0.5, y: home.y + 0.5 }];
+          army.pathIndex = 1;
+        }
+        if (this._armyAdvance(army, civ)) {
+          const back = Math.floor(army.strength * TUNING.ARMY_RETURN_FRACTION);
+          this._recalcCityCapacity(home, civ);
+          if (back > 0) {
+            const cap = home.capacity * 1.05;
+            home.pop = home.pop + back <= cap ? home.pop + back : Math.max(home.pop, cap);
+          }
+          this._recalcCiv(civ);
+          this._removeArmy(army);
+        }
+        continue;
+      }
+
+      // Active army: validate its war and target first.
+      const war = this._wars.get(army.warKey);
+      if (!war) {
+        this._sendArmyHome(army);
+        continue;
+      }
+      let targetCity = this.cities[army.targetCityId];
+      const targetValid = targetCity && targetCity.alive && targetCity.ownerId === army.targetCivId;
+      if (!targetValid) {
+        if (!this._retargetOrReturn(army)) continue;
+        targetCity = this.cities[army.targetCityId];
+      }
+      if (army.state === 'marching') {
+        if (this._armyAdvance(army, civ)) {
+          if (targetCity.underSiege && targetCity.underSiege.armyId !== army.id) {
+            this._retargetOrReturn(army, targetCity.id);
+            continue;
+          }
+          this._beginSiege(army, targetCity);
+        }
+      } else if (army.state === 'sieging') {
+        if (!this.getBattle(army.battleId)) {
+          if (!this._beginSiege(army, targetCity)) this._retargetOrReturn(army, targetCity.id);
+        } else {
+          this._battleRound(army);
+        }
+      }
+    }
+  }
+
+  _cleanupAfterCivRemoved(deadId) {
+    for (const army of [...this.armies]) {
+      if (army.civId === deadId) this._removeArmy(army);
+    }
+    for (const b of [...this.battles]) {
+      if (b.attackerCivId === deadId || b.defenderCivId === deadId) {
+        const army = this.getArmy(b.armyId);
+        this._removeBattle(b);
+        if (army && this._armiesHas(army)) this._sendArmyHome(army);
+      }
+    }
+    for (const army of [...this.armies]) {
+      if (!this._armiesHas(army) || army.state === 'returning') continue;
+      const war = this._wars.get(army.warKey);
+      const target = this.cities[army.targetCityId];
+      const targetOk = target && target.alive && target.ownerId === army.targetCivId && this.civs[army.targetCivId]?.alive;
+      if (army.targetCivId === deadId || !war || !targetOk) this._sendArmyHome(army);
+    }
+  }
+
+  /* ================================================================ */
+  /* Living world: buildings, roads, cohorts (Phase 1)                */
+  /* ================================================================ */
+
+  _hash32(str) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i += 1) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  _bldFactor(b) {
+    if (b.status === 'active') return 1;
+    if (b.status === 'damaged') return 0.5;
+    return 0;
+  }
+
+  _cityBuildingMods(cityId) {
+    let mods = this._cityModsCache.get(cityId);
+    if (mods) return mods;
+    mods = { housing: 0, aqueduct: 0, harbor: 0, market: 0, temple: 0, academy: 0, walls: 0, workshop: 0 };
+    const list = this._cityBuildings.get(cityId);
+    if (list) {
+      for (let i = 0; i < list.length; i += 1) {
+        const f = this._bldFactor(list[i]);
+        if (f > 0 && mods[list[i].type] !== undefined) mods[list[i].type] += f;
+      }
+    }
+    this._cityModsCache.set(cityId, mods);
+    return mods;
+  }
+
+  _invalidateCityMods(cityId) {
+    this._cityModsCache.delete(cityId);
+  }
+
+  _activeBuildingsOf(cityId) {
+    const list = this._cityBuildings.get(cityId);
+    if (!list) return [];
+    const out = [];
+    for (let i = 0; i < list.length; i += 1) if (list[i].status === 'active') out.push(list[i]);
+    return out;
+  }
+
+  _buildingCap(civ, city) {
+    return Math.min(8, 3 + Math.floor(civ.era / 2) + (city.isCapital ? 1 : 0));
+  }
+
+  /** If a building occupies tile `idx`, move it to another valid site near its own city. */
+  _relocateBuildingFromTile(idx) {
+    for (const b of [...this.buildings]) {
+      if (b.ty * this.W + b.tx !== idx) continue;
+      const city = this.cities[b.cityId];
+      const civ = city && city.alive ? this.civs[city.ownerId] : null;
+      if (!city || !city.alive || !civ) continue;
+      this._buildingTileSet.delete(idx);
+      const site = this._pickBuildingSite(city, civ, b.type);
+      if (site) {
+        b.tx = site.tx;
+        b.ty = site.ty;
+        b.x = site.x;
+        b.y = site.y;
+        this._buildingTileSet.add(site.ty * this.W + site.tx);
+        // Any builder heading to the old site goes home; the project keeps its progress.
+        for (const c of this.cohorts) {
+          if (c.kind === 'builder' && c.targetBuildingId === b.id && c.state !== 'returning') {
+            this._sendBuilderHome(c);
+          }
+        }
+      } else {
+        this._buildingTileSet.add(idx);
+      }
+    }
+  }
+
+  _addBuilding(b) {
+    this.buildings.push(b);
+    this._buildingById.set(b.id, b);
+    let list = this._cityBuildings.get(b.cityId);
+    if (!list) {
+      list = [];
+      this._cityBuildings.set(b.cityId, list);
+    }
+    list.push(b);
+    this._buildingTileSet.add(b.ty * this.W + b.tx);
+    this._invalidateCityMods(b.cityId);
+  }
+
+  _removeBuilding(b) {
+    const idx = this.buildings.indexOf(b);
+    if (idx < 0) return;
+    this.buildings.splice(idx, 1);
+    this._buildingById.delete(b.id);
+    this._buildingTileSet.delete(b.ty * this.W + b.tx);
+    this._invalidateCityMods(b.cityId);
+    const list = this._cityBuildings.get(b.cityId);
+    if (list) {
+      const i = list.indexOf(b);
+      if (i >= 0) list.splice(i, 1);
+    }
+  }
+
+  /**
+   * Deterministic unique building tile: own city territory first (land, avoiding water,
+   * mountains, snow and any city center), then adjacent unowned/own land, then a safe land
+   * fallback near the city. Never returns a sea tile.
+   */
+  _pickBuildingSite(city, civ, typeKey) {
+    const W = this.W;
+    const H = this.H;
+    const isHarbor = typeKey === 'harbor';
+    const scan = (maxR, tier) => {
+      let best = null;
+      let bestScore = -Infinity;
+      for (let dy = -maxR; dy <= maxR; dy += 1) {
+        const ty = city.y + dy;
+        if (ty < 0 || ty >= H) continue;
+        for (let dx = -maxR; dx <= maxR; dx += 1) {
+          const tx = city.x + dx;
+          if (tx < 0 || tx >= W) continue;
+          const idx = ty * W + tx;
+          if (!this._land[idx]) continue; // never build on water
+          const d = Math.hypot(dx, dy);
+          if (d === 0) continue; // city center tile
+          if (this._cityCenterTiles.has(idx)) continue;
+          if (this._buildingTileSet.has(idx)) continue;
+          const t = this._terrain[idx];
+          const rough = t === TERRAIN.MOUNTAIN || t === TERRAIN.SNOW;
+          if (tier < 2 && rough) continue;
+          if (tier === 0) {
+            if (this.cityTile[idx] !== city.id || this.tileOwner[idx] !== civ.id) continue;
+          } else if (tier === 1) {
+            if (this.tileOwner[idx] !== -1 && this.tileOwner[idx] !== civ.id) continue;
+          }
+          let sc = this._suit[idx] * 1.5 - Math.abs(d - 2.1) * 0.8;
+          if (isHarbor && this._coast[idx]) sc += 0.9;
+          if (this._isCoastalTile(tx, ty)) sc += 0.15;
+          if (rough) sc -= 1.5;
+          const h = (Math.imul(tx, 374761393) ^ Math.imul(ty, 668265263) ^ Math.imul(city.id + 17, 2246822519)) >>> 0;
+          sc += ((h % 1000) / 1000) * 0.35;
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = { tx, ty, x: tx + 0.5, y: ty + 0.5 };
+          }
+        }
+      }
+      return best;
+    };
+    let site = scan(7, 0);
+    if (!site) site = scan(8, 1);
+    if (!site) site = scan(10, 2);
+    if (!site) {
+      // Absolute land-only fallback (still unique and never a city center or sea tile).
+      let bestD = Infinity;
+      for (let ty = 0; ty < H; ty += 1) {
+        for (let tx = 0; tx < W; tx += 1) {
+          const idx = ty * W + tx;
+          if (!this._land[idx] || this._buildingTileSet.has(idx) || this._cityCenterTiles.has(idx)) continue;
+          const dd = (tx - city.x) ** 2 + (ty - city.y) ** 2;
+          if (dd < bestD) {
+            bestD = dd;
+            site = { tx, ty, x: tx + 0.5, y: ty + 0.5 };
+          }
+        }
+      }
+    }
+    return site;
+  }
+
+  _ensureStarterBuildings(city, civ) {
+    const list = this._cityBuildings.get(city.id) || [];
+    const add = (typeKey) => {
+      const def = BUILDING_BY_KEY[typeKey];
+      if (!def) return null;
+      const site = this._pickBuildingSite(city, civ, typeKey);
+      if (!site) return null;
+      const b = {
+        id: this._nextBuildingId++,
+        cityId: city.id,
+        civId: civ.id,
+        type: typeKey,
+        name: def.name,
+        x: site.x,
+        y: site.y,
+        tx: site.tx,
+        ty: site.ty,
+        status: 'active',
+        progress: 1,
+        yearsTotal: Math.max(1, Math.ceil(1 / TUNING.BUILDING_RATE)),
+        builtYear: city.foundedYear,
+        hp: 100,
+        maxHp: 100,
+        eraStyle: civ.era,
+        _isRepair: false,
+        _wasRuined: false,
+      };
+      this._addBuilding(b);
+      return b;
+    };
+    if (!list.some((b) => b.type === 'housing')) add('housing');
+    if (city.isCapital) {
+      const second = civ.era === 0 ? 'temple' : 'market';
+      if (!list.some((b) => b.type === second)) add(second);
+    }
+  }
+
+  _damageBuilding(b, ruin = false) {
+    if (!b) return false;
+    if (b.status === 'ruined') return false;
+    if (b.status === 'damaged') {
+      if (!ruin) return false;
+      b.status = 'ruined';
+      b.hp = Math.min(b.hp, 15);
+      this._invalidateCityMods(b.cityId);
+      this.agentStats.buildingsDamaged += 1;
+      return true;
+    }
+    const wasProject = b.status === 'building';
+    b.status = ruin ? 'ruined' : 'damaged';
+    b.hp = ruin ? 15 : wasProject ? 25 : Math.max(30, Math.round((b.hp || 100) * 0.55));
+    b.progress = 0;
+    if (wasProject) {
+      b._isRepair = false;
+      b._wasRuined = false;
+    }
+    this._invalidateCityMods(b.cityId);
+    this.agentStats.buildingsDamaged += 1;
+    this._sendBuildersHomeForBuilding(b.id);
+    return true;
+  }
+
+  _addRoad(road) {
+    this.roads.push(road);
+    this._roadById.set(road.id, road);
+    this._roadDirty = true;
+  }
+
+  _removeCohort(c) {
+    const idx = this.cohorts.indexOf(c);
+    if (idx < 0) return;
+    this.cohorts.splice(idx, 1);
+    this._cohortById.delete(c.id);
+  }
+
+  _removeRoad(road) {
+    const idx = this.roads.indexOf(road);
+    if (idx < 0) return;
+    this.roads.splice(idx, 1);
+    this._roadById.delete(road.id);
+    this._roadDirty = true;
+    // A road that disappears (border change / dead city) cleans up its builders & merchants.
+    for (const c of [...this.cohorts]) {
+      if (c.kind === 'builder' && c.targetRoadId === road.id) this._removeCohort(c);
+      else if (c.kind === 'merchant' && c.targetRoadId === road.id) this._removeCohort(c);
+    }
+  }
+
+  _addCohort(c) {
+    this.cohorts.push(c);
+    this._cohortById.set(c.id, c);
+  }
+
+  _sendBuilderHome(c) {
+    if (!c || c.state === 'returning') return;
+    const home = this.cities[c.homeCityId];
+    if (!home || !home.alive || home.ownerId !== c.civId) {
+      this._removeCohort(c);
+      return;
+    }
+    c.state = 'returning';
+    c.yearsLeft = 0;
+    c.path = [{ x: home.x + 0.5, y: home.y + 0.5 }];
+  }
+
+  _sendBuildersHomeForBuilding(buildingId) {
+    for (const c of this.cohorts) {
+      if (c.kind === 'builder' && c.targetBuildingId === buildingId && c.state !== 'returning') {
+        this._sendBuilderHome(c);
+      }
+    }
+  }
+
+  _sendBuildersHomeForRoad(roadId) {
+    for (const c of this.cohorts) {
+      if (c.kind === 'builder' && c.targetRoadId === roadId && c.state !== 'returning') {
+        this._sendBuilderHome(c);
+      }
+    }
+  }
+
+  _spawnBuilder(civ, city, opts) {
+    if (!city || !city.alive || city.ownerId !== civ.id) return null;
+    const cohort = {
+      id: this._nextCohortId++,
+      kind: 'builder',
+      civId: civ.id,
+      homeCityId: city.id,
+      targetCityId: opts.targetCityId !== undefined ? opts.targetCityId : city.id,
+      targetBuildingId: opts.targetBuildingId !== undefined ? opts.targetBuildingId : null,
+      targetRoadId: opts.targetRoadId !== undefined ? opts.targetRoadId : null,
+      leaderName: null,
+      label: '인부',
+      cargo: '자재',
+      count: this.rng.int(20, 80),
+      figures: this.rng.int(2, 4),
+      x: city.x + 0.5,
+      y: city.y + 0.5,
+      path: [{ x: opts.destX, y: opts.destY }],
+      speed: TUNING.BUILDER_SPEED,
+      state: 'travel',
+      yearsLeft: 0,
+      phase: this.rng.next(),
+      missionDone: false,
+    };
+    this._addCohort(cohort);
+    return cohort;
+  }
+
+  _hasWorkingBuilder(buildingId, roadId) {
+    for (let i = 0; i < this.cohorts.length; i += 1) {
+      const c = this.cohorts[i];
+      if (c.kind !== 'builder' || c.state !== 'working') continue;
+      if (buildingId !== null && c.targetBuildingId === buildingId) return true;
+      if (roadId !== null && c.targetRoadId === roadId) return true;
+    }
+    return false;
+  }
+
+  _constructionSpeed(civ, city, kind, buildingId, roadId) {
+    const base = kind === 'building' ? TUNING.BUILDING_RATE : TUNING.ROAD_RATE;
+    let mult = 1;
+    if (kind === 'building' && city) {
+      const mods = this._cityBuildingMods(city.id);
+      mult += TUNING.BUILDING_WORKSHOP_BONUS * mods.workshop;
+      if (this._roadConnected.has(city.id)) mult += TUNING.BUILDING_ROAD_BONUS;
+    }
+    if (civ._blessUntil > this.year) mult += TUNING.BUILDING_BLESS_BONUS;
+    if (civ.goldenAgeUntil > this.year) mult += TUNING.BUILDING_GOLDEN_BONUS;
+    if (civ.wars.length > 0) mult *= 1 - TUNING.BUILDING_WAR_PENALTY;
+    if (this._hasWorkingBuilder(buildingId, roadId)) mult *= 1 + TUNING.BUILDER_WORK_BONUS;
+    return base * mult;
+  }
+
+  _chooseBuildingType(civ, city, existingTypes) {
+    const ratio = city.capacity > 0 ? city.pop / city.capacity : 0;
+    const unrest = city.unrest || 0;
+    const war = civ.wars.length > 0;
+    const capId = civ.capitalCityId;
+    let best = null;
+    let bestScore = -Infinity;
+    for (const def of BUILDING_TYPES) {
+      if (def.minEra > civ.era) continue;
+      if (def.coastalOnly && !city.coastal) continue;
+      if (existingTypes.has(def.key)) continue;
+      let score;
+      switch (def.key) {
+        case 'housing':
+          score = 50 + (ratio > 0.7 ? 30 : 0) + (ratio > 0.9 ? 14 : 0);
+          break;
+        case 'market':
+          score = 47 + city.tiles * 1.2 + (civ.goldenAgeUntil > this.year ? 5 : 0) - (war ? 4 : 0);
+          break;
+        case 'temple':
+          score = 42 + unrest * 0.8 + (civ.stability < 55 ? 18 : 0) + civ.trait.spirituality * 10;
+          break;
+        case 'walls':
+          score = 38 + (war ? 26 : 0) + (city.capturedYear !== null ? 15 : 0) + (city.isCapital ? 6 : 0);
+          break;
+        case 'aqueduct':
+          score = 36 + (ratio > 0.85 ? 18 : 0) + (city.calUntil > this.year ? 22 : 0);
+          break;
+        case 'academy':
+          score = 43 + civ.trait.ingenuity * 14 + (civ.goldenAgeUntil > this.year ? 5 : 0);
+          break;
+        case 'harbor':
+          score = 45 + (city.isCapital ? 4 : 0) + (city.coastal ? 3 : 0);
+          break;
+        case 'workshop':
+          score = 44 + city.tiles * 0.7 + civ.trait.ingenuity * 8;
+          break;
+        default:
+          score = 30;
+      }
+      score += (this._hash32(`${city.id}:${def.key}:${this.year}:${civ.id}`) % 700) / 100; // deterministic 0..7 jitter
+      if (score > bestScore) {
+        bestScore = score;
+        best = def;
+      }
+    }
+    return best;
+  }
+
+  _startNextBuildingProject(civ, city) {
+    const list = this._cityBuildings.get(city.id) || [];
+    if (list.some((b) => b.status === 'building')) return null;
+    // 1) Repair priority: damaged / ruined buildings first (lowest hp, then oldest id).
+    let repair = null;
+    for (const b of list) {
+      if (b.status !== 'damaged' && b.status !== 'ruined') continue;
+      if (
+        !repair ||
+        (b.status === 'ruined' && repair.status !== 'ruined') ||
+        (b.status === repair.status && b.hp < repair.hp) ||
+        (b.status === repair.status && b.hp === repair.hp && b.id < repair.id)
+      ) {
+        repair = b;
+      }
+    }
+    if (repair) {
+      repair._isRepair = true;
+      repair._wasRuined = repair.status === 'ruined';
+      repair.status = 'building';
+      repair.progress = 0;
+      repair.yearsTotal = Math.max(2, Math.ceil((repair._wasRuined ? 1 : 0.75) / TUNING.BUILDING_RATE));
+      this._invalidateCityMods(city.id);
+      this._recalcCityCapacity(city, civ);
+      this._spawnBuilder(civ, city, {
+        targetBuildingId: repair.id,
+        destX: repair.x,
+        destY: repair.y,
+      });
+      return repair;
+    }
+    // 2) New building if under the city's cap and an eligible type remains.
+    if (list.length >= this._buildingCap(civ, city)) return null;
+    const existing = new Set(list.map((b) => b.type));
+    const def = this._chooseBuildingType(civ, city, existing);
+    if (!def) return null;
+    const site = this._pickBuildingSite(city, civ, def.key);
+    if (!site) return null;
+    const b = {
+      id: this._nextBuildingId++,
+      cityId: city.id,
+      civId: civ.id,
+      type: def.key,
+      name: def.name,
+      x: site.x,
+      y: site.y,
+      tx: site.tx,
+      ty: site.ty,
+      status: 'building',
+      progress: 0,
+      yearsTotal: Math.max(1, Math.ceil(1 / TUNING.BUILDING_RATE)),
+      builtYear: null,
+      hp: 0,
+      maxHp: 100,
+      eraStyle: civ.era,
+      _isRepair: false,
+      _wasRuined: false,
+    };
+    this._addBuilding(b);
+    this._spawnBuilder(civ, city, {
+      targetBuildingId: b.id,
+      destX: b.x,
+      destY: b.y,
+    });
+    return b;
+  }
+
+  _completeBuildingProject(civ, city, b) {
+    const wasRepair = !!b._isRepair;
+    const wasRuined = !!b._wasRuined;
+    b.status = 'active';
+    b.progress = 1;
+    b.hp = b.maxHp || 100;
+    if (b.builtYear === null || b.builtYear === undefined) b.builtYear = this.year;
+    b.eraStyle = civ.era;
+    b._isRepair = false;
+    b._wasRuined = false;
+    this._invalidateCityMods(city.id);
+    if (wasRepair) this.agentStats.buildingsRepaired += 1;
+    else this.agentStats.buildingsCompleted += 1;
+    this._sendBuildersHomeForBuilding(b.id);
+    this._recalcCityCapacity(city, civ);
+    // Chronicle: first active building of a type for this civilization, or a rebuilt ruin.
+    let activeSameType = 0;
+    for (const ob of this.buildings) {
+      if (ob.type === b.type && ob.civId === civ.id && ob.status === 'active') activeSameType += 1;
+    }
+    const phrase = BUILDING_DONE_PHRASES[b.type] || '';
+    if (wasRuined) {
+      this._emitEvent('city', {
+        title: `${city.name}에 ${b.name} 재건`,
+        text: `${civ.name}의 ${city.name}에서 ${josa(b.name, '이', '가')} 다시 모습을 드러냈다. ${phrase}`,
+        civId: civ.id,
+        cityId: city.id,
+        x: city.x,
+        y: city.y,
+        importance: 1,
+        involved: [civ.id],
+      });
+    } else if (!wasRepair && activeSameType === 1) {
+      this._emitEvent('city', {
+        title: `${city.name}에 ${b.name} 완공`,
+        text: `${civ.name}의 ${city.name}에 ${josa(b.name, '이', '가')} 들어섰다. ${phrase}`,
+        civId: civ.id,
+        cityId: city.id,
+        x: city.x,
+        y: city.y,
+        importance: 1,
+        involved: [civ.id],
+      });
+    }
+  }
+
+  _findRoadCandidate(civ) {
+    const cities = [];
+    for (const cid of civ.cityIds) {
+      const c = this.cities[cid];
+      if (c && c.alive && c.ownerId === civ.id) cities.push(c);
+    }
+    if (cities.length < 2) return null;
+    const degree = new Map();
+    const existing = new Set();
+    for (const c of cities) degree.set(c.id, 0);
+    for (const r of this.roads) {
+      if (degree.has(r.fromCityId)) degree.set(r.fromCityId, degree.get(r.fromCityId) + 1);
+      if (degree.has(r.toCityId)) degree.set(r.toCityId, degree.get(r.toCityId) + 1);
+      const a = Math.min(r.fromCityId, r.toCityId);
+      const b = Math.max(r.fromCityId, r.toCityId);
+      existing.add(a * 100000 + b);
+    }
+    let isolated = 0;
+    for (const c of cities) if (degree.get(c.id) === 0) isolated += 1;
+    if (isolated === 0) return null; // every city already touches a road: network is complete
+    const capId = civ.capitalCityId;
+    let bestTier0 = null;
+    let bestTier1 = null;
+    const W = this.W;
+    for (let i = 0; i < cities.length; i += 1) {
+      const a = cities[i];
+      for (let j = i + 1; j < cities.length; j += 1) {
+        const b = cities[j];
+        const lo = Math.min(a.id, b.id);
+        const hi = Math.max(a.id, b.id);
+        if (existing.has(lo * 100000 + hi)) continue;
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > TUNING.ROAD_MAX_LENGTH + 1e-9 || d < 1e-6) continue;
+        // Straight line samples at 25/50/75% must all be land (no sea-crossing roads).
+        let sea = false;
+        for (const t of [0.25, 0.5, 0.75]) {
+          const sx = Math.floor(a.x + 0.5 + (b.x - a.x) * t);
+          const sy = Math.floor(a.y + 0.5 + (b.y - a.y) * t);
+          if (sx < 0 || sy < 0 || sx >= W || sy >= this.H || !this._land[sy * W + sx]) {
+            sea = true;
+            break;
+          }
+        }
+        if (sea) continue;
+        const netA = degree.get(a.id) > 0 || a.id === capId;
+        const netB = degree.get(b.id) > 0 || b.id === capId;
+        const degA = degree.get(a.id);
+        const degB = degree.get(b.id);
+        const cand = { a, b, dist: d };
+        if ((netA && degB === 0) || (netB && degA === 0)) {
+          if (
+            !bestTier0 ||
+            d < bestTier0.dist - 1e-9 ||
+            (Math.abs(d - bestTier0.dist) <= 1e-9 && (a.id + b.id) < (bestTier0.a.id + bestTier0.b.id))
+          ) {
+            bestTier0 = cand;
+          }
+        } else if (degA === 0 && degB === 0) {
+          if (
+            !bestTier1 ||
+            d < bestTier1.dist - 1e-9 ||
+            (Math.abs(d - bestTier1.dist) <= 1e-9 && (a.id + b.id) < (bestTier1.a.id + bestTier1.b.id))
+          ) {
+            bestTier1 = cand;
+          }
+        }
+      }
+    }
+    return bestTier0 || bestTier1;
+  }
+
+  _startNextRoad(civ) {
+    if (this.roads.some((r) => r.status === 'building' && r.civId === civ.id)) return null;
+    const cand = this._findRoadCandidate(civ);
+    if (!cand) return null;
+    const a = cand.a;
+    const b = cand.b;
+    const road = {
+      id: this._nextRoadId++,
+      civId: civ.id,
+      fromCityId: a.id,
+      toCityId: b.id,
+      ax: a.x + 0.5,
+      ay: a.y + 0.5,
+      bx: b.x + 0.5,
+      by: b.y + 0.5,
+      length: cand.dist,
+      status: 'building',
+      progress: 0,
+      yearsTotal: Math.max(1, Math.ceil(1 / TUNING.ROAD_RATE)),
+      builtYear: null,
+    };
+    this._addRoad(road);
+    this._spawnBuilder(civ, a, {
+      targetCityId: b.id,
+      targetRoadId: road.id,
+      destX: (road.ax + road.bx) / 2,
+      destY: (road.ay + road.by) / 2,
+    });
+    return road;
+  }
+
+  _advanceBuildingProject(civ, city, b) {
+    const speed = this._constructionSpeed(civ, city, 'building', b.id, null);
+    b.progress = clamp(b.progress + speed, 0, 1);
+    if (b.progress >= 1 - 1e-9) this._completeBuildingProject(civ, city, b);
+  }
+
+  _advanceRoad(civ, road, fromCity) {
+    const speed = this._constructionSpeed(civ, fromCity, 'road', null, road.id);
+    road.progress = clamp(road.progress + speed, 0, 1);
+    if (road.progress >= 1 - 1e-9) {
+      road.progress = 1;
+      road.status = 'active';
+      road.builtYear = this.year;
+      this.agentStats.roadsCompleted += 1;
+      this._roadDirty = true;
+      this._sendBuildersHomeForRoad(road.id);
+      const a = this.cities[road.fromCityId];
+      const b = this.cities[road.toCityId];
+      if (a && b) {
+        this._emitEvent('city', {
+          title: `${josa(a.name, '과', '와')} ${josa(b.name, '을', '를')} 잇는 도로 개통`,
+          text: `${civ.name}의 인부들이 ${josa(a.name, '과', '와')} ${josa(b.name, '을', '를')} 잇는 길을 냈다. ${a.name}에서 ${b.name}까지 수레와 군단이 오갈 길이 열렸다.`,
+          civId: civ.id,
+          cityId: a.id,
+          x: (a.x + b.x) / 2,
+          y: (a.y + b.y) / 2,
+          importance: 1,
+          involved: [civ.id],
+        });
+      }
+    }
+  }
+
+  _tickConstruction() {
+    this._syncWorldOwnership();
+    this._refreshRoadNetworks();
+    const alive = this.getActiveCivs();
+    for (const civ of alive) {
+      if (!civ.alive) continue;
+      // Buildings & repairs: at most one active project per city.
+      for (const cid of civ.cityIds.slice()) {
+        const city = this.cities[cid];
+        if (!city || !city.alive || city.ownerId !== civ.id) continue;
+        let project = null;
+        const list = this._cityBuildings.get(city.id);
+        if (list) {
+          for (const b of list) {
+            if (b.status === 'building') {
+              project = b;
+              break;
+            }
+          }
+        }
+        if (!project) project = this._startNextBuildingProject(civ, city);
+        if (project && project.status === 'building') this._advanceBuildingProject(civ, city, project);
+      }
+      // Roads: at most one building road per civ per year.
+      let road = null;
+      for (const r of this.roads) {
+        if (r.status === 'building' && r.civId === civ.id) {
+          road = r;
+          break;
+        }
+      }
+      if (!road) road = this._startNextRoad(civ);
+      if (road && road.status === 'building') {
+        this._advanceRoad(civ, road, this.cities[road.fromCityId]);
+      }
+    }
+    this._roadDirty = true;
+  }
+
+  /* ---- Road networks & cohort movement ---- */
+
+  _refreshRoadNetworks() {
+    if (!this._roadDirty) return;
+    this._roadDirty = false;
+    const connected = new Set();
+    const adj = new Map();
+    for (const r of this.roads) {
+      if (r.status !== 'active') continue;
+      const a = this.cities[r.fromCityId];
+      const b = this.cities[r.toCityId];
+      if (!a || !b || !a.alive || !b.alive || a.ownerId !== b.ownerId || a.ownerId !== r.civId) continue;
+      connected.add(a.id);
+      connected.add(b.id);
+      let la = adj.get(a.id);
+      if (!la) { la = []; adj.set(a.id, la); }
+      la.push({ other: b.id, civId: r.civId });
+      let lb = adj.get(b.id);
+      if (!lb) { lb = []; adj.set(b.id, lb); }
+      lb.push({ other: a.id, civId: r.civId });
+    }
+    this._roadConnected = connected;
+    const capMap = new Map();
+    for (const civ of this.civs) {
+      if (!civ.alive) continue;
+      const set = new Set();
+      const cap = this.cities[civ.capitalCityId];
+      if (cap && cap.alive && cap.ownerId === civ.id) {
+        const queue = [cap.id];
+        set.add(cap.id);
+        let qi = 0;
+        while (qi < queue.length) {
+          const cur = queue[qi];
+          qi += 1;
+          const links = adj.get(cur);
+          if (!links) continue;
+          for (const l of links) {
+            if (l.civId !== civ.id || set.has(l.other)) continue;
+            const oc = this.cities[l.other];
+            if (!oc || !oc.alive || oc.ownerId !== civ.id) continue;
+            set.add(l.other);
+            queue.push(l.other);
+          }
+        }
+      }
+      capMap.set(civ.id, set);
+    }
+    this._capitalConnected = capMap;
+  }
+
+  _syncBuildingOwners() {
+    let changed = false;
+    for (const b of [...this.buildings]) {
+      const city = this.cities[b.cityId];
+      if (!city || !city.alive) {
+        this._removeBuilding(b);
+        changed = true;
+        continue;
+      }
+      if (b.civId !== city.ownerId) {
+        b.civId = city.ownerId;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  _syncRoads() {
+    let changed = false;
+    for (const road of [...this.roads]) {
+      const from = this.cities[road.fromCityId];
+      const to = this.cities[road.toCityId];
+      let remove = false;
+      if (!from || !to || !from.alive || !to.alive) remove = true;
+      else {
+        const owner = from.ownerId;
+        const oc = this.civs[owner];
+        if (owner !== to.ownerId || !oc || !oc.alive) remove = true;
+        else if (road.civId !== owner) {
+          road.civId = owner;
+          this._roadDirty = true;
+          changed = true;
+        }
+      }
+      if (remove) {
+        this._removeRoad(road);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  _roadConnects(road, cityA, cityB) {
+    return (
+      (road.fromCityId === cityA && road.toCityId === cityB) ||
+      (road.fromCityId === cityB && road.toCityId === cityA)
+    );
+  }
+
+  _syncCohorts() {
+    for (const c of [...this.cohorts]) {
+      if (!this._cohortById.has(c.id)) continue;
+      const civ = this.civs[c.civId];
+      if (!civ || !civ.alive) {
+        this._removeCohort(c);
+        continue;
+      }
+      if (c.kind === 'builder') {
+        const home = this.cities[c.homeCityId];
+        if (!home || !home.alive || home.ownerId !== c.civId) {
+          this._removeCohort(c);
+          continue;
+        }
+        if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) {
+          const b = this.getBuilding(c.targetBuildingId);
+          if (!b || b.civId !== c.civId) {
+            this._removeCohort(c);
+          } else if (b.status !== 'building' && c.state !== 'returning') {
+            this._sendBuilderHome(c);
+          }
+        } else if (c.targetRoadId !== null && c.targetRoadId !== undefined) {
+          const r = this.getRoad(c.targetRoadId);
+          if (!r || r.civId !== c.civId) {
+            this._removeCohort(c);
+          } else if (r.status !== 'building' && c.state !== 'returning') {
+            this._sendBuilderHome(c);
+          }
+        } else {
+          this._removeCohort(c);
+        }
+      } else if (c.kind === 'merchant') {
+        const home = this.cities[c.homeCityId];
+        const target = this.cities[c.targetCityId];
+        const road = this.getRoad(c.targetRoadId);
+        if (
+          !home || !target || !home.alive || !target.alive ||
+          home.ownerId !== c.civId || target.ownerId !== c.civId ||
+          !road || road.status !== 'active' || road.civId !== c.civId ||
+          !this._roadConnects(road, c.homeCityId, c.targetCityId)
+        ) {
+          this._removeCohort(c);
+        }
+      } else if (c.kind === 'rebel') {
+        const target = this.cities[c.targetCityId];
+        if (!target || !target.alive || target.ownerId !== c.civId) {
+          this._removeCohort(c);
+          if (civ.alive) civ.stability = clamp(civ.stability - TUNING.REBEL_DISSOLVE_STAB, 0, 100);
+        }
+      } else {
+        this._removeCohort(c);
+      }
+    }
+  }
+
+  _syncWorldOwnership() {
+    this._syncBuildingOwners();
+    this._syncRoads();
+    this._syncCohorts();
+    this._reconcileBattles();
+    this._reconcileArmyTargets();
+  }
+
+  /** End sieges whose city changed owner; re-aim or return the affected armies. */
+  _reconcileBattles() {
+    if (this.battles.length === 0) return;
+    for (const b of [...this.battles]) {
+      const city = this.cities[b.cityId];
+      const valid = city && city.alive && city.ownerId === b.defenderCivId && this.civs[b.defenderCivId]?.alive;
+      if (valid) continue;
+      const army = this.getArmy(b.armyId);
+      const oldCityId = b.cityId;
+      this._removeBattle(b);
+      if (!army || !this._armiesHas(army)) continue;
+      army.state = 'marching';
+      const war = this._wars.get(army.warKey);
+      const targetCiv = this.civs[army.targetCivId];
+      if (war && targetCiv && targetCiv.alive) {
+        this._retargetOrReturn(army, oldCityId);
+      } else {
+        this._sendArmyHome(army);
+      }
+    }
+  }
+
+  /** Re-aim marching armies whose target city no longer belongs to the original enemy. */
+  _reconcileArmyTargets() {
+    if (this.armies.length === 0) return;
+    for (const army of [...this.armies]) {
+      if (!this._armiesHas(army) || army.state === 'returning') continue;
+      const target = this.cities[army.targetCityId];
+      if (target && target.alive && target.ownerId === army.targetCivId) continue;
+      if (army.state === 'sieging') {
+        // Any surviving siege should already be handled by _reconcileBattles.
+        this._sendArmyHome(army);
+        continue;
+      }
+      const war = this._wars.get(army.warKey);
+      const targetCiv = this.civs[army.targetCivId];
+      if (war && targetCiv && targetCiv.alive) {
+        this._retargetOrReturn(army, target ? target.id : -1);
+      } else {
+        this._sendArmyHome(army);
+      }
+    }
+  }
+
+  _moveCohort(c, stepSpeed) {
+    let budget = stepSpeed;
+    let moved = 0;
+    while (budget > 1e-9 && c.path.length > 0) {
+      const wp = c.path[0];
+      const dx = wp.x - c.x;
+      const dy = wp.y - c.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 1e-7) {
+        c.x = wp.x;
+        c.y = wp.y;
+        c.path.shift();
+        continue;
+      }
+      if (dist <= budget) {
+        c.x = wp.x;
+        c.y = wp.y;
+        budget -= dist;
+        moved += dist;
+        c.path.shift();
+      } else {
+        c.x += (dx / dist) * budget;
+        c.y += (dy / dist) * budget;
+        moved += budget;
+        budget = 0;
+      }
+    }
+    if (moved > 0) c.phase = (c.phase + moved * 0.18) % 1;
+    return c.path.length === 0;
+  }
+
+  _builderTargetValid(c) {
+    if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) {
+      const b = this.getBuilding(c.targetBuildingId);
+      return !!b && b.civId === c.civId && b.status === 'building';
+    }
+    if (c.targetRoadId !== null && c.targetRoadId !== undefined) {
+      const r = this.getRoad(c.targetRoadId);
+      return !!r && r.civId === c.civId && r.status === 'building';
+    }
+    return false;
+  }
+
+  _completeMerchantTrip(c) {
+    const civ = this.civs[c.civId];
+    const dest = this.cities[c.targetCityId];
+    const road = this.getRoad(c.targetRoadId);
+    if (
+      !civ || !civ.alive || !dest || !dest.alive || dest.ownerId !== civ.id ||
+      !road || road.status !== 'active' || road.civId !== civ.id
+    ) {
+      this._removeCohort(c);
+      return;
+    }
+    const trade = TUNING.MERCHANT_TRADE_MIN + this.rng.next() * (TUNING.MERCHANT_TRADE_MAX - TUNING.MERCHANT_TRADE_MIN);
+    civ.trade = (civ.trade || 0) + trade;
+    civ.tech += 0.10 + civ.era * 0.025 + this.rng.next() * 0.04;
+    civ.culture += 0.04 + civ.era * 0.012 + this.rng.next() * 0.02;
+    this._recalcCityCapacity(dest, civ);
+    const gainPop = 0.8 + civ.era * 0.2;
+    dest.pop = Math.min(dest.capacity * 1.05, dest.pop + gainPop);
+    this.agentStats.caravanTrips += 1;
+    c.trips = (c.trips || 0) + 1;
+    this._checkEra(civ);
+    this._recalcCiv(civ);
+    // Turn around: home/target swap places and cargo rotates.
+    const oldHome = c.homeCityId;
+    c.homeCityId = c.targetCityId;
+    c.targetCityId = oldHome;
+    c._cargoIndex = ((c._cargoIndex || 0) + 1) % MERCHANT_CARGOS.length;
+    c.cargo = MERCHANT_CARGOS[c._cargoIndex];
+    const next = this.cities[c.targetCityId];
+    c.path = [{ x: next.x + 0.5, y: next.y + 0.5 }];
+    c.state = 'travel';
+    c.yearsLeft = 0;
+    c.missionDone = false;
+  }
+
+  _cityHasActiveTradeBuilding(cityId) {
+    const list = this._cityBuildings.get(cityId);
+    if (!list) return false;
+    for (const b of list) {
+      if (b.status === 'active' && (b.type === 'market' || b.type === 'harbor')) return true;
+    }
+    return false;
+  }
+
+  _spawnMerchants() {
+    const covered = new Set();
+    let count = 0;
+    for (const c of this.cohorts) {
+      if (c.kind !== 'merchant') continue;
+      count += 1;
+      covered.add(c.homeCityId);
+      covered.add(c.targetCityId);
+    }
+    if (count >= TUNING.MERCHANT_MAX) return;
+    const adj = new Map();
+    for (const r of this.roads) {
+      if (r.status !== 'active') continue;
+      const a = this.cities[r.fromCityId];
+      const b = this.cities[r.toCityId];
+      if (!a || !b || !a.alive || !b.alive || a.ownerId !== b.ownerId || a.ownerId !== r.civId) continue;
+      let la = adj.get(a.id);
+      if (!la) { la = []; adj.set(a.id, la); }
+      la.push({ other: b.id, road: r });
+      let lb = adj.get(b.id);
+      if (!lb) { lb = []; adj.set(b.id, lb); }
+      lb.push({ other: a.id, road: r });
+    }
+    if (adj.size === 0) return;
+    for (const civ of this.getActiveCivs()) {
+      if (count >= TUNING.MERCHANT_MAX) return;
+      for (const cid of civ.cityIds.slice()) {
+        if (count >= TUNING.MERCHANT_MAX) return;
+        const city = this.cities[cid];
+        if (!city || !city.alive || city.ownerId !== civ.id) continue;
+        if (covered.has(city.id)) continue;
+        if (!this._cityHasActiveTradeBuilding(city.id)) continue;
+        const links = adj.get(city.id);
+        if (!links || links.length === 0) continue;
+        const options = [];
+        for (const l of links) {
+          if (covered.has(l.other)) continue;
+          const oc = this.cities[l.other];
+          if (!oc || !oc.alive || oc.ownerId !== civ.id) continue;
+          options.push(l);
+        }
+        if (options.length === 0) continue;
+        if (this.rng.next() >= TUNING.MERCHANT_SPAWN_CHANCE) continue;
+        const pick = this.rng.pick(options);
+        const other = this.cities[pick.other];
+        const cargoIdx = this.rng.int(0, MERCHANT_CARGOS.length - 1);
+        const cohort = {
+          id: this._nextCohortId++,
+          kind: 'merchant',
+          civId: civ.id,
+          homeCityId: city.id,
+          targetCityId: other.id,
+          targetBuildingId: null,
+          targetRoadId: pick.road.id,
+          leaderName: null,
+          label: '상인 대상',
+          cargo: MERCHANT_CARGOS[cargoIdx],
+          count: this.rng.int(8, 18),
+          figures: this.rng.int(2, 3),
+          x: city.x + 0.5,
+          y: city.y + 0.5,
+          path: [{ x: other.x + 0.5, y: other.y + 0.5 }],
+          speed: TUNING.MERCHANT_SPEED,
+          state: 'travel',
+          yearsLeft: 0,
+          phase: this.rng.next(),
+          missionDone: false,
+          trips: 0,
+          _cargoIndex: cargoIdx,
+        };
+        this._addCohort(cohort);
+        covered.add(city.id);
+        covered.add(other.id);
+        count += 1;
+      }
+    }
+  }
+
+  _tickCohorts() {
+    this._syncCohorts();
+    const list = [...this.cohorts];
+    for (const c of list) {
+      if (!this._cohortById.has(c.id)) continue;
+      if (c.kind === 'builder') {
+        if (c.state === 'travel') {
+          const arrived = this._moveCohort(c, c.speed);
+          if (arrived) {
+            if (this._builderTargetValid(c)) {
+              c.state = 'working';
+              c.path = [];
+            } else {
+              this._sendBuilderHome(c);
+            }
+          }
+        } else if (c.state === 'working') {
+          if (!this._builderTargetValid(c)) {
+            this._sendBuilderHome(c);
+          } else {
+            let proj = null;
+            if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) proj = this.getBuilding(c.targetBuildingId);
+            else if (c.targetRoadId !== null && c.targetRoadId !== undefined) proj = this.getRoad(c.targetRoadId);
+            if (proj) {
+              const speed = c.targetBuildingId !== null && c.targetBuildingId !== undefined ? TUNING.BUILDING_RATE : TUNING.ROAD_RATE;
+              c.yearsLeft = Math.max(0, Math.ceil((1 - proj.progress) / Math.max(0.05, speed)));
+            }
+          }
+        } else if (c.state === 'returning') {
+          if (this._moveCohort(c, c.speed)) this._removeCohort(c);
+        }
+      } else if (c.kind === 'merchant') {
+        if (this._moveCohort(c, c.speed)) this._completeMerchantTrip(c);
+      } else if (c.kind === 'rebel') {
+        if (c.state === 'travel') {
+          if (this._moveCohort(c, c.speed)) {
+            c.state = 'working';
+            c.path = [];
+          }
+        }
+      }
+    }
+    this._spawnMerchants();
+  }
+
+  /* ================================================================ */
+  /* City unrest & rebel uprisings (Phase 3)                          */
+  /* ================================================================ */
+
+  _tickUnrest(civ) {
+    if (!civ.alive) return;
+    this._refreshRoadNetworks();
+    const capCity = this.cities[civ.capitalCityId];
+    const connectedToCap = this._capitalConnected.get(civ.id);
+    let warFatigue = 0;
+    for (let i = 0; i < civ.wars.length; i += 1) {
+      const w = this._wars.get(this._pkey(civ.id, civ.wars[i]));
+      const wy = w ? Math.max(0, this.year - w.startYear) : 0;
+      warFatigue += TUNING.UNREST_WAR_BASE + Math.min(TUNING.UNREST_WAR_RATE_CAP, wy * TUNING.UNREST_WAR_RATE);
+    }
+    if (warFatigue > TUNING.UNREST_WAR_CAP) warFatigue = TUNING.UNREST_WAR_CAP;
+    const overRatio = civ.land / Math.max(1, this._adminCapacity(civ));
+    const overPenalty =
+      overRatio > 1
+        ? Math.min(TUNING.UNREST_OVEREXTEND_CAP, (overRatio - 1) * TUNING.UNREST_OVEREXTEND)
+        : 0;
+    const golden = civ.goldenAgeUntil > this.year;
+    const blessed = civ._blessUntil > this.year;
+    const lowStab =
+      civ.stability < TUNING.UNREST_LOW_STAB
+        ? (TUNING.UNREST_LOW_STAB - civ.stability) * TUNING.UNREST_LOW_STAB_MULT
+        : 0;
+    const highStab =
+      civ.stability > TUNING.UNREST_HIGH_STAB
+        ? -Math.min(TUNING.UNREST_HIGH_STAB_RELIEF, (civ.stability - TUNING.UNREST_HIGH_STAB) * 0.2)
+        : 0;
+    const labels = UNREST_SCRATCH_LABELS;
+    const vals = UNREST_SCRATCH_VALS;
+    let total = 0;
+    let count = 0;
+    const add = (label, val) => {
+      if (val > 0.05 || val < -0.05) {
+        labels[count] = label;
+        vals[count] = val;
+        count += 1;
+        total += val;
+      }
+    };
+
+    for (let ci = 0; ci < civ.cityIds.length; ci += 1) {
+      const city = this.cities[civ.cityIds[ci]];
+      if (!city || !city.alive || city.ownerId !== civ.id) continue;
+      count = 0;
+      total = 0;
+      add('기본 불만', TUNING.UNREST_BASE);
+      if (lowStab > 0) add('낮은 안정', lowStab);
+      if (warFatigue >= 1) add('전쟁 피로', warFatigue);
+      if (!city.isCapital && capCity) {
+        const dist = Math.hypot(city.x - capCity.x, city.y - capCity.y);
+        const connected = connectedToCap ? connectedToCap.has(city.id) : false;
+        if (!connected && dist > 4) {
+          const disc = 5 + dist * 0.35;
+          add('수도와 단절', disc > TUNING.UNREST_DISCONNECT ? TUNING.UNREST_DISCONNECT : disc);
+        }
+        const far = Math.min(8, Math.max(0, dist - 5) * 0.4);
+        if (far >= 1) add('수도에서 멂', far);
+      }
+      if (
+        city.capturedYear !== null && city.capturedYear !== undefined &&
+        city.lastOwnerId !== city.ownerId
+      ) {
+        const age = this.year - city.capturedYear;
+        const val = TUNING.UNREST_CAPTURED * (1 - (age > 0 ? age : 0) / TUNING.UNREST_CAPTURED_DECAY);
+        if (val >= 0.5) add('정복지의 불만', val);
+      }
+      if (overPenalty >= 0.5) add('과팽창', overPenalty);
+      const ratio = city.capacity > 0 ? city.pop / city.capacity : 0;
+      if (ratio > 0.95) {
+        const crowd = (ratio - 0.95) * TUNING.UNREST_OVER_CROWD;
+        add('인구 과밀', crowd > TUNING.UNREST_OVER_CROWD_CAP ? TUNING.UNREST_OVER_CROWD_CAP : crowd);
+      }
+      if (city.calUntil > this.year) add('재앙의 상흔', TUNING.UNREST_CALAMITY);
+      if (city.underSiege) add('포위 공격', TUNING.UNREST_SIEGE);
+      const mods = this._cityBuildingMods(city.id);
+      if (mods.temple > 0) add('사원의 위안', -TUNING.UNREST_TEMPLE * mods.temple);
+      if (mods.market > 0) add('시장의 활기', -TUNING.UNREST_MARKET * mods.market);
+      if (mods.academy > 0) add('학당의 가르침', -TUNING.UNREST_ACADEMY * mods.academy);
+      if (golden) add('황금기의 활기', -TUNING.UNREST_GOLDEN);
+      if (blessed) add('축복의 평온', -TUNING.UNREST_BLESS);
+      if (highStab < 0) add('높은 안정', highStab);
+      if (city.isCapital) add('수도의 자긍심', -TUNING.UNREST_CAPITAL);
+      city.unrest = Math.round(clamp(total, 0, 100));
+      const n = count;
+      let mask = 0;
+      const reasons = [];
+      for (let k = 0; k < 10 && reasons.length < 4 && k < n; k += 1) {
+        let best = -1;
+        let bestAbs = -1;
+        for (let i = 0; i < n; i += 1) {
+          if ((mask & (1 << i)) !== 0) continue;
+          const a = vals[i] < 0 ? -vals[i] : vals[i];
+          if (a > bestAbs) {
+            bestAbs = a;
+            best = i;
+          }
+        }
+        if (best < 0) break;
+        mask |= 1 << best;
+        const v = Math.round(vals[best]);
+        if (v === 0) continue;
+        reasons.push(`${labels[best]} ${v > 0 ? '+' : '-'}${v > 0 ? v : -v}`);
+      }
+      if (reasons.length === 0) reasons.push('기본 불만 +8');
+      city.unrestReasons = reasons;
+    }
+  }
+
+  _dissolveRebel(c, applyPenalty = true) {
+    const civ = this.civs[c.civId];
+    this._removeCohort(c);
+    if (applyPenalty && civ && civ.alive) {
+      civ.stability = clamp(civ.stability - TUNING.REBEL_DISSOLVE_STAB, 0, 100);
+    }
+  }
+
+  _findRebelSpawnPoint(city, civ) {
+    const W = this.W;
+    const H = this.H;
+    const cx = city.x + 0.5;
+    const cy = city.y + 0.5;
+    let fallback = null;
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      const radius =
+        TUNING.REBEL_SPAWN_RADIUS_MIN +
+        this.rng.next() * (TUNING.REBEL_SPAWN_RADIUS_MAX - TUNING.REBEL_SPAWN_RADIUS_MIN);
+      const angle = this.rng.next() * Math.PI * 2;
+      const x = cx + Math.cos(angle) * radius;
+      const y = cy + Math.sin(angle) * radius;
+      const tx = Math.floor(x);
+      const ty = Math.floor(y);
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
+      const idx = ty * W + tx;
+      if (!this._land[idx]) continue;
+      const owner = this.tileOwner[idx];
+      if (owner === civ.id) return { x, y };
+      if (!fallback && (owner === -1 || attempt >= 32)) fallback = { x, y };
+    }
+    if (fallback) return fallback;
+    // Deterministic land-only fallback near the city (prefer same owner, radius 2..4).
+    let best = null;
+    let bestScore = -Infinity;
+    for (let dy = -5; dy <= 5; dy += 1) {
+      const ty = city.y + dy;
+      if (ty < 0 || ty >= H) continue;
+      for (let dx = -5; dx <= 5; dx += 1) {
+        const tx = city.x + dx;
+        if (tx < 0 || tx >= W) continue;
+        const idx = ty * W + tx;
+        if (!this._land[idx]) continue;
+        const d = Math.hypot(tx - city.x, ty - city.y);
+        if (d < 1.5 || d > 4.8) continue;
+        let sc = -Math.abs(d - 3);
+        if (this.tileOwner[idx] === civ.id) sc += 2;
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = { x: tx + 0.5, y: ty + 0.5 };
+        }
+      }
+    }
+    if (best) return best;
+    for (let i = 0; i < this.N; i += 1) {
+      if (this._land[i]) return { x: (i % W) + 0.5, y: ((i / W) | 0) + 0.5 };
+    }
+    return { x: cx, y: cy };
+  }
+
+  _spawnRebel(civ, city) {
+    const leaderName = this._pickLeaderName();
+    const pt = this._findRebelSpawnPoint(city, civ);
+    const cohort = {
+      id: this._nextCohortId++,
+      kind: 'rebel',
+      civId: civ.id,
+      homeCityId: city.id,
+      targetCityId: city.id,
+      targetBuildingId: null,
+      targetRoadId: null,
+      leaderName,
+      label: '반란 민병대',
+      cargo: '민병대',
+      count: this.rng.int(TUNING.REBEL_COUNT_MIN, TUNING.REBEL_COUNT_MAX),
+      figures: this.rng.int(4, 6),
+      x: pt.x,
+      y: pt.y,
+      path: [{ x: city.x + 0.5, y: city.y + 0.5 }],
+      speed: TUNING.REBEL_SPEED_MIN + this.rng.next() * TUNING.REBEL_SPEED_RANGE,
+      state: 'travel',
+      yearsLeft: 0,
+      phase: this.rng.next(),
+      missionDone: false,
+    };
+    this._addCohort(cohort);
+    return cohort;
+  }
+
+  _tryRebelRevolt(c) {
+    const parent = this.civs[c.civId];
+    const target = this.cities[c.targetCityId];
+    if (!parent || !parent.alive || !target || !target.alive || target.ownerId !== parent.id) {
+      this._dissolveRebel(c, true);
+      return false;
+    }
+    if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS || parent.cityCount < 2) {
+      this._dissolveRebel(c, true);
+      return false;
+    }
+    const wasCapital = target.isCapital || parent.capitalCityId === target.id;
+    const selected = [target];
+    const maxTotal = Math.min(3, parent.cityIds.length - 1);
+    const near = [];
+    for (const cid of parent.cityIds) {
+      if (cid === target.id) continue;
+      const oc = this.cities[cid];
+      if (!oc || !oc.alive || oc.ownerId !== parent.id) continue;
+      const d = Math.hypot(oc.x - target.x, oc.y - target.y);
+      if (d <= TUNING.REBEL_NEAR_CITY_DIST + 1e-9 && oc.unrest >= TUNING.REBEL_NEAR_UNREST) {
+        near.push({ city: oc, d });
+      }
+    }
+    near.sort((a, b) => a.d - b.d || b.city.pop - a.city.pop || a.city.id - b.city.id);
+    for (const item of near) {
+      if (selected.length >= maxTotal) break;
+      selected.push(item.city);
+    }
+    const selectedIds = selected.map((city) => city.id);
+    const leaderName = c.leaderName;
+    // Remove the arriving cohort first so the ownership sync inside _createSuccessorCiv
+    // cannot misread its lost target as a failed uprising and apply the dissolve penalty.
+    this._removeCohort(c);
+    const nc = this._createSuccessorCiv(parent, selected, {
+      legacy: false,
+      techRatio: [TUNING.REBEL_TECH_MIN, TUNING.REBEL_TECH_MAX],
+      cultureRatio: [TUNING.REBEL_CULTURE_MIN, TUNING.REBEL_CULTURE_MAX],
+      stabilityMin: TUNING.REBEL_STAB_MIN,
+      stabilityMax: TUNING.REBEL_STAB_MAX,
+      popFactor: [TUNING.REBEL_POP_MIN, TUNING.REBEL_POP_MAX],
+      graceYears: [TUNING.REBEL_GRACE_MIN, TUNING.REBEL_GRACE_MAX],
+      collapseGraceYears: [TUNING.COLLAPSE_GRACE_MIN, TUNING.COLLAPSE_GRACE_MAX],
+      founderLeader: leaderName,
+    });
+    nc.founderLeader = leaderName;
+    for (const cid of selectedIds) {
+      const sc = this.cities[cid];
+      sc.unrest = Math.round(TUNING.REBEL_UNREST_AFTER);
+      sc.unrestReasons = ['새 나라의 출범'];
+      sc.capturedYear = null;
+    }
+    parent.stability = clamp(parent.stability - TUNING.REBEL_STAB_HIT, 0, 100);
+    this._ensureCapital(parent);
+    const key = this._pkey(parent.id, nc.id);
+    this._truce.set(
+      key,
+      this.year + TUNING.REBEL_TRUCE_MIN + this.rng.int(0, TUNING.REBEL_TRUCE_RANGE),
+    );
+    this._setRelation(parent.id, nc.id, TUNING.REBEL_RELATION);
+    this._recalcCiv(parent);
+    this._recalcCiv(nc);
+    this.agentStats.rebellions += 1;
+    const lostCities = selected.length;
+    const title = `봉기 — ${leaderName}의 시민군, ${target.name}에 새 나라 ${josa(nc.name, '을', '를')} 세우다`;
+    const text = `${josa(leaderName, '이', '가')} 이끄는 시민군이 ${josa(target.name, '을', '를')} 점령하고 새 나라 ${josa(nc.name, '을', '를')} 세웠다. ${josa(parent.name, '은', '는')} ${lostCities > 1 ? `${lostCities}개 도시를 잃고` : '한 도시를 잃고'} 흔들렸다.`;
+    this._emitEvent('independence', {
+      title,
+      text,
+      civId: parent.id,
+      cityId: target.id,
+      x: target.x,
+      y: target.y,
+      importance: wasCapital || lostCities > 1 ? 3 : 2,
+      involved: [parent.id, nc.id],
+    });
+    this._contactDirty = true;
+    this._roadDirty = true;
+    return true;
+  }
+
+  _tickRebellions() {
+    // 1) Resolve existing rebel cohorts (arrived cohorts may found a breakaway polity).
+    for (const c of [...this.cohorts]) {
+      if (!this._cohortById.has(c.id) || c.kind !== 'rebel') continue;
+      const parent = this.civs[c.civId];
+      const target = this.cities[c.targetCityId];
+      if (!parent || !parent.alive || !target || !target.alive || target.ownerId !== parent.id) {
+        this._dissolveRebel(c, true);
+        continue;
+      }
+      if (c.state === 'working') {
+        if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
+          this._dissolveRebel(c, true);
+        } else {
+          this._tryRebelRevolt(c);
+        }
+      } else if (c.state === 'travel' && this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
+        this._dissolveRebel(c, true);
+      }
+    }
+    if (this._warming) return; // founders stay intact during warm start
+    if (this.year < this._slotHoldUntil) return;
+    if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS) return;
+    // 2) Spawn new rebel cohorts (one per civilization, cooldown 25~35y, unrest >= 62).
+    for (const civ of this.getActiveCivs()) {
+      if (!civ.alive) continue;
+      const cooldown = this._rebellionCooldownUntil.get(civ.id);
+      if (cooldown !== undefined && cooldown > this.year) continue;
+      let hasRebel = false;
+      for (const c of this.cohorts) {
+        if (c.kind === 'rebel' && c.civId === civ.id) {
+          hasRebel = true;
+          break;
+        }
+      }
+      if (hasRebel) continue;
+      if (civ.cityCount < 2) continue;
+      let target = null;
+      for (const cid of civ.cityIds) {
+        const city = this.cities[cid];
+        if (!city || !city.alive || city.ownerId !== civ.id) continue;
+        if (city.unrest < TUNING.UNREST_THRESHOLD) continue;
+        if (
+          !target ||
+          city.unrest > target.unrest ||
+          (city.unrest === target.unrest &&
+            (city.pop > target.pop || (city.pop === target.pop && city.id < target.id)))
+        ) {
+          target = city;
+        }
+      }
+      if (!target) continue;
+      this._spawnRebel(civ, target);
+      this._rebellionCooldownUntil.set(
+        civ.id,
+        this.year + this.rng.int(TUNING.REBEL_COOLDOWN_MIN, TUNING.REBEL_COOLDOWN_MAX),
+      );
+    }
+  }
+
+  /* ================================================================ */
+  /* Inspector-facing entity details (renderer / UI §1.3)             */
+  /* ================================================================ */
+
+  getEntityDetails(kind, id) {
+    const key = String(kind || '');
+    if (key === 'building') {
+      const b = this.getBuilding(id);
+      return b ? this._buildingDetails(b) : null;
+    }
+    if (key === 'road') {
+      const r = this.getRoad(id);
+      return r ? this._roadDetails(r) : null;
+    }
+    if (key === 'cohort') {
+      const c = this.getCohort(id);
+      return c ? this._cohortDetails(c) : null;
+    }
+    if (key === 'army') {
+      const a = this.getArmy(id);
+      return a ? this._armyDetails(a) : null;
+    }
+    if (key === 'battle') {
+      let b = this.getBattle(id);
+      if (!b) {
+        for (const x of this.battles) {
+          if (x.armyId === id) {
+            b = x;
+            break;
+          }
+        }
+      }
+      return b ? this._battleDetails(b) : null;
+    }
+    return null;
+  }
+
+  _buildingDetails(b) {
+    const city = this.cities[b.cityId] || null;
+    const civ = this.civs[b.civId] || (city ? this.civs[city.ownerId] : null) || null;
+    const def = BUILDING_BY_KEY[b.type] || { name: b.name, desc: '', effectShort: '' };
+    const f = this._bldFactor(b);
+    let statusText;
+    let statusKind;
+    let note;
+    let progress = null;
+    if (b.status === 'building') {
+      const repairing = !!b._isRepair;
+      statusText = repairing ? '복구 공사 중' : '공사 중';
+      statusKind = 'info';
+      note = repairing
+        ? `${city ? city.name + '의 ' : ''}${josa(b.name, '을', '를')} 다시 짓고 있습니다. 인부들이 현장에서 일하면 공사가 더 빨라집니다.`
+        : `${city ? city.name + '에 ' : ''}${josa(b.name, '을', '를')} 짓고 있습니다. 인부들이 현장에서 일하면 공사가 더 빨라집니다.`;
+      progress = { label: repairing ? '복구 진행률' : '공사 진행률', value: Math.round(clamp(b.progress, 0, 1) * 100) / 100 };
+    } else if (b.status === 'damaged') {
+      statusText = '손상';
+      statusKind = 'warn';
+      note = '피해를 입어 효과가 절반으로 줄었습니다. 복구 공사가 우선 진행됩니다.';
+      progress = { label: '내구도', value: Math.round(clamp(b.hp / (b.maxHp || 100), 0, 1) * 100) / 100 };
+    } else if (b.status === 'ruined') {
+      statusText = '폐허';
+      statusKind = 'bad';
+      note = '폐허가 되어 효과를 내지 못합니다. 복구 공사가 우선 진행됩니다.';
+      progress = { label: '복구 대기', value: 0 };
+    } else {
+      statusText = '활성';
+      statusKind = 'ok';
+      note = `${def.desc} ${city ? city.name + '에서 제 역할을 하고 있습니다.' : ''}`.trim();
+    }
+    const currentEffect =
+      f >= 1 ? def.effectShort : f > 0 ? `${def.effectShort} × 50%` : '효과 없음';
+    const era = ERAS[b.eraStyle ?? (civ ? civ.era : 0)] || ERAS[0];
+    const rows = [
+      { label: '종류', value: def.name },
+      { label: '현재 효과', value: currentEffect },
+      { label: '위치', value: `(${b.tx}, ${b.ty})` },
+      { label: '내구도', value: `${Math.round(b.hp)} / ${b.maxHp || 100}` },
+      { label: '완공 연도', value: b.builtYear !== null && b.builtYear !== undefined ? `${b.builtYear}년` : '미완공' },
+      { label: '공사 연수', value: `${b.yearsTotal}년` },
+      { label: '시대 양식', value: era.name },
+    ];
+    const out = {
+      kind: 'building',
+      id: b.id,
+      title: `${city ? city.name + '의 ' : ''}${b.name}`,
+      subtitle: `${civ ? civ.name + ' · ' : ''}${city ? city.name : ''}`.trim(),
+      civId: b.civId,
+      x: b.x,
+      y: b.y,
+      status: statusText,
+      statusKind,
+      note,
+      progress,
+      rows,
+    };
+    if (civ) out.color = civ.color.main;
+    return out;
+  }
+
+  _roadDetails(r) {
+    const a = this.cities[r.fromCityId];
+    const b = this.cities[r.toCityId];
+    const civ = this.civs[r.civId];
+    if (!a || !b) return null;
+    const building = r.status === 'building';
+    const statusText = building ? '공사 중' : '활성';
+    const statusKind = building ? 'info' : 'ok';
+    const note = building
+      ? `${josa(a.name, '과', '와')} ${josa(b.name, '을', '를')} 잇는 길을 내고 있습니다. 인부들이 터를 다지고 있습니다.`
+      : `${josa(a.name, '과', '와')} ${josa(b.name, '을', '를')} 잇는 길이 열려 상인과 군단이 오갑니다. 성장·연구·교역을 북돋습니다.`;
+    const rows = [
+      { label: '구간', value: `${a.name} ↔ ${b.name}` },
+      { label: '길이', value: `${r.length.toFixed(1)}타일` },
+      { label: '상태', value: statusText },
+      { label: '공사 연수', value: `${r.yearsTotal}년` },
+      { label: '개통 연도', value: r.builtYear !== null && r.builtYear !== undefined ? `${r.builtYear}년` : '미개통' },
+      { label: '효과', value: '성장 +4% · 연구/문화 +6% · 교역 · 행군 +70%' },
+    ];
+    const out = {
+      kind: 'road',
+      id: r.id,
+      title: `${a.name}–${b.name} 도로`,
+      subtitle: civ ? `${civ.name} · ${a.name} ↔ ${b.name}` : `${a.name} ↔ ${b.name}`,
+      civId: r.civId,
+      x: (r.ax + r.bx) / 2,
+      y: (r.ay + r.by) / 2,
+      status: statusText,
+      statusKind,
+      note,
+      progress: building ? { label: '공사 진행률', value: Math.round(clamp(r.progress, 0, 1) * 100) / 100 } : null,
+      rows,
+    };
+    if (civ) out.color = civ.color.main;
+    return out;
+  }
+
+  _cohortDetails(c) {
+    const civ = this.civs[c.civId] || null;
+    const home = this.cities[c.homeCityId] || null;
+    const target = this.cities[c.targetCityId] || null;
+    let title;
+    let subtitle;
+    let statusText;
+    let statusKind;
+    let note;
+    let progress = null;
+    let rows;
+    if (c.kind === 'builder') {
+      let targetLabel = '공사 현장';
+      if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) {
+        const b = this.getBuilding(c.targetBuildingId);
+        if (b) targetLabel = `${b.name} 현장`;
+      } else if (c.targetRoadId !== null && c.targetRoadId !== undefined) {
+        const r = this.getRoad(c.targetRoadId);
+        if (r) {
+          const a = this.cities[r.fromCityId];
+          const bb = this.cities[r.toCityId];
+          targetLabel = a && bb ? `${a.name}–${bb.name} 도로 공사장` : '도로 공사장';
+        }
+      }
+      title = `인부 — ${targetLabel}`;
+      subtitle = `${civ ? civ.name + ' · ' : ''}${home ? home.name : ''}`.trim();
+      if (c.state === 'working') {
+        statusText = '작업 중';
+        statusKind = 'ok';
+        note = '현장에서 망치와 곡괭이를 들고 일하고 있습니다. 현장 공사가 35% 빨라집니다.';
+      } else if (c.state === 'returning') {
+        statusText = '귀환 중';
+        statusKind = 'info';
+        note = home ? `일을 마치고 ${home.name} 복귀 중입니다.` : '일을 마치고 돌아가는 길입니다.';
+      } else {
+        statusText = '이동 중';
+        statusKind = 'info';
+        note = '자재를 짊어지고 현장으로 향하고 있습니다. 도착하면 공사가 빨라집니다.';
+      }
+      if (c.state === 'working') {
+        let proj = null;
+        if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) proj = this.getBuilding(c.targetBuildingId);
+        else if (c.targetRoadId !== null && c.targetRoadId !== undefined) proj = this.getRoad(c.targetRoadId);
+        if (proj) progress = { label: '현장 공정', value: Math.round(clamp(proj.progress, 0, 1) * 100) / 100 };
+      }
+      rows = [
+        { label: '역할', value: '인부' },
+        { label: '인원', value: `${fmtInt(c.count)}명` },
+        { label: '상태', value: statusText },
+        { label: '현장', value: targetLabel },
+        { label: '속도', value: `${c.speed.toFixed(1)}타일/년` },
+        { label: '실은 것', value: c.cargo || '자재' },
+      ];
+    } else if (c.kind === 'merchant') {
+      title = `상인 대상 — ${c.cargo}`;
+      subtitle = `${civ ? civ.name + ' · ' : ''}${home && target ? `${home.name} ↔ ${target.name}` : ''}`.trim();
+      statusText = '이동 중';
+      statusKind = 'info';
+      note = home && target
+        ? `${josa(home.name, '과', '와')} ${target.name} 사이를 오가며 ${josa(c.cargo || '물화', '을', '를')} 실어 나릅니다. 도착할 때마다 교역과 기술·문화가 조금씩 늘어납니다.`
+        : '도로 위를 오가며 물화를 실어 나릅니다.';
+      rows = [
+        { label: '실은 짐', value: c.cargo || '물화' },
+        { label: '인원', value: `${fmtInt(c.count)}명` },
+        { label: '출발 도시', value: home ? home.name : '—' },
+        { label: '목적지', value: target ? target.name : '—' },
+        { label: '왕복 횟수', value: `${fmtInt(c.trips || 0)}회` },
+        { label: '속도', value: `${c.speed.toFixed(1)}타일/년` },
+      ];
+    } else {
+      title = `반란 민병대 — ${c.leaderName}`;
+      subtitle = `${civ ? civ.name + ' · ' : ''}${target ? target.name : ''}`.trim();
+      if (c.state === 'working') {
+        statusText = '점거 중';
+        statusKind = 'bad';
+        note = target
+          ? `지도자 ${c.leaderName}의 시민군이 ${target.name} 광장을 점거하고 새 나라를 선포할 때를 기다립니다.`
+          : '도시를 점거하고 새 나라를 선포할 때를 기다립니다.';
+      } else {
+        statusText = '행군 중';
+        statusKind = 'warn';
+        note = target
+          ? `지도자 ${c.leaderName}의 시민군이 ${josa(target.name, '을', '를')} 향해 행군하고 있습니다. 도착하면 새 나라를 세웁니다.`
+          : '도시를 향해 행군하고 있습니다.';
+      }
+      const dist = target ? Math.hypot(target.x + 0.5 - c.x, target.y + 0.5 - c.y) : 0;
+      rows = [
+        { label: '지도자', value: c.leaderName || '—' },
+        { label: '병력', value: `${fmtInt(c.count)}명` },
+        { label: '목표 도시', value: target ? target.name : '—' },
+        { label: '상태', value: statusText },
+        { label: '남은 거리', value: `${dist.toFixed(1)}타일` },
+        { label: '구호', value: '새 나라를 세워라' },
+      ];
+    }
+    const out = {
+      kind: 'cohort',
+      id: c.id,
+      title,
+      subtitle,
+      civId: c.civId,
+      x: c.x,
+      y: c.y,
+      status: statusText,
+      statusKind,
+      note,
+      progress,
+      rows,
+    };
+    if (c.kind === 'rebel' && c.leaderName) out.leaderName = c.leaderName;
+    if (civ) out.color = civ.color.main;
+    return out;
+  }
+
+  _armyDetails(a) {
+    const civ = this.civs[a.civId] || null;
+    const home = this.cities[a.homeCityId] || null;
+    const target = this.cities[a.targetCityId] || null;
+    const battle = a.battleId !== null && a.battleId !== undefined ? this.getBattle(a.battleId) : null;
+    let statusText;
+    let statusKind;
+    if (a.state === 'sieging') {
+      statusText = '공성 중';
+      statusKind = 'warn';
+    } else if (a.state === 'returning') {
+      statusText = '귀환 중';
+      statusKind = 'info';
+    } else {
+      statusText = '행군 중';
+      statusKind = 'info';
+    }
+    let note;
+    if (a.state === 'sieging') {
+      if (target) {
+        note = `장군 ${josa(a.leaderName, '이', '가')} 이끄는 ${josa(a.name, '이', '가')} ${josa(target.name, '을', '를')} 포위하고 공성전을 벌이고 있습니다.`;
+      } else {
+        note = '적 도시를 포위하고 공성전을 벌이고 있습니다.';
+      }
+    } else if (a.state === 'returning') {
+      note = '원정을 마치고 본국으로 돌아가는 길입니다. 도착하면 남은 병력의 절반이 도시 인구로 돌아옵니다.';
+    } else if (target) {
+      note = `장군 ${josa(a.leaderName, '이', '가')} 이끄는 ${josa(a.name, '이', '가')} ${josa(target.name, '을', '를')} 향해 행군하고 있습니다. 도로를 따라가면 더 빠릅니다.`;
+    } else {
+      note = '군단이 행군하고 있습니다.';
+    }
+    const rows = [
+      { label: '지휘관', value: a.leaderName || '—' },
+      { label: '병력', value: `${fmtInt(a.strength)}명 (초기 ${fmtInt(a.initialStrength)}명)` },
+      { label: '사기', value: `${Math.round(a.morale * 100)}%` },
+      { label: '속도', value: `${a.speed.toFixed(1)}타일/년` },
+      { label: '출발 도시', value: home ? home.name : '—' },
+      a.state === 'returning'
+        ? { label: '귀환지', value: home ? home.name : '본국' }
+        : { label: '목표 도시', value: target ? target.name : '—' },
+      { label: '창설 연도', value: `${a.createdYear}년` },
+    ];
+    const out = {
+      kind: 'army',
+      id: a.id,
+      title: `장군 ${a.leaderName}의 ${a.name}`,
+      subtitle: `${civ ? civ.name + ' · ' : ''}${statusText}`,
+      civId: a.civId,
+      x: a.x,
+      y: a.y,
+      status: statusText,
+      statusKind,
+      note,
+      progress: battle ? { label: '공성 진행률', value: Math.round(clamp(battle.progress, 0, 1) * 100) / 100 } : null,
+      rows,
+      leaderName: a.leaderName,
+    };
+    if (civ) out.color = civ.color.main;
+    return out;
+  }
+
+  _battleDetails(b) {
+    const city = this.cities[b.cityId];
+    const attacker = this.civs[b.attackerCivId];
+    const defender = this.civs[b.defenderCivId];
+    if (!city || !attacker || !defender) return null;
+    const army = this.getArmy(b.armyId);
+    const def = this._cityDefensePower(city, defender);
+    const atk = army ? army.strength * (0.6 + 0.4 * army.morale) : b.atkStart;
+    const mods = this._cityBuildingMods(city.id);
+    const wallText = mods.walls >= 1 ? '성벽 활성' : mods.walls > 0 ? '성벽 손상' : '성벽 없음';
+    const note = army
+      ? `${attacker.name}의 장군 ${josa(army.leaderName, '이', '가')} 이끄는 ${josa(army.name, '이', '가')} ${josa(city.name, '을', '를')} 포위하고 있습니다. 공성 진행률이 100%에 이르면 도시가 함락됩니다.`
+      : `${attacker.name}의 군대가 ${josa(city.name, '을', '를')} 포위하고 있습니다.`;
+    const rows = [
+      { label: '공격 측', value: `${attacker.name} · ${army ? fmtInt(army.strength) : fmtInt(b.atkStart)}명` },
+      { label: '수비 측', value: `${defender.name} · ${fmtInt(city.pop)}명` },
+      { label: '공격력', value: fmtInt(atk) },
+      { label: '수비력', value: fmtInt(def) },
+      { label: '전투 연수', value: `${b.years}년` },
+      { label: '성벽', value: wallText },
+    ];
+    return {
+      kind: 'battle',
+      id: b.id,
+      title: `${city.name} 공성전`,
+      subtitle: `${attacker.name} 대 ${defender.name}`,
+      civId: attacker.id,
+      x: b.x,
+      y: b.y,
+      status: '공성 중',
+      statusKind: 'bad',
+      note,
+      progress: { label: '공성 진행률', value: Math.round(clamp(b.progress, 0, 1) * 100) / 100 },
+      rows,
+      leaderName: army ? army.leaderName : undefined,
+      color: attacker.color.main,
+    };
+  }
 
   _startGoldenAge(civ) {
     const wasGolden = civ.goldenAgeUntil > this.year;
@@ -3107,11 +5882,18 @@ export class Simulation {
       Math.min(TUNING.SIZE_ROT_MAX, Math.max(0, (civ.peakLand - TUNING.SIZE_ROT_START) * TUNING.SIZE_ROT_RATE));
 
     // --- stability dynamics
+    let templeSum = 0;
+    for (const cid of civ.cityIds) {
+      const tc = this.cities[cid];
+      if (tc && tc.alive) templeSum += this._cityBuildingMods(cid).temple;
+    }
+    const templeStab = Math.min(TUNING.BUILDING_TEMPLE_STAB_CAP, TUNING.BUILDING_TEMPLE_STAB * templeSum);
     const target =
       62 +
       Math.min(12, civ.culture * 0.045) +
       (civ.trait.spirituality - 0.5) * 12 +
-      (golden ? 6 : 0);
+      (golden ? 6 : 0) +
+      templeStab;
     let delta = (target - civ.stability) * 0.06;
     if (civ.wars.length === 0) {
       delta += 1.0 + (golden ? 0.8 : 0);
@@ -3159,8 +5941,9 @@ export class Simulation {
       this._startGoldenAge(civ);
     }
 
-    // --- independence & collapse (no collapse during warm start: keep 5~8 founders alive)
-    this._checkIndependence(civ, overRatio, decline);
+    // --- collapse (no collapse during warm start: keep the founders alive).
+    // Random independence is intentionally no longer called here; breakaways now grow out
+    // of city unrest and arriving rebel cohorts (_tickUnrest / _tickRebellions).
     if (civ.alive && !this._warming) this._checkCollapse(civ);
   }
 
@@ -3263,6 +6046,7 @@ export class Simulation {
     }
     this._recalcCiv(civ);
     this._contactDirty = true;
+    this.agentStats.rebellions += 1; // legacy direct-independence path keeps the counter consistent
 
     const cityNames = selected.map((c) => c.name);
     const newNames = created.map((c) => c.name);
@@ -3325,6 +6109,7 @@ export class Simulation {
     const cands = [];
     for (let i = 0; i < N; i += 1) {
       if (!this._land[i] || this.tileOwner[i] !== -1) continue;
+      if (this._buildingTileSet.has(i)) continue; // reborn settlers avoid existing buildings
       const s = this._suit[i];
       if (s < TUNING.REBIRTH_MIN_SUIT) continue;
       const meta = TERRAIN_META[this._terrain[i]];

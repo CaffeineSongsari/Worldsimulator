@@ -238,3 +238,64 @@ export const EVENT_META = Object.freeze({
 });
 
 export const EVENT_TYPES = Object.keys(EVENT_META);
+
+/* ------------------------------------------------------------------ */
+/* Living world: buildings, infrastructure, agents                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Real simulation buildings (one of each type per city at most).
+ * Visual rendering and simulation effects both read from this list.
+ */
+export const BUILDING_TYPES = [
+  {
+    key: 'housing', name: '주거지', minEra: 0, coastalOnly: false,
+    desc: '사람이 모여 사는 집들. 도시 수용력 +6%.',
+    effectShort: '수용력 +6%',
+  },
+  {
+    key: 'market', name: '시장', minEra: 0, coastalOnly: false,
+    desc: '상인들이 오가는 시장. 기술·문화 성장 +4%, 교역 수입과 상인 대상을 늘립니다.',
+    effectShort: '기술·문화 +4% · 교역',
+  },
+  {
+    key: 'temple', name: '사원', minEra: 0, coastalOnly: false,
+    desc: '기도와 축제의 중심. 문화 성장 +8%, 안정 +2, 도시 불만 -8.',
+    effectShort: '문화 +8% · 안정 · 불만 -8',
+  },
+  {
+    key: 'walls', name: '성벽', minEra: 1, coastalOnly: false,
+    desc: '도시를 둘러싼 방어 시설. 공성 방어력 +35%.',
+    effectShort: '공성 방어 +35%',
+  },
+  {
+    key: 'aqueduct', name: '수도교', minEra: 1, coastalOnly: false,
+    desc: '깨끗한 물을 끌어오는 수로. 수용력 +4%, 가뭄·재앙 저하 완화.',
+    effectShort: '수용력 +4% · 재앙 완화',
+  },
+  {
+    key: 'academy', name: '학당', minEra: 1, coastalOnly: false,
+    desc: '학자들이 모이는 곳. 기술 성장 +9%, 도시 불만 -3.',
+    effectShort: '기술 +9% · 불만 -3',
+  },
+  {
+    key: 'harbor', name: '항구', minEra: 1, coastalOnly: true,
+    desc: '바다로 통하는 관문. 수용력 +4%, 기술·문화 +3%, 교역 수입 증가.',
+    effectShort: '수용력 +4% · 교역',
+  },
+  {
+    key: 'workshop', name: '작업장', minEra: 2, coastalOnly: false,
+    desc: '시대에 따라 공방에서 공장으로 발전. 건설 속도 +25%, 기술 +4%, 교역 수입 증가.',
+    effectShort: '건설 +25% · 기술 +4%',
+  },
+];
+
+export const BUILDING_BY_KEY = Object.fromEntries(BUILDING_TYPES.map((b) => [b.key, b]));
+
+/** Fictional leader names used for generals and rebel organizers. */
+export const LEADER_NAMES = [
+  '아르텐', '벨리사', '카이론', '도리안', '엘라라', '파르한', '그리셀', '하르칸',
+  '이베린', '조렌', '키아라', '루카스', '마렌', '니코르', '오스틴', '페넬로',
+  '라이사', '세리안', '타리크', '울리크', '비올라', '웬델', '유리안', '자파르',
+  '체리나', '테오도르', '이졸데', '카스피안', '리오넬', '미레아', '노아', '셀린',
+];

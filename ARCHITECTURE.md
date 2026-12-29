@@ -227,3 +227,16 @@ export class MapRenderer {
 - Logic QA: Node headless로 여러 시드 800~1500년 실행, 불변식/밸런스/성능/섭리 검증 → `qa/logic-report.md`.
 - Browser QA: 로컬 정적 서버 + 실제 Chrome/Playwright로 데스크톱/모바일 스크린샷, 콘솔 오류, 핵심 상호작용(재생/속도/도구 5종/새 세계/연대기 클릭/문명 선택/차트 호버/도움말) 검증 → `qa/browser-report.md` + `qa/screenshots/`.
 - 발견 이슈는 심각도/재현 절차/기대-실제로 정리. 수정은 해당 Dev가 수행하고 QA가 재검증.
+
+## 6. 실제 행위자 계층 (v2.0 — 상세 계약은 `AGENT_SYSTEM.md`)
+
+기존 거시 시뮬레이션(도시·인구·기술·시대·외교·안정도·후계/흡수) 위에 **실제 상태를 가진 건설·인프라·코호트·군단·반란 계층**이 추가되었다. 상세 스키마·규칙·튜닝은 `AGENT_SYSTEM.md`를 단일 계약으로 한다.
+
+- **Simulation 추가 상태**: `sim.buildings`(8종 실제 건물, `building/active/damaged/ruined`, 공사·복구 진행률, 실제 위치), `sim.roads`(도시 간 도로, `building/active`, 소유 동기화), `sim.cohorts`(builder·merchant·rebel), `sim.armies`(실제 원정 군단: 행군→공성/전투→점령/퇴각→귀환), `sim.battles`, `sim.agentStats`. 도시: `unrest/unrestReasons/underSiege/capturedYear`. 문명: `trade/founderLeader`. 조회: `getBuilding/getRoad/getCohort/getArmy/getBattle/getEntityDetails(kind,id)`.
+- **Phase 1 — 건설·도로·생활**: 건물 8종(`BUILDING_TYPES`: housing·market·temple·walls·aqueduct·academy·harbor·workshop)이 실제 수용력·성장·연구·문화·안정·불만·방어·공사속도·교역에 영향을 준다. 건물·도로 공사에는 builder 코호트가 현장으로 이동해 작업을 가속하고, 시장/항구 도시에서는 merchant 대상이 도로를 왕복하며 실제 교역 효과를 만든다. 재앙·점령·재난은 건물을 손상/폐허로 만들고 자동 복구된다.
+- **Phase 2 — 실제 군단 전쟁**: 기존의 즉시 정복을 제거했다. `war.score`가 임계치에 도달하면 `_launchCampaign`이 인구를 차출해 실제 군단을 창설하고 A* 경로로 행군시킨다. 도착하면 Battle을 만들고 매년 공성/전투 라운드(성벽·인구·시대·안정도 방어, 도시 피해)를 진행하며, progress가 차면 `_conquerCity(..., army)`로 실제 점령한다. 약화/교착 시 퇴각, 평화/멸망 시 귀환·정리. 점령 이벤트에는 장군/군단 이름이 들어간다.
+- **Phase 3 — 불만·반란·복구**: 무작위 `_checkIndependence` 자연 호출을 제거하고, 도시별 `unrest`(전쟁·수도 단절·정복지·과밀·재앙·안정도, 사원·시장·학당 등으로 경감)를 계산한다. 불만이 높은 도시로 rebel 코호트(지도자 포함)가 행군해 도착하면 새 문명이 봉기한다(`independence` "봉기 — …", `founderLeader`). 기존 후계/이웃 흡수/멸망 연속성은 유지된다.
+- **Renderer 추가**: 실제 `sim.buildings`(타입·시대·상태별 랜드마크/비계/손상/폐허), `sim.roads`(흙길/포장/철도/공사), `sim.cohorts`(인부·상인·반란 민병대), `sim.armies`/`sim.battles`(개요에서도 보이는 군단 마커·경로, 고배율 병사/공성 연출), `underSiege`/`unrest` 표식. `info.entity={kind,id}`, `setSelectedEntity`, `getVisibleEntities`, 스무스 위치 보간. 기존 fit/라벨/이펙트/인셋/상세 레이어 위에 통합.
+- **UI 추가**: 지도에서 건물·도로·코호트·군단·전투를 클릭하면 우측 `#entity-view` "관찰 대상" 인스펙터에 `sim.getEntityDetails`의 실제 상태(제목·상태·진행률·수치·설명)를 표시하고 "위치로 이동"/"이 문명 관찰"/"총람으로" 동작. 도구 활성 중에는 기존 도구 개입이 우선. 호버 툴팁도 엔티티 요약을 표시.
+- **배포**: 기본 브랜치 `master` 푸시 시 `.github/workflows/static.yml`이 런타임 파일만 `_site`로 모아 GitHub Pages에 배포한다(`.github/workflows/pages.yml`은 `main`/수동용 대체 워크플로). QA 산출물은 배포물에 포함되지 않는다.
+- **QA (v2.0)**: 로직 QA 154 체크(3,200시드 스윕, 34,400틱 불변식, 자연 감사·성능·밸런스, `--strict` exit 0), 브라우저 QA 73 테스트(실제 건물/도로/상인/군단/공성/점령/반란/인스펙터/모바일 포함, exit 0). 결과는 `qa/logic-report.md`, `qa/browser-report.md`.

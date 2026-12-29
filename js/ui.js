@@ -170,6 +170,183 @@ export function matchesFilter(ev, filterId) {
   return f.types.includes(ev.type);
 }
 
+/* ── entity inspector helpers (Dev-U, AGENT_SYSTEM 3장) ─────────────────── */
+
+const ENTITY_KIND_META = {
+  building: { label: '건물', icon: 'city' },
+  road: { label: '도로', icon: 'compass' },
+  cohort: { label: '사람들', icon: 'users' },
+  army: { label: '군단', icon: 'flag' },
+  battle: { label: '전투', icon: 'swords' },
+};
+
+const COHORT_KIND_META = {
+  builder: { label: '인부', icon: 'target' },
+  merchant: { label: '상인', icon: 'flow' },
+  rebel: { label: '반란 민병대', icon: 'split' },
+};
+
+const ENTITY_RAW_GETTER = {
+  building: 'getBuilding', road: 'getRoad', cohort: 'getCohort', army: 'getArmy', battle: 'getBattle',
+};
+const ENTITY_RAW_LIST = {
+  building: 'buildings', road: 'roads', cohort: 'cohorts', army: 'armies', battle: 'battles',
+};
+
+const ENTITY_MISSING = {
+  army: { title: '관찰 대상이 사라졌습니다', cardTitle: '군단이 귀환을 마쳤습니다', text: '군단이 귀환을 마치고 해체되었거나 더 이상 활동하지 않습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+  cohort: { title: '관찰 대상이 해산되었습니다', cardTitle: '사람들이 흩어졌습니다', text: '사람들이 임무를 마치고 흩어졌거나 해산되어 더 이상 관찰할 수 없습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+  battle: { title: '관찰 대상이 사라졌습니다', cardTitle: '전투가 끝났습니다', text: '전투가 끝나 더 이상 관찰할 대상이 없습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+  building: { title: '관찰 대상이 사라졌습니다', cardTitle: '건물이 사라졌습니다', text: '건물이 철거되었거나 도시와 함께 사라졌습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+  road: { title: '관찰 대상이 사라졌습니다', cardTitle: '도로가 사라졌습니다', text: '도로가 사라지거나 연결이 끊겨 더 이상 관찰할 수 없습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+  default: { title: '관찰 대상이 사라졌습니다', cardTitle: '흔적이 사라졌습니다', text: '이 대상은 더 이상 세계에 존재하지 않습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.' },
+};
+
+/** 렌더러 info.entity / 상태의 {kind, id} 를 숫자 id 로 정규화한다. */
+export function normalizeEntityRef(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const kind = typeof raw.kind === 'string' ? raw.kind.trim() : '';
+  if (!kind) return null;
+  if (raw.id == null || raw.id === '') return null;
+  const num = Number(raw.id);
+  if (!Number.isFinite(num)) return null;
+  return { kind, id: num };
+}
+
+export function normalizeStatusKind(kind) {
+  return ['ok', 'info', 'warn', 'bad'].includes(kind) ? kind : 'info';
+}
+
+/** CSS 색상으로 안전하게 쓸 수 있는 값만 허용(시뮬레이션 색상 방어). */
+function safeCssColor(value) {
+  if (typeof value !== 'string') return '';
+  const v = value.trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(v)) return v;
+  if (/^rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?(?:\s*,\s*[\d.]+%?)?\s*\)$/.test(v)) return v;
+  return '';
+}
+
+function rawEntityOf(sim, kind, id) {
+  if (!sim || !kind || id == null) return null;
+  const getter = ENTITY_RAW_GETTER[kind];
+  if (getter && typeof sim[getter] === 'function') {
+    try {
+      const found = sim[getter](id);
+      if (found) return found;
+    } catch (err) { /* ignore */ }
+  }
+  const list = sim[ENTITY_RAW_LIST[kind]];
+  if (Array.isArray(list)) {
+    const found = list.find((e) => e && Number(e.id) === Number(id));
+    if (found) return found;
+  }
+  return null;
+}
+
+/** kind 배지 라벨/아이콘. cohort 는 하위 종류(인부/상인/반란 민병대)로 구분한다. */
+export function describeEntityKind(sim, kind, id, details) {
+  const raw = rawEntityOf(sim, kind, id);
+  let key = kind || 'entity';
+  let label = '';
+  let iconName = 'info';
+  if (kind === 'cohort') {
+    const ck = raw && typeof raw.kind === 'string' ? raw.kind : '';
+    const cm = COHORT_KIND_META[ck];
+    key = ck || 'cohort';
+    if (cm) { label = cm.label; iconName = cm.icon; }
+    else if (raw && raw.label) { label = String(raw.label); iconName = 'users'; }
+    else { label = '사람들'; iconName = 'users'; }
+  }
+  if (!label) {
+    const meta = ENTITY_KIND_META[kind];
+    if (meta) { label = meta.label; iconName = meta.icon; }
+  }
+  if (!label) {
+    label = (details && typeof details.kindLabel === 'string' && details.kindLabel) || String(kind || '관찰 대상');
+    iconName = 'info';
+  }
+  return { key, label, icon: iconName };
+}
+
+/** getEntityDetails 가 아직 없는 시뮬레이션을 위한 최소 폴백(크래시 방지). */
+function fallbackEntityDetails(sim, kind, id) {
+  const raw = rawEntityOf(sim, kind, id);
+  if (!raw) return null;
+  const meta = describeEntityKind(sim, kind, id, null);
+  let civ = null;
+  if (raw.civId != null) {
+    try {
+      civ = typeof sim.getCiv === 'function' ? sim.getCiv(raw.civId) : (Array.isArray(sim.civs) ? sim.civs[raw.civId] : null);
+    } catch (err) { civ = null; }
+  }
+  const pctVal = (v) => clamp(Number(v) || 0, 0, 1);
+  let title = raw.name || raw.label || meta.label;
+  let status = '관찰 중';
+  let statusKind = 'info';
+  let progress = null;
+  const rows = [];
+  if (kind === 'building') {
+    const st = { building: ['공사 중', 'info'], active: ['활성', 'ok'], damaged: ['손상', 'warn'], ruined: ['폐허', 'bad'] }[raw.status] || ['관찰 중', 'info'];
+    status = st[0]; statusKind = st[1];
+    if (raw.status === 'building' && Number.isFinite(Number(raw.progress))) progress = { label: '공사 진행률', value: pctVal(raw.progress) };
+    if (raw.hp != null && Number.isFinite(Number(raw.hp))) rows.push({ label: '내구도', value: `${Math.round(Number(raw.hp))} / ${Math.round(Number(raw.maxHp) || 100)}` });
+    if (raw.builtYear != null && Number.isFinite(Number(raw.builtYear))) rows.push({ label: '완공', value: formatYear(raw.builtYear) });
+  } else if (kind === 'road') {
+    status = raw.status === 'active' ? '개통' : '공사 중';
+    statusKind = raw.status === 'active' ? 'ok' : 'info';
+    if (raw.status === 'building' && Number.isFinite(Number(raw.progress))) progress = { label: '공사 진행률', value: pctVal(raw.progress) };
+    if (raw.length != null && Number.isFinite(Number(raw.length))) rows.push({ label: '구간 길이', value: `${Math.round(Number(raw.length))}타일` });
+    if (raw.builtYear != null && Number.isFinite(Number(raw.builtYear))) rows.push({ label: '개통', value: formatYear(raw.builtYear) });
+  } else if (kind === 'cohort') {
+    const rebel = meta.key === 'rebel';
+    status = raw.state === 'working' ? (rebel ? '점거 중' : '작업 중') : raw.state === 'returning' ? '복귀 중' : '이동 중';
+    statusKind = rebel ? 'warn' : 'info';
+    if (raw.leaderName) rows.push({ label: '지도자', value: String(raw.leaderName) });
+    if (Number.isFinite(Number(raw.count))) rows.push({ label: '인원', value: `${Math.round(Number(raw.count))}명` });
+    if (raw.cargo) rows.push({ label: '짐', value: String(raw.cargo) });
+  } else if (kind === 'army') {
+    status = raw.state === 'sieging' ? '공성 중' : raw.state === 'returning' ? '귀환 중' : '행군 중';
+    statusKind = raw.state === 'returning' ? 'info' : raw.state === 'sieging' ? 'bad' : 'warn';
+    if (raw.leaderName) rows.push({ label: '지휘관', value: String(raw.leaderName) });
+    if (Number.isFinite(Number(raw.strength))) rows.push({ label: '병력', value: formatNumber(raw.strength) });
+  } else if (kind === 'battle') {
+    status = '전투 중'; statusKind = 'bad';
+    if (raw.cityId != null && typeof sim.getCity === 'function') {
+      try { const c = sim.getCity(raw.cityId); if (c && c.name) title = `${c.name} 전투`; } catch (err) { /* ignore */ }
+    }
+    if (Number.isFinite(Number(raw.progress))) progress = { label: '공성 진행률', value: pctVal(raw.progress) };
+    if (Number.isFinite(Number(raw.years))) rows.push({ label: '전투 연수', value: `${Math.round(Number(raw.years))}년` });
+  }
+  const hasPos = raw.x != null && raw.y != null && Number.isFinite(Number(raw.x)) && Number.isFinite(Number(raw.y));
+  return {
+    kind, id, title,
+    subtitle: [civ && civ.name, hasPos ? `타일 (${Math.round(Number(raw.x))}, ${Math.round(Number(raw.y))})` : ''].filter(Boolean).join(' · '),
+    civId: raw.civId ?? null,
+    x: hasPos ? Number(raw.x) : undefined,
+    y: hasPos ? Number(raw.y) : undefined,
+    status, statusKind, note: '', progress, rows,
+    leaderName: raw.leaderName || undefined,
+    color: civ && civ.color && civ.color.main ? civ.color.main : undefined,
+  };
+}
+
+/**
+ * sim.getEntityDetails(kind, id) 안전 조회. 계약상 존재하지 않으면 null.
+ * getEntityDetails 자체가 없는 초기 시뮬레이션에서는 원시 엔티티로 최소 폴백을 만든다.
+ */
+export function readEntityDetails(sim, kind, id) {
+  if (!sim || !kind || id == null) return null;
+  if (typeof sim.getEntityDetails === 'function') {
+    try {
+      const d = sim.getEntityDetails(kind, id);
+      return d && typeof d === 'object' ? d : null;
+    } catch (err) {
+      return null;
+    }
+  }
+  return fallbackEntityDetails(sim, kind, id);
+}
+
 /** sim.getSummary() 결과를 방어적으로 정규화 */
 export function readSummary(sim) {
   let raw = {};
@@ -252,6 +429,8 @@ export class GameUI {
       filter: 'all',
       activeEventId: null,
       selectedCivId: null,
+      selectedEntity: null,
+      entityKey: null,
       activeTool: null,
       view: 'overview',
       lastYear: null,
@@ -276,6 +455,7 @@ export class GameUI {
     this._rankEls = new Map();
     this._ov = {};
     this._civ = null;
+    this._ent = null;
     this._modalTimer = 0;
     this._lastFocus = null;
     this._ready = false;
@@ -338,6 +518,7 @@ export class GameUI {
       panelScroll: byId('panel-scroll'),
       overviewView: byId('overview-view'),
       civView: byId('civ-view'),
+      entityView: byId('entity-view'),
       // timeline
       playBtn: byId('btn-play'),
       speedGroup: byId('speed-group'),
@@ -468,6 +649,29 @@ export class GameUI {
         if (ev && this.h.onChronicleClick) this.h.onChronicleClick(ev);
       }
     });
+
+    // entity inspector (delegated) — '이 문명 관찰' / '총람으로' / '위치로 이동'
+    if (this.el.entityView) {
+      this.el.entityView.addEventListener('click', (e) => {
+        const actionEl = e.target.closest('[data-e-action]');
+        if (!actionEl || actionEl.disabled) return;
+        const action = actionEl.dataset.eAction;
+        const ent = this._ent;
+        const ref = this.state.selectedEntity;
+        if (action === 'overview') {
+          if (this.h.onDeselectCiv) this.h.onDeselectCiv();
+        } else if (action === 'civ') {
+          const civId = ent && ent.lastCivId != null ? ent.lastCivId : null;
+          if (civId != null && this._civById(this._sim, civId) && this.h.onSelectCiv) {
+            this.h.onSelectCiv(civId, { source: 'entity', focus: false });
+          }
+        } else if (action === 'focus') {
+          if (ent && ent.lastPos && this.h.onFocusEntity) {
+            this.h.onFocusEntity({ kind: ref ? ref.kind : ent.kind, x: ent.lastPos.x, y: ent.lastPos.y });
+          }
+        }
+      });
+    }
 
     // flow legend
     this.el.flowLegend.addEventListener('click', (e) => {
@@ -646,10 +850,24 @@ export class GameUI {
     this.state.view = 'overview';
     this.state.civKey = null;
     this.state.civSigs = {};
+    this.state.selectedEntity = null;
+    this.state.entityKey = null;
+    this.state.entitySigs = {};
     this.state.mobileTab = 'map';
     this.state.overviewBuilt = false;
     this._activeChronEl = null;
     this._rankEls.clear();
+    this._ent = null;
+    if (this.el.entityView) {
+      this.el.entityView.hidden = true;
+      this.el.entityView.innerHTML = '';
+      this.el.entityView.className = 'view entity-view';
+      delete this.el.entityView.dataset.state;
+      delete this.el.entityView.dataset.kind;
+      delete this.el.entityView.dataset.id;
+      delete this.el.entityView.dataset.entityKey;
+      delete this.el.entityView.dataset.statusKind;
+    }
     this._world = world || null;
     this._seed = seed;
     this._syncFilterChips();
@@ -661,6 +879,7 @@ export class GameUI {
     this._buildOverview();
     this.state.overviewBuilt = true;
     this._showOverview(true);
+    this.el.panelScroll.scrollTop = 0;
     this._rebuildChronicle();
     this.el.chronScroll.scrollTop = 0;
   }
@@ -1258,6 +1477,12 @@ export class GameUI {
 
   setSelectedCiv(civId, sim) {
     if (sim) this._sim = sim;
+    // 문명 카드/총람으로 전환하면 엔티티 인스펙터 선택은 해제된다.
+    if (this.state.selectedEntity != null || this.state.entityKey != null) {
+      this.state.selectedEntity = null;
+      this.state.entityKey = null;
+      this.state.entitySigs = {};
+    }
     const prev = this.state.selectedCivId;
     this.state.selectedCivId = civId ?? null;
     if (civId == null) {
@@ -1332,16 +1557,19 @@ export class GameUI {
       this.state.overviewBuilt = true;
     }
     const wasCiv = this.state.view === 'civ';
+    const wasEntity = this.state.view === 'entity';
     this.el.civView.hidden = true;
+    if (this.el.entityView) this.el.entityView.hidden = true;
     this.el.overviewView.hidden = false;
     setText(this.el.overviewTitle, '세계 총람');
     this.state.view = 'overview';
-    if (resetScroll && wasCiv) this.el.panelScroll.scrollTop = 0;
+    if ((resetScroll && wasCiv) || wasEntity) this.el.panelScroll.scrollTop = 0;
   }
 
   _showCivView(civ, selectionChanged) {
     const wasView = this.state.view;
     this.el.overviewView.hidden = true;
+    if (this.el.entityView) this.el.entityView.hidden = true;
     this.el.civView.hidden = false;
     setText(this.el.overviewTitle, '문명 관찰');
     this.state.view = 'civ';
@@ -1714,6 +1942,276 @@ export class GameUI {
     });
   }
 
+  /* ── entity inspector (관찰 대상) ─────────────────────────────────────── */
+
+  _readEntityDetails(ref) {
+    if (!ref) return null;
+    return readEntityDetails(this._sim, ref.kind, ref.id);
+  }
+
+  /**
+   * 엔티티 선택 표시. app.js 의 selectEntity 가 호출한다.
+   * 같은 엔티티가 다시 선택되면 DOM/스크롤을 유지하고, 새 엔티티면 뷰를 새로 만든다.
+   */
+  setSelectedEntity(entity, sim) {
+    if (sim) this._sim = sim;
+    const ref = normalizeEntityRef(entity);
+    if (!ref) {
+      this.setSelectedCiv(null, this._sim);
+      return;
+    }
+    const prevCiv = this.state.selectedCivId;
+    const key = `${ref.kind}:${ref.id}`;
+    const keyChanged = this.state.entityKey !== key;
+    this.state.selectedEntity = ref;
+    this.state.selectedCivId = null;
+    this.state.entityKey = key;
+    if (keyChanged) this.state.entitySigs = {};
+    this._showEntityView(keyChanged);
+    this._updateEntityView(this._sim, this._readEntityDetails(ref));
+    for (const [, li] of this._rankEls) li.classList.toggle('is-selected', false);
+    if (prevCiv != null) this._updateFlowLegendNow();
+  }
+
+  _showEntityView(resetScroll = false) {
+    const was = this.state.view;
+    this.el.overviewView.hidden = true;
+    this.el.civView.hidden = true;
+    if (this.el.entityView) this.el.entityView.hidden = false;
+    setText(this.el.overviewTitle, '관찰 대상');
+    this.state.view = 'entity';
+    if (resetScroll || was !== 'entity') this.el.panelScroll.scrollTop = 0;
+  }
+
+  _buildEntityView(ref) {
+    const view = this.el.entityView;
+    if (!view) return;
+    view.innerHTML = `
+      <section class="ent-hero" data-e="hero" aria-label="관찰 대상 요약">
+        <div class="ent-emblem" data-e="emblem" aria-hidden="true"></div>
+        <div class="ent-hero-text">
+          <div class="ent-hero-top">
+            <span class="ent-kind-badge" data-e="kindBadge"><span class="ent-kind-ico" data-e="kindIcon" aria-hidden="true"></span><span data-e="kindLabel"></span></span>
+            <span class="ent-status-badge" data-e="status" hidden></span>
+          </div>
+          <h3 class="ent-title" data-e="title"></h3>
+          <p class="ent-subtitle" data-e="subtitle" hidden></p>
+        </div>
+        <button class="ent-deselect" type="button" data-e-action="overview" aria-label="관찰 대상 닫기" title="닫기 — 세계 총람으로">${icon('close')}</button>
+      </section>
+      <div class="ent-live" data-e="live">
+        <section class="ent-block ent-progress-block" data-e="progressBlock" hidden>
+          <div class="ent-progress-head">
+            <span class="ent-progress-label" data-e="progressLabel"></span>
+            <strong class="ent-progress-value" data-e="progressValue"></strong>
+          </div>
+          <div class="meter ent-meter" data-e="progressBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="meter-fill ent-meter-fill" data-e="progressFill"></span>
+          </div>
+        </section>
+        <div class="ent-rows" data-e="rows" role="list" aria-label="핵심 수치"></div>
+        <p class="ent-note" data-e="note" hidden></p>
+      </div>
+      <div class="ent-missing" data-e="missing" hidden>
+        <div class="ent-missing-card">
+          <span class="ent-missing-ico" aria-hidden="true">${icon('eye-off')}</span>
+          <div class="ent-missing-body">
+            <strong class="ent-missing-title" data-e="missingTitle">관찰할 수 없습니다</strong>
+            <p class="ent-missing-text" data-e="missingText"></p>
+          </div>
+        </div>
+      </div>
+      <div class="ent-actions">
+        <button class="btn btn-gold" type="button" data-e-action="focus" data-e="focusBtn">${icon('target')}<span data-e="focusLabel">위치로 이동</span></button>
+        <button class="btn btn-ghost" type="button" data-e-action="civ" data-e="civBtn">${icon('flag')}<span>이 문명 관찰</span></button>
+        <button class="btn btn-ghost" type="button" data-e-action="overview">${icon('arrow-left')}<span>총람으로</span></button>
+      </div>
+    `;
+    const f = {};
+    view.querySelectorAll('[data-e]').forEach((el) => { f[el.dataset.e] = el; });
+    view.style.removeProperty('--c');
+    view.style.removeProperty('--c-bright');
+    view.style.removeProperty('--c-dark');
+    this._ent = {
+      key: `${ref.kind}:${ref.id}`,
+      kind: ref.kind,
+      id: ref.id,
+      f,
+      rowEls: new Map(),
+      lastMeta: null,
+      lastSubtitle: '',
+      lastCivId: null,
+      lastPos: null,
+      emblemTag: '',
+    };
+  }
+
+  _setEntityEmblem(iconName, missing) {
+    const ent = this._ent;
+    if (!ent) return;
+    const tag = `${missing ? 'missing' : 'live'}:${iconName}`;
+    if (ent.emblemTag === tag) return;
+    ent.emblemTag = tag;
+    if (ent.f.emblem) ent.f.emblem.innerHTML = icon(missing ? 'eye-off' : iconName);
+    if (ent.f.kindIcon) ent.f.kindIcon.innerHTML = icon(iconName);
+  }
+
+  _updateEntityRows(rows) {
+    const ent = this._ent;
+    if (!ent) return;
+    const wrap = ent.f.rows;
+    const list = Array.isArray(rows) ? rows : [];
+    const seen = new Set();
+    let idx = 0;
+    for (const row of list) {
+      if (!row || typeof row !== 'object') continue;
+      const label = row.label == null ? '' : String(row.label);
+      const value = row.value == null ? '' : String(row.value);
+      if (!label && !value) continue;
+      let key = label || `row-${idx}`;
+      if (seen.has(key)) key = `${key}#${idx}`;
+      seen.add(key);
+      let el = ent.rowEls.get(key);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'ent-row';
+        el.setAttribute('role', 'listitem');
+        el.innerHTML = '<span class="ent-row-label"></span><strong class="ent-row-value"></strong>';
+        el._label = el.querySelector('.ent-row-label');
+        el._value = el.querySelector('.ent-row-value');
+        ent.rowEls.set(key, el);
+      }
+      setText(el._label, label);
+      setText(el._value, value);
+      if (el._value.title !== value) el._value.title = value;
+      if (el.dataset.key !== key) el.dataset.key = key;
+      if (wrap.children[idx] !== el) wrap.insertBefore(el, wrap.children[idx] || null);
+      idx += 1;
+    }
+    for (const [key, el] of ent.rowEls) {
+      if (!seen.has(key)) { el.remove(); ent.rowEls.delete(key); }
+    }
+    wrap.hidden = idx === 0;
+  }
+
+  _updateEntityView(sim, details) {
+    const ref = this.state.selectedEntity;
+    const view = this.el.entityView;
+    if (!ref || !view) return;
+    const key = `${ref.kind}:${ref.id}`;
+    if (!this._ent || this._ent.key !== key) this._buildEntityView(ref);
+    const ent = this._ent;
+    const f = ent.f;
+    const missing = !details;
+    const d = missing ? null : details;
+
+    const baseMeta = describeEntityKind(sim, ref.kind, ref.id, d);
+    const civ = d && d.civId != null ? this._civById(sim, d.civId) : null;
+    let meta = baseMeta;
+
+    if (!missing) {
+      const statusKind = normalizeStatusKind(d.statusKind);
+      const col = safeCssColor(d.color) || safeCssColor(civ && civ.color && civ.color.main) || '#8fb3c4';
+      view.style.setProperty('--c', col);
+      view.style.setProperty('--c-bright', safeCssColor(civ && civ.color && civ.color.bright) || col);
+      view.style.setProperty('--c-dark', safeCssColor(civ && civ.color && civ.color.dark) || col);
+
+      ent.lastMeta = { label: baseMeta.label, icon: baseMeta.icon };
+      ent.lastSubtitle = typeof d.subtitle === 'string' ? d.subtitle : '';
+      ent.lastCivId = d.civId != null && Number.isFinite(Number(d.civId)) ? Number(d.civId) : null;
+      ent.lastPos = Number.isFinite(Number(d.x)) && Number.isFinite(Number(d.y))
+        ? { x: Number(d.x), y: Number(d.y) }
+        : null;
+
+      this._setEntityEmblem(baseMeta.icon, false);
+      setText(f.kindLabel, baseMeta.label);
+      f.status.hidden = false;
+      setText(f.status, d.status ? String(d.status) : '관찰 중');
+      f.status.className = `ent-status-badge is-${statusKind}`;
+      f.status.dataset.statusKind = statusKind;
+      setText(f.title, d.title ? String(d.title) : baseMeta.label);
+      f.title.title = d.title ? String(d.title) : '';
+
+      const sub = typeof d.subtitle === 'string' ? d.subtitle : '';
+      setText(f.subtitle, sub);
+      f.subtitle.hidden = !sub;
+
+      /* 진행 바 */
+      const p = d.progress && typeof d.progress === 'object' && Number.isFinite(Number(d.progress.value)) ? d.progress : null;
+      f.progressBlock.hidden = !p;
+      if (p) {
+        const val = clamp(Number(p.value), 0, 1);
+        const pct = Math.round(val * 100);
+        const label = p.label ? String(p.label) : '진행률';
+        setText(f.progressLabel, label);
+        setText(f.progressValue, `${pct}%`);
+        setWidth(f.progressFill, pct);
+        f.progressBar.setAttribute('aria-valuenow', String(pct));
+        f.progressBar.setAttribute('aria-label', `${label} ${pct}%`);
+      }
+
+      /* 핵심 수치 (키 기반 갱신) */
+      this._updateEntityRows(d.rows);
+
+      /* 설명 */
+      const note = typeof d.note === 'string' ? d.note.trim() : '';
+      setText(f.note, note);
+      f.note.hidden = !note;
+
+      f.live.hidden = false;
+      f.missing.hidden = true;
+      view.classList.remove('is-missing');
+    } else {
+      const miss = ENTITY_MISSING[ref.kind] || ENTITY_MISSING.default;
+      meta = ent.lastMeta || baseMeta;
+      ent.lastPos = null; // 사라진 대상은 위치 이동 비활성
+      this._setEntityEmblem(meta.icon, true);
+      setText(f.kindLabel, meta.label || '관찰 대상');
+      f.status.hidden = true;
+      f.status.textContent = '';
+      delete f.status.dataset.statusKind;
+      setText(f.title, miss.title);
+      f.title.title = miss.title;
+      setText(f.subtitle, ent.lastSubtitle || '');
+      f.subtitle.hidden = !ent.lastSubtitle;
+      setText(f.missingTitle, miss.cardTitle);
+      setText(f.missingText, miss.text);
+      f.live.hidden = true;
+      f.missing.hidden = false;
+      view.classList.add('is-missing');
+    }
+
+    /* 액션 버튼 */
+    const canFocus = !missing && !!ent.lastPos && Number.isFinite(ent.lastPos.x) && Number.isFinite(ent.lastPos.y);
+    f.focusBtn.hidden = !canFocus;
+    f.focusBtn.disabled = !canFocus;
+    if (canFocus) f.focusBtn.title = '지도에서 이 위치로 시선을 옮깁니다';
+    else f.focusBtn.removeAttribute('title');
+
+    const civIdForBtn = ent.lastCivId;
+    const civForBtn = civIdForBtn != null ? this._civById(sim, civIdForBtn) : null;
+    f.civBtn.hidden = !civForBtn;
+    f.civBtn.disabled = !civForBtn;
+    if (civForBtn) {
+      f.civBtn.dataset.civId = String(civForBtn.id);
+      f.civBtn.title = `${civForBtn.name || '문명'} 카드 열기`;
+      f.civBtn.setAttribute('aria-label', `이 문명 관찰 — ${civForBtn.name || '문명'}`);
+    } else {
+      delete f.civBtn.dataset.civId;
+      f.civBtn.removeAttribute('title');
+      f.civBtn.removeAttribute('aria-label');
+    }
+
+    /* QA/디버그용 상태 속성 */
+    view.dataset.state = missing ? 'missing' : 'live';
+    view.dataset.kind = ref.kind;
+    view.dataset.id = String(ref.id);
+    view.dataset.entityKey = key;
+    view.dataset.statusKind = missing ? 'missing' : normalizeStatusKind(d.statusKind);
+    view.dataset.kindKey = baseMeta.key || ref.kind;
+    view.dataset.kindLabel = meta.label || '';
+  }
+
   /* ── flow legend ─────────────────────────────────────────────────────── */
 
   updateFlowLegend(sim, selectedCivId) {
@@ -1780,7 +2278,13 @@ export class GameUI {
     this.updateHeader(sim, summary);
     this.updateProvidence(sim);
     this.syncTools(sim, this.state.activeTool);
-    if (this.state.selectedCivId == null) {
+    if (this.state.selectedEntity != null) {
+      // 엔티티 인스펙터: 매 갱신마다 최신 상태를 반영하고, 문명 카드/총람 갱신과 충돌하지 않는다.
+      const ref = this.state.selectedEntity;
+      this._showEntityView(false);
+      this._updateEntityView(sim, this._readEntityDetails(ref));
+      for (const [, li] of this._rankEls) li.classList.toggle('is-selected', false);
+    } else if (this.state.selectedCivId == null) {
       this._showOverview(false);
       this._updateOverview(sim, summary);
     } else {
