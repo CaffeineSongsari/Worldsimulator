@@ -1,0 +1,4919 @@
+{
+  "generatedAt": "2026-12-29T08:38:57.323Z",
+  "startedAt": "2026-12-29T08:33:39.229Z",
+  "durationSec": 318.1,
+  "env": {
+    "node": "v24.22.1",
+    "platform": "win32",
+    "chrome": "159.0.8154.113",
+    "headless": true,
+    "viewportBase": "1440x900",
+    "baseUrl": "http://127.0.0.1:52304/repo/",
+    "prefix": "/repo/",
+    "chromePath": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "snapshotHashes": {
+      "index.html": {
+        "bytes": 30564,
+        "sha1": "b062ffe6033a379d7b7b002c8ad646d0cd369904",
+        "mtime": "2026-12-29T07:10:26.406Z"
+      },
+      "css/style.css": {
+        "bytes": 96462,
+        "sha1": "331adf0d19351db7fa444c9ac779624a83977424",
+        "mtime": "2026-12-29T08:07:56.845Z"
+      },
+      "js/app.js": {
+        "bytes": 44395,
+        "sha1": "16685151540427fea6d3cb7b70a70c4f54b9513f",
+        "mtime": "2026-12-29T07:30:28.487Z"
+      },
+      "js/chart.js": {
+        "bytes": 42930,
+        "sha1": "da425aeb9ff5585d1fe036db35c4a35c6ed365e8",
+        "mtime": "2026-12-29T07:17:50.231Z"
+      },
+      "js/config.js": {
+        "bytes": 10951,
+        "sha1": "99e64f4936b6214f7d65af95ab9a0755e384da53",
+        "mtime": "2026-12-29T05:16:44.912Z"
+      },
+      "js/renderer.js": {
+        "bytes": 189887,
+        "sha1": "2fabc14fac427d7f8a25cbc4d98dc51db5fd4fbe",
+        "mtime": "2026-12-29T07:13:09.607Z"
+      },
+      "js/rng.js": {
+        "bytes": 3747,
+        "sha1": "d38e9e448df53f6dc803eb72f4ae33c46a0a111f",
+        "mtime": "2026-12-29T04:10:16.942Z"
+      },
+      "js/simulation.js": {
+        "bytes": 109096,
+        "sha1": "a73753a796374a8d8eccb7bbf9a3ab24de6d4924",
+        "mtime": "2026-12-29T06:01:47.345Z"
+      },
+      "js/ui.js": {
+        "bytes": 72682,
+        "sha1": "764f2dc67d4dc5a155ce318f9d326156589dc0bf",
+        "mtime": "2026-12-29T07:27:44.889Z"
+      },
+      "js/world.js": {
+        "bytes": 41675,
+        "sha1": "231ad2bff46521af66dc686ac951541905ee288d",
+        "mtime": "2026-12-29T05:27:23.987Z"
+      },
+      "assets/favicon.svg": {
+        "bytes": 1350,
+        "sha1": "3abac74ca17496f415ef1ee3e8ee7bd6b3e067a5",
+        "mtime": "2026-12-29T03:55:07.086Z"
+      },
+      ".github/workflows/pages.yml": {
+        "bytes": 860,
+        "sha1": "af01dcec2138ef8b854f57485146ea29eb0ff09b",
+        "mtime": "2026-12-29T06:55:42.562Z"
+      },
+      ".nojekyll": {
+        "bytes": 0,
+        "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        "mtime": "2026-12-29T03:55:07.087Z"
+      }
+    },
+    "productionChangedDuringRun": false,
+    "changedDuringRun": [],
+    "snapshotAnalysis": {
+      "startYear": 100,
+      "firstByType": {
+        "found": {
+          "year": 0,
+          "title": "베르단, 세상에 첫 도읍을 세우다",
+          "importance": 2
+        },
+        "city": {
+          "year": 1,
+          "title": "베르단, 세리온을 세우다",
+          "importance": 1
+        },
+        "disaster": {
+          "year": 1,
+          "title": "재앙: 역병이 노바라를 휩쓸다",
+          "importance": 2
+        },
+        "era": {
+          "year": 67,
+          "title": "솔바리아, 고대에 들어서다",
+          "importance": 2
+        },
+        "war": {
+          "year": 209,
+          "title": "타라세나, 노르하임에 원정 함대를 보내다",
+          "importance": 2
+        },
+        "peace": {
+          "year": 227,
+          "title": "평화 — 타라세나와 노르하임, 전쟁을 끝내다",
+          "importance": 2
+        },
+        "independence": {
+          "year": 251,
+          "title": "대분열 — 베르단이 둘로 갈라서다",
+          "importance": 2
+        },
+        "golden": {
+          "year": 331,
+          "title": "황금기, 오렌티스의 시대가 열리다",
+          "importance": 2
+        },
+        "conquest": {
+          "year": 342,
+          "title": "카이렌 함락",
+          "importance": 2
+        },
+        "collapse": {
+          "year": 484,
+          "title": "멸망 — 노르하임, 혼란과 쇠퇴 끝에 스러지다",
+          "importance": 3
+        }
+      },
+      "milestones": {
+        "war": {
+          "year": 209,
+          "pairs": [
+            {
+              "a": 3,
+              "b": 4,
+              "years": 0,
+              "score": 0.71
+            }
+          ]
+        },
+        "multiWar": {
+          "year": 328,
+          "targetId": 5,
+          "targetName": "로한",
+          "wars": 2,
+          "nonWarId": 2,
+          "nonWarName": "칼리반",
+          "pairs": 2
+        },
+        "collapse": {
+          "year": 484,
+          "civId": 4,
+          "name": "노르하임",
+          "diedYear": 484,
+          "cause": "내란과 쇠퇴",
+          "preYear": 479,
+          "postYear": 489
+        },
+        "firstMajorChartYear": 351
+      },
+      "checks": {},
+      "at1301": {
+        "year": 1301,
+        "events": 504,
+        "active": 9,
+        "totalCivs": 21,
+        "dead": 12,
+        "historyLen": 1302,
+        "imp3": 57,
+        "types": {
+          "found": 12,
+          "city": 162,
+          "disaster": 60,
+          "era": 45,
+          "war": 84,
+          "peace": 77,
+          "independence": 7,
+          "golden": 24,
+          "conquest": 21,
+          "collapse": 12
+        }
+      },
+      "initialCivs": 6,
+      "hashAbc": 482950588,
+      "firstMajorChartYear": 351
+    }
+  },
+  "totals": {
+    "total": 61,
+    "passed": 61,
+    "failed": 0,
+    "fatal": false
+  },
+  "fatal": null,
+  "metrics": {
+    "initialLoad": {
+      "readyMs": 616,
+      "dclMs": 141,
+      "sameOriginRequests": 11
+    },
+    "spaceShortcut": {
+      "scenario1": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 106,
+          "speedClicks": 1
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 106,
+          "speedClicks": 1
+        }
+      },
+      "scenario2": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 117
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 117
+        },
+        "focusAfterClose": "btn-help"
+      },
+      "scenario3": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 530001,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 107
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 530001,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 107
+        },
+        "seedBefore": 530001,
+        "previousSeed": 70417
+      },
+      "keyboardFocus": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 530001,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 109
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 530001,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 109
+        }
+      },
+      "keyboardFocusWorks": true
+    },
+    "speeds": {
+      "rates": {
+        "1": 2,
+        "2": 3.99,
+        "4": 7.97,
+        "8": 14.85
+      },
+      "nominal": {
+        "1": 2,
+        "2": 4,
+        "4": 8,
+        "8": 16
+      },
+      "note": "헤드리스 소프트웨어 래스터(~18fps)에서 8×는 MAX_ACCUM 캡으로 명목 16년/초보다 약 10% 낮게 측정됨"
+    },
+    "helpInitial": {
+      "hiddenToolsOnOpen": [],
+      "tools": [
+        {
+          "name": "축복",
+          "top": 400.2,
+          "bottom": 476.6,
+          "fullyVisibleOnOpen": true,
+          "text": "축복 | 祝福 | 18 | 30년간 풍요와 안정을 내립니다. 거듭 시전하면 기간이 연장됩니다. | 대상 · 문명의 영토"
+        },
+        {
+          "name": "계시",
+          "top": 400.2,
+          "bottom": 476.6,
+          "fullyVisibleOnOpen": true,
+          "text": "계시 | 啓示 | 30 | 기술과 문화가 도약하고 20년간 황금기를 누립니다. 거듭 시전하면 황금기가 연장됩니다. | 대상 · 문명의 영토"
+        },
+        {
+          "name": "중재",
+          "top": 482.6,
+          "bottom": 544.2,
+          "fullyVisibleOnOpen": true,
+          "text": "중재 | 仲裁 | 16 | 선택한 문명이 벌이는 모든 전쟁을 멈춥니다. | 대상 · 전쟁 중인 문명의 영토"
+        },
+        {
+          "name": "재앙",
+          "top": 482.6,
+          "bottom": 544.2,
+          "fullyVisibleOnOpen": true,
+          "text": "재앙 | 災殃 | 26 | 하늘에서 불이 떨어져 도시를 무너뜨립니다. | 대상 · 도시 또는 도시 주변 영토"
+        },
+        {
+          "name": "씨앗",
+          "top": 550.2,
+          "bottom": 611.8,
+          "fullyVisibleOnOpen": true,
+          "text": "씨앗 | 種子 | 40 | 황야에 새로운 문명의 씨앗을 심습니다. | 대상 · 문명 없는 비옥한 땅"
+        }
+      ],
+      "body": {
+        "sh": 735,
+        "ch": 600,
+        "st": 0,
+        "top": 151.4,
+        "bottom": 751
+      }
+    },
+    "helpScrolled": {
+      "scrollTop": 135,
+      "scrollHeight": 735,
+      "clientHeight": 600,
+      "tools": [
+        {
+          "name": "축복",
+          "top": 265.2,
+          "bottom": 341.6,
+          "visible": true
+        },
+        {
+          "name": "계시",
+          "top": 265.2,
+          "bottom": 341.6,
+          "visible": true
+        },
+        {
+          "name": "중재",
+          "top": 347.6,
+          "bottom": 409.2,
+          "visible": true
+        },
+        {
+          "name": "재앙",
+          "top": 347.6,
+          "bottom": 409.2,
+          "visible": true
+        },
+        {
+          "name": "씨앗",
+          "top": 415.2,
+          "bottom": 476.8,
+          "visible": true
+        }
+      ],
+      "shortcutVisible": true,
+      "body": {
+        "top": 151.3,
+        "bottom": 751
+      }
+    },
+    "chartTooltipLowCiv": {
+      "low": {
+        "id": 4,
+        "name": "노르하임",
+        "pop": 986
+      },
+      "hidden": false,
+      "rows": 5,
+      "selectedRows": 1,
+      "rect": {
+        "left": 1202,
+        "top": 774,
+        "right": 1398,
+        "bottom": 883,
+        "width": 196,
+        "height": 109
+      },
+      "wrap": {
+        "left": 346,
+        "top": 751,
+        "right": 1426,
+        "bottom": 888,
+        "height": 137
+      },
+      "timelineTop": 714,
+      "stage": {
+        "top": 74,
+        "bottom": 704
+      },
+      "insideWrap": true,
+      "escapesAboveWrapPx": 0,
+      "overlapsStage": false,
+      "overlapsTimelineHeader": false,
+      "inViewport": true
+    },
+    "fps": {
+      "paused": {
+        "frames": 52,
+        "avgMs": 47.43,
+        "fps": 21.1,
+        "p50": 50,
+        "p95": 50.1,
+        "max": 66.7,
+        "over100": 0
+      },
+      "oneX": {
+        "frames": 50,
+        "avgMs": 50,
+        "fps": 20,
+        "p50": 50,
+        "p95": 66.6,
+        "max": 66.7,
+        "over100": 0
+      },
+      "eightX": {
+        "frames": 47,
+        "avgMs": 53.19,
+        "fps": 18.8,
+        "p50": 50,
+        "p95": 66.7,
+        "max": 100.1,
+        "over100": 1
+      },
+      "note": "헤드리스 Chrome + --disable-gpu 소프트웨어 래스터 환경. 일시정지 상태에서도 ~20fps 상한 → GPU 가속 실제 브라우저 수치는 별도 확인 필요"
+    },
+    "longRun": {
+      "start": {
+        "year": 105,
+        "events": 40
+      },
+      "t20": {
+        "year": 423,
+        "elapsedInPage": 24.4,
+        "active": 11,
+        "events": 144,
+        "chronDom": 140,
+        "chartMarkers": 8,
+        "wars": 0,
+        "elapsedWall": 22.14
+      },
+      "delta20": 318,
+      "yearRate20": 14.36,
+      "firstWar": {
+        "elapsed": 7.01,
+        "year": 209,
+        "wars": [
+          "3-4"
+        ]
+      },
+      "firstCollapse": {
+        "elapsed": 26.78,
+        "year": 486,
+        "dead": [
+          {
+            "id": 4,
+            "name": "노르하임",
+            "diedYear": 484
+          }
+        ]
+      },
+      "elapsedTotal": 28.43,
+      "breakReason": "all-observed",
+      "end": {
+        "year": 501,
+        "events": 182,
+        "types": {
+          "found": 10,
+          "city": 77,
+          "disaster": 28,
+          "era": 23,
+          "war": 18,
+          "peace": 17,
+          "independence": 2,
+          "golden": 4,
+          "conquest": 2,
+          "collapse": 1
+        },
+        "active": 11,
+        "totalCivs": 12,
+        "dead": [
+          {
+            "id": 4,
+            "name": "노르하임",
+            "diedYear": 484,
+            "cause": "내란과 쇠퇴"
+          }
+        ],
+        "historyLen": 502,
+        "chartYearMax": 501,
+        "chartMarkers": 13,
+        "chronDom": 140,
+        "chronCountText": "총 182건",
+        "topChronYear": "제 501년",
+        "topChronTitle": "실베른, 라티온을 세우다",
+        "fps": {
+          "frames": 480,
+          "fps": 17,
+          "p50": 50,
+          "p95": 100,
+          "max": 150,
+          "over100": 16
+        },
+        "tool": null,
+        "selected": null,
+        "playing": false,
+        "speed": 8,
+        "yearText": "501"
+      }
+    },
+    "lateGame": {
+      "preYear": 501,
+      "info": {
+        "year": 1301,
+        "active": 9,
+        "totalCivs": 21,
+        "dead": 12,
+        "events": 504,
+        "types": {
+          "found": 12,
+          "city": 162,
+          "disaster": 60,
+          "era": 45,
+          "war": 84,
+          "peace": 77,
+          "independence": 7,
+          "golden": 24,
+          "conquest": 21,
+          "collapse": 12
+        },
+        "historyLen": 1302,
+        "chartN": 1302,
+        "chartYearMin": 0,
+        "chartYearMax": 1301,
+        "chartMarkers": 53,
+        "chartSelected": null,
+        "chartLabel": "문명의 흐름 스트림그래프. 제 1301년, 생존 문명 9개, 세계 인구 4.9만. 가장 큰 비중은 루미나르 22%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면 문명이 멸망한 것입니다.",
+        "chronDom": 70,
+        "chronCountText": "총 504건",
+        "topChronYear": "제 1295년",
+        "topChronTitle": "아스텔리아, 빈니아를 세우다",
+        "overview": {
+          "civs": "9",
+          "pop": "4.9만",
+          "cities": "61",
+          "seed": "70417",
+          "rankRows": 9,
+          "warNote": "평화"
+        },
+        "era": "산업",
+        "yearText": "1301",
+        "yearLabel": "제 1301년",
+        "dev": {
+          "nodes": 1763,
+          "chronItems": 70
+        }
+      },
+      "heap": {
+        "heapUsedMB": 7.47,
+        "heapTotalMB": 8.39,
+        "domNodes": 4933,
+        "documents": 2,
+        "jsEventListeners": 77
+      },
+      "hover": {
+        "hidden": false,
+        "rows": 4,
+        "text": "제 942년 | 총인구 6.1만 · 10문명 | 타라세나 | 8,696 | 14% | 소르젠 | 7,972 | 13% | 실베른 | 7,605 | 12% | 오렌티스 | 7,449 | 12% | 대사건 · 대분열 — 타라세나, 여러 갈래로 찢기다 외 ",
+        "hasEventLine": true,
+        "rect": {
+          "top": 772,
+          "bottom": 883,
+          "height": 111
+        },
+        "wrap": {
+          "top": 751,
+          "bottom": 888,
+          "height": 137
+        },
+        "insideWrap": true,
+        "inViewport": true
+      },
+      "lateFps": {
+        "frames": 39,
+        "fps": 19.8,
+        "p95": 66.7,
+        "max": 66.8
+      },
+      "card": {
+        "sel": 9,
+        "title": "문명 관찰",
+        "name": "소르젠",
+        "status": "생존"
+      },
+      "labels": {
+        "available": true,
+        "total": 16,
+        "cityCount": 10,
+        "civCount": 6,
+        "overlapCount": 0,
+        "overlapSamples": [],
+        "outOfViewCount": 0,
+        "outOfView": []
+      }
+    },
+    "newWorlds": {
+      "baseline": {
+        "heapUsedMB": 5.37,
+        "heapTotalMB": 5.89,
+        "domNodes": 3511,
+        "documents": 2,
+        "jsEventListeners": 77
+      },
+      "seq": [
+        {
+          "i": 1,
+          "seed": 332215,
+          "year": 100,
+          "heapUsedMB": 6.88,
+          "heapTotalMB": 8.64,
+          "domNodes": 3445,
+          "documents": 2,
+          "jsEventListeners": 78
+        },
+        {
+          "i": 2,
+          "seed": 444834,
+          "year": 100,
+          "heapUsedMB": 6.2,
+          "heapTotalMB": 8.64,
+          "domNodes": 3467,
+          "documents": 2,
+          "jsEventListeners": 79
+        },
+        {
+          "i": 3,
+          "seed": 390951,
+          "year": 100,
+          "heapUsedMB": 7.15,
+          "heapTotalMB": 8.89,
+          "domNodes": 3438,
+          "documents": 2,
+          "jsEventListeners": 80
+        },
+        {
+          "i": 4,
+          "seed": 303169,
+          "year": 100,
+          "heapUsedMB": 7.01,
+          "heapTotalMB": 8.64,
+          "domNodes": 3209,
+          "documents": 2,
+          "jsEventListeners": 81
+        },
+        {
+          "i": 5,
+          "seed": 815943,
+          "year": 100,
+          "heapUsedMB": 7.54,
+          "heapTotalMB": 9.39,
+          "domNodes": 3186,
+          "documents": 2,
+          "jsEventListeners": 81
+        }
+      ],
+      "afterListeners": {
+        "window": {
+          "mousemove": 1,
+          "pointerdown": 1,
+          "pointerup": 1,
+          "touchstart": 1,
+          "touchend": 1,
+          "touchcancel": 1,
+          "mousedown": 1,
+          "mouseup": 1,
+          "click": 1,
+          "auxclick": 1,
+          "dblclick": 1,
+          "contextmenu": 1,
+          "keydown": 1,
+          "keyup": 1,
+          "blur": 1,
+          "resize": 2,
+          "pagehide": 1,
+          "__playwright_global_listeners_check__": 1
+        },
+        "document": {
+          "keydown": 2,
+          "visibilitychange": 1
+        },
+        "canvas": {
+          "pointerdown": 1,
+          "pointermove": 1,
+          "pointerup": 1,
+          "pointercancel": 1,
+          "pointerleave": 1,
+          "wheel": 1,
+          "dblclick": 1,
+          "contextmenu": 1
+        }
+      },
+      "settled": {
+        "heapUsedMB": 6.13,
+        "heapTotalMB": 6.89,
+        "domNodes": 3113,
+        "documents": 2,
+        "jsEventListeners": 77
+      },
+      "settledState": {
+        "toasts": 0,
+        "seed": 815943,
+        "year": 110,
+        "playing": true
+      }
+    },
+    "contrast": [
+      {
+        "sel": ".brand-sub",
+        "fontSize": "10.5px",
+        "color": "rgb(232, 195, 122)",
+        "ratio": 10.65
+      },
+      {
+        "sel": ".chron-text",
+        "fontSize": "11.6px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".chron-meta",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".chron-tag",
+        "fontSize": "10.5px",
+        "color": "rgb(156, 199, 203)",
+        "ratio": 9.74
+      },
+      {
+        "sel": ".key-hints",
+        "fontSize": "10.5px",
+        "color": "rgba(143, 163, 173, 0.86)",
+        "ratio": 5.36
+      },
+      {
+        "sel": ".tm-speed",
+        "fontSize": "11.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".flow-sub",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".stat-label",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".sec-note",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".ov-foot",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 6.82
+      },
+      {
+        "sel": ".rank-era",
+        "fontSize": "9.5px",
+        "color": "rgb(188, 198, 201)",
+        "ratio": 8.49
+      },
+      {
+        "sel": ".panel-count",
+        "fontSize": "10.5px",
+        "color": "rgb(143, 163, 173)",
+        "ratio": 7.11
+      },
+      {
+        "sel": ".tool-cost",
+        "fontSize": "9.5px",
+        "color": "rgb(232, 195, 122)",
+        "ratio": 9.46
+      },
+      {
+        "sel": ".dock-hint",
+        "fontSize": "10.5px",
+        "color": "rgba(233, 229, 218, 0.84)",
+        "ratio": 10.88
+      },
+      {
+        "sel": ".dock-hint span",
+        "fontSize": "10.5px",
+        "color": "rgba(233, 229, 218, 0.84)",
+        "ratio": 10.88
+      }
+    ],
+    "dock1280": {
+      "base": {
+        "owned": 775,
+        "coveredOwned": 0,
+        "ownedPct": 0,
+        "land": 7255,
+        "coveredLand": 0,
+        "landPct": 0,
+        "citiesUnderDock": [],
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 85,
+          "left": 0
+        },
+        "world": {
+          "left": 327,
+          "right": 914.6,
+          "top": 78.6,
+          "bottom": 442.4,
+          "width": 587.6,
+          "height": 363.8
+        },
+        "dock": [
+          {
+            "cls": "tool-dock",
+            "left": 437.0234375,
+            "top": 460.8125,
+            "right": 804.5703125,
+            "bottom": 535
+          }
+        ]
+      },
+      "active": {
+        "occlusion": {
+          "owned": 770,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 109,
+          "right": 0,
+          "bottom": 85,
+          "left": 0
+        },
+        "world": {
+          "left": 409.7,
+          "right": 831.9,
+          "top": 184.3,
+          "bottom": 445.7,
+          "width": 422.2,
+          "height": 261.4
+        },
+        "occluders": [
+          {
+            "cls": "tool-dock",
+            "left": 437.0234375,
+            "top": 460.8125,
+            "right": 804.5703125,
+            "bottom": 535
+          },
+          {
+            "cls": "tool-banner",
+            "left": 423.84375,
+            "top": 125,
+            "right": 817.75,
+            "bottom": 178.84375
+          }
+        ],
+        "fitZoom": 2.513
+      }
+    },
+    "dock844L": {
+      "base": {
+        "owned": 775,
+        "coveredOwned": 0,
+        "ownedPct": 0,
+        "land": 7255,
+        "coveredLand": 0,
+        "landPct": 0,
+        "citiesUnderDock": [],
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "world": {
+          "left": 279.3,
+          "right": 564.7,
+          "top": 51.6,
+          "bottom": 228.4,
+          "width": 285.4,
+          "height": 176.8
+        }
+      },
+      "active": {
+        "world": {
+          "left": 279.3,
+          "right": 564.7,
+          "top": 51.6,
+          "bottom": 228.4,
+          "width": 285.4,
+          "height": 176.8
+        },
+        "banner": {
+          "left": 15,
+          "top": 104.5,
+          "right": 209.109375,
+          "bottom": 175.5,
+          "width": 194.109375,
+          "height": 71
+        },
+        "toolDock": {
+          "left": 697,
+          "top": 88,
+          "right": 831,
+          "bottom": 229,
+          "width": 134,
+          "height": 141
+        },
+        "dockHintVisibility": "hidden",
+        "worldOccluderHits": [],
+        "visibleFraction": 1,
+        "centerVisibleRunsPx": [
+          176.8
+        ],
+        "centerVisibleRunPx": 176.8,
+        "worldHeight": 176.8,
+        "visibleAreaPx2": 50459
+      }
+    },
+    "landscapeSheets": {
+      "chron": {
+        "tab": "chronicle",
+        "panel": {
+          "top": 46,
+          "bottom": 342,
+          "height": 296
+        },
+        "scrollViewportH": 196,
+        "scrollHeight": 3210,
+        "firstItem": {
+          "top": 145,
+          "bottom": 221,
+          "height": 76,
+          "clippedByPanel": false
+        },
+        "tabsTop": 343,
+        "gapToTabs": 1
+      },
+      "overview": {
+        "tab": "overview",
+        "panelHeight": 296,
+        "scrollViewportH": 246,
+        "scrollHeight": 600
+      }
+    },
+    "mobileChartTooltip": {
+      "hidden": false,
+      "text": "제 51년 | 총인구 2,693 · 6문명 | 솔바리아 | 494 | 18% | 타라세나 | 466 | 17%",
+      "rows": [
+        "솔바리아 | 494 | 18%",
+        "타라세나 | 466 | 17%"
+      ],
+      "rect": {
+        "left": 208,
+        "top": 719,
+        "right": 358,
+        "bottom": 775,
+        "width": 150,
+        "height": 56
+      },
+      "wrap": {
+        "left": 10,
+        "top": 695,
+        "right": 380,
+        "bottom": 780,
+        "height": 85
+      },
+      "inViewport": true,
+      "insideWrap": true,
+      "overlap": {
+        "overlapsTransport": false,
+        "overlapsFlowHead": false,
+        "tooltip": [
+          208,
+          719,
+          358,
+          775
+        ],
+        "transport": [
+          10,
+          620,
+          380,
+          666
+        ]
+      }
+    },
+    "chartOverlap": {
+      "mobile390": {
+        "overlapsTransport": false,
+        "overlapsFlowHead": false,
+        "tooltip": [
+          208,
+          719,
+          358,
+          775
+        ],
+        "transport": [
+          10,
+          620,
+          380,
+          666
+        ]
+      },
+      "mobile390Rect": {
+        "left": 208,
+        "top": 719,
+        "right": 358,
+        "bottom": 775,
+        "width": 150,
+        "height": 56
+      },
+      "mobile390Wrap": {
+        "left": 10,
+        "top": 695,
+        "right": 380,
+        "bottom": 780,
+        "height": 85
+      },
+      "mobile390InsideWrap": true,
+      "landscape844": {
+        "hidden": false,
+        "rows": 2,
+        "rect": [
+          541,
+          277,
+          691,
+          333
+        ],
+        "wrap": [
+          220,
+          264,
+          836,
+          338
+        ],
+        "stage": [
+          6,
+          45,
+          838,
+          235
+        ],
+        "toolDock": [
+          697,
+          88,
+          831,
+          229
+        ],
+        "insideWrap": true,
+        "overlapsStage": false,
+        "overlapsToolDock": false,
+        "overlapsFlowHead": false,
+        "inViewport": true
+      }
+    },
+    "touchTargets": {
+      "360": {
+        "play": [
+          46,
+          46
+        ],
+        "speed1": [
+          38,
+          40
+        ],
+        "tool": [
+          54,
+          80
+        ],
+        "zoomIn": [
+          38,
+          38
+        ],
+        "zoomOut": [
+          38,
+          38
+        ],
+        "fit": [
+          38,
+          38
+        ],
+        "labels": [
+          57,
+          42
+        ],
+        "newWorld": [
+          40,
+          40
+        ],
+        "help": [
+          40,
+          40
+        ],
+        "mtab": [
+          112,
+          44
+        ],
+        "speed8": [
+          38,
+          40
+        ],
+        "tabMap": [
+          112,
+          44
+        ]
+      },
+      "390": {
+        "play": [
+          46,
+          46
+        ],
+        "speed1": [
+          40,
+          40
+        ],
+        "tool": [
+          60,
+          80
+        ],
+        "zoomIn": [
+          42,
+          42
+        ],
+        "zoomOut": [
+          42,
+          42
+        ],
+        "fit": [
+          42,
+          42
+        ],
+        "labels": [
+          64,
+          42
+        ],
+        "newWorld": [
+          40,
+          40
+        ],
+        "help": [
+          40,
+          40
+        ],
+        "mtab": [
+          122,
+          44
+        ],
+        "speed8": [
+          40,
+          40
+        ],
+        "tabMap": [
+          122,
+          44
+        ]
+      },
+      "844L": {
+        "play": [
+          38,
+          38
+        ],
+        "speed1": [
+          34,
+          30
+        ],
+        "tool": [
+          124,
+          25
+        ],
+        "zoomIn": [
+          32,
+          32
+        ],
+        "zoomOut": [
+          32,
+          32
+        ],
+        "fit": [
+          32,
+          32
+        ],
+        "labels": [
+          59,
+          32
+        ],
+        "newWorld": [
+          34,
+          34
+        ],
+        "help": [
+          34,
+          34
+        ],
+        "mtab": [
+          273,
+          38
+        ],
+        "speed8": [
+          34,
+          30
+        ],
+        "tabMap": [
+          273,
+          38
+        ]
+      }
+    }
+  },
+  "screenshots": [
+    "18-desktop-offline-fonts.png",
+    "01-desktop-1440-main.png",
+    "30-desktop-space-shortcut-fixed.png",
+    "19-desktop-labels-off.png",
+    "04-desktop-civ-selected.png",
+    "22-desktop-chronicle-focus.png",
+    "05-desktop-tool-active.png",
+    "23-desktop-bless-effect.png",
+    "06-desktop-intervention-effect.png",
+    "20-desktop-seed-born.png",
+    "09-desktop-help.png",
+    "09b-desktop-help-bottom.png",
+    "10-desktop-chart-hover.png",
+    "10b-desktop-chart-tooltip-5rows.png",
+    "22b-desktop-chart-markers.png",
+    "21-desktop-hover-tooltip.png",
+    "27-desktop-war-card.png",
+    "28-desktop-dead-civ-card.png",
+    "08-desktop-war-or-collapse.png",
+    "08b-desktop-collapse.png",
+    "07-desktop-late-game.png",
+    "07b-desktop-late-chart-tooltip.png",
+    "02-desktop-1280-main.png",
+    "03-desktop-1920-main.png",
+    "11-tablet-1024.png",
+    "12-mobile-390-main.png",
+    "17-mobile-360-main.png",
+    "16-landscape-844x390.png",
+    "02b-desktop-1280-tool-active.png",
+    "25-landscape-844x390-tool-active.png",
+    "26-landscape-844x390-chronicle.png",
+    "26b-landscape-844x390-overview.png",
+    "14-mobile-390-chronicle.png",
+    "13-mobile-390-overview.png",
+    "13b-mobile-390-civcard.png",
+    "14b-mobile-390-chronicle-focus.png",
+    "23b-mobile-390-tool-active.png",
+    "23c-mobile-390-after-bless.png",
+    "24-mobile-390-chart-tap.png",
+    "24b-landscape-844x390-chart-tap.png",
+    "15-mobile-390-help.png",
+    "15b-mobile-390-help-bottom.png"
+  ],
+  "results": [
+    {
+      "id": "STATIC-01",
+      "name": "필수 배포 산출물(.nojekyll, pages.yml, favicon, 상대경로 진입점) 존재",
+      "status": "PASS",
+      "detail": {
+        "required": 13,
+        "faviconBytes": 1350
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 3
+    },
+    {
+      "id": "STATIC-02",
+      "name": "프로덕션 코드에 루트 절대경로(/js, /css, /assets) 없음 — 상대경로 전용",
+      "status": "PASS",
+      "detail": {
+        "jsFiles": 8,
+        "external": [
+          "https://fonts.googleapis.com",
+          "https://fonts.gstatic.com",
+          "https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap",
+          "https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap"
+        ]
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 15
+    },
+    {
+      "id": "STATIC-03",
+      "name": "GitHub Pages 워크플로 — 공식 액션 4단계·권한·트리거, _site 스테이징(qa/tests 제외) 검증",
+      "status": "PASS",
+      "detail": {
+        "yamlParsed": true,
+        "triggers": [
+          "True"
+        ],
+        "actions": [
+          "actions/checkout@v4",
+          "actions/configure-pages@v5",
+          "actions/upload-pages-artifact@v3",
+          "actions/deploy-pages@v4"
+        ],
+        "uploadPath": "_site",
+        "stagingFiles": [
+          "index.html",
+          "css",
+          "js",
+          "assets",
+          ".nojekyll"
+        ],
+        "cpLine": "cp -r index.html css js assets .nojekyll _site/",
+        "note": "_site 스테이징으로 qa/, tests/ 등 비런타임 산출물이 Pages 아티팩트에서 제외됨(N-01 해소)"
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 185
+    },
+    {
+      "id": "DEPLOY-01",
+      "name": "/repo/?seed=70417 하위 경로 로드 — same-origin 전부 200, 콘솔 오류/경고 0, pageerror 0",
+      "status": "PASS",
+      "detail": {
+        "readyMs": 611,
+        "sameOriginRequests": 11,
+        "externalRequests": 28,
+        "all200": true
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 2412
+    },
+    {
+      "id": "DEPLOY-02",
+      "name": "Google Fonts 차단/오프라인 — 레이아웃·자동재생·컨트롤 유지, JS 오류 0",
+      "status": "PASS",
+      "detail": {
+        "abortedFontRequests": 1,
+        "networkOnlyConsoleErrors": [
+          "Failed to load resource: net::ERR_FAILED"
+        ],
+        "browserWarnings": [],
+        "preloadWarnings": 0,
+        "fontLoading": "media=print onload=all",
+        "jsErrors": 0,
+        "doc": {
+          "sw": 1440,
+          "iw": 1440,
+          "sh": 900,
+          "ih": 900
+        },
+        "loadedFaces": 0,
+        "yearAdvanced": 2
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 3234
+    },
+    {
+      "id": "SEED-01",
+      "name": "시드 URL 처리 — ?seed=123",
+      "status": "PASS",
+      "detail": {
+        "query": "?seed=123",
+        "resultingUrl": "/repo/?seed=123",
+        "seed": 123,
+        "initialCivs": 6,
+        "totalCivs": 6,
+        "activeCivsObserved": 6,
+        "yearObserved": 102,
+        "readyMs": 975
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 2117
+    },
+    {
+      "id": "SEED-02",
+      "name": "시드 URL 처리 — ?seed=abc",
+      "status": "PASS",
+      "detail": {
+        "query": "?seed=abc",
+        "resultingUrl": "/repo/?seed=482950588",
+        "seed": 482950588,
+        "initialCivs": 6,
+        "totalCivs": 6,
+        "activeCivsObserved": 6,
+        "yearObserved": 102,
+        "readyMs": 684
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 1895
+    },
+    {
+      "id": "SEED-03",
+      "name": "시드 URL 처리 — (시드 없음)",
+      "status": "PASS",
+      "detail": {
+        "query": "(none)",
+        "resultingUrl": "/repo/?seed=70417",
+        "seed": 70417,
+        "initialCivs": 6,
+        "totalCivs": 6,
+        "activeCivsObserved": 6,
+        "yearObserved": 102,
+        "readyMs": 546
+      },
+      "error": null,
+      "section": "1. 정적 배포 / GitHub Pages 재현",
+      "ms": 1832
+    },
+    {
+      "id": "INIT-01",
+      "name": "최초 로드 — 로딩 종료, 모달 없음, 자동 재생, 초기 연도/문명/연대기/차트/총람",
+      "status": "PASS",
+      "detail": {
+        "readyMs": 616,
+        "yearAtCheck": 103,
+        "yearAfter1_2s": 105,
+        "activeCivs": 6,
+        "chronDom": 40,
+        "chartPoints": 104
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4219
+    },
+    {
+      "id": "PLAY-01",
+      "name": "재생/일시정지 — #btn-play 클릭 및 Space 토글, 일시정지 중 연도 고정",
+      "status": "PASS",
+      "detail": {
+        "yearStart": 103,
+        "pausedYear": 103,
+        "resumedDelta": 2,
+        "pausedAfterSpace": 105,
+        "resumedAfterSpace": 106
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 6422
+    },
+    {
+      "id": "KEY-SPACE-01",
+      "name": "Space 일시정지 단축키 — 각 시나리오를 재생 중에서 시작, 버튼 포커스 후 지도 클릭+Space가 이전 버튼(속도/도움말/새 세계)을 재실행하지 않고 일시정지해야 함",
+      "status": "PASS",
+      "detail": {
+        "scenario1": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 106,
+            "speedClicks": 1
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 106,
+            "speedClicks": 1
+          }
+        },
+        "scenario2": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 117
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 117
+          },
+          "focusAfterClose": "btn-help"
+        },
+        "scenario3": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 530001,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 107
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 530001,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 107
+          },
+          "seedBefore": 530001,
+          "previousSeed": 70417
+        },
+        "keyboardFocus": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 530001,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 109
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 530001,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 109
+          }
+        },
+        "keyboardFocusWorks": true
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 8868
+    },
+    {
+      "id": "SPEED-01",
+      "name": "속도 버튼 1×/2×/4×/8× — 실제 경과 연도 비율(≈2/4/8/16년/초)과 상태 표시",
+      "status": "PASS",
+      "detail": {
+        "rates": {
+          "1": 2,
+          "2": 3.99,
+          "4": 7.97,
+          "8": 14.85
+        },
+        "nominal": {
+          "1": 2,
+          "2": 4,
+          "4": 8,
+          "8": 16
+        },
+        "note": "헤드리스 소프트웨어 래스터(~18fps)에서 8×는 MAX_ACCUM 캡으로 명목 16년/초보다 약 10% 낮게 측정됨"
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 15143
+    },
+    {
+      "id": "SPEED-02",
+      "name": "속도 키 1–4 — 1×/2×/4×/8× 전환 및 상태 동기화",
+      "status": "PASS",
+      "detail": {
+        "seq": [
+          {
+            "key": "2",
+            "speed": 2
+          },
+          {
+            "key": "3",
+            "speed": 4
+          },
+          {
+            "key": "4",
+            "speed": 8
+          },
+          {
+            "key": "1",
+            "speed": 1
+          }
+        ]
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 2701
+    },
+    {
+      "id": "MAP-01",
+      "name": "지도 카메라 — 휠 줌·드래그 팬·+/- 버튼/키·F 전체보기·fit 클램프",
+      "status": "PASS",
+      "detail": {
+        "fit": 4.331,
+        "wheelRel": 1.8,
+        "panDeltaTiles": 22.66,
+        "keyPlusRel": 1.25
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 8039
+    },
+    {
+      "id": "MAP-02",
+      "name": "라벨 토글 — L 키/버튼, aria-pressed·캔버스 렌더 변화",
+      "status": "PASS",
+      "detail": {
+        "offScreenshotBytes": 635068,
+        "onScreenshotBytes": 635064,
+        "announcer": "지도 라벨을 표시합니다."
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4196
+    },
+    {
+      "id": "SEL-01",
+      "name": "지도 클릭 — 문명 영토 선택, 같은 문명 재클릭 해제, 다른 문명 전환, 바다 클릭 해제",
+      "status": "PASS",
+      "detail": {
+        "clickedTiles": {
+          "civ0": [
+            91,
+            71
+          ]
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5586
+    },
+    {
+      "id": "SEL-02",
+      "name": "총람 순위 클릭 → 문명 선택·수도 포커스, 카드의 수도/도시/총람 버튼",
+      "status": "PASS",
+      "detail": {
+        "rankCiv": 1,
+        "rankLabel": "1위 솔바리아, 고대, 국력 382, 인구 1,546",
+        "focusZoom": 1.35,
+        "cityFocus": "미르겐수도"
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 6468
+    },
+    {
+      "id": "SEL-03",
+      "name": "연대기 사건 클릭 → 지도 포커스(1.55×) + 관련 문명 선택 + 활성 표시",
+      "status": "PASS",
+      "detail": {
+        "eventId": 40,
+        "type": "city",
+        "title": "노르하임, 발디르를 세우다",
+        "civId": 4,
+        "zoomRel": 1.55
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4354
+    },
+    {
+      "id": "CHRON-01",
+      "name": "연대기 필터 칩 — 분류 필터, 빈 상태, 전체 복귀, aria-pressed",
+      "status": "PASS",
+      "detail": {
+        "initialItems": 40,
+        "warEmptyText": "‘전쟁’ 분류의 기록이 아직 없습니다.",
+        "disasterItems": 7,
+        "goldenItems": 33
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3736
+    },
+    {
+      "id": "TOOL-01",
+      "name": "축복 — 도구 클릭→지도 클릭: 섭리 -18, 안정 +6·30년 지속, 토스트, 이벤트 +1, 이펙트",
+      "status": "PASS",
+      "detail": {
+        "preStab": 77.68,
+        "postStab": 83.68,
+        "blessUntil": 133,
+        "providence": {
+          "before": 91.45,
+          "after": 73.45
+        },
+        "earlyEffects": {
+          "kinds": [
+            "bless"
+          ],
+          "particles": 4
+        },
+        "toast": {
+          "kind": "success",
+          "role": "status",
+          "title": "축복",
+          "msg": "솔바리아에 축복을 내렸습니다. 30년간 풍요가 이어집니다.",
+          "text": "축복 | 솔바리아에 축복을 내렸습니다. 30년간 풍요가 이어집니다."
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5742
+    },
+    {
+      "id": "TOOL-02",
+      "name": "계시 — 기술/문화/안정 상승·20년 황금기, 섭리 -30, 도구 해제·토스트",
+      "status": "PASS",
+      "detail": {
+        "tech": {
+          "before": 56.4,
+          "after": 102.1
+        },
+        "culture": {
+          "before": 13.7,
+          "after": 31.7
+        },
+        "goldenUntil": 123,
+        "eraChanged": false,
+        "eventsAdded": 2
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3036
+    },
+    {
+      "id": "TOOL-03",
+      "name": "중재 — 2개 전선 동시 종료, 비전쟁 문명은 실패 토스트+도구 유지(차감/호출 없음)",
+      "status": "PASS",
+      "detail": {
+        "warYear": 328,
+        "targetCiv": "로한",
+        "warsBefore": 2,
+        "endedWars": 2,
+        "nonWarCivId": 2,
+        "failToast": "칼리반은 지금 전쟁 중이 아닙니다.",
+        "okToast": "로한의 전쟁 2건을 중재로 멈췄습니다."
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3507
+    },
+    {
+      "id": "TOOL-04",
+      "name": "재앙 — 도시 클릭: 인구 25~30%↓·안정 -16·10년 저하, 운석 이펙트, 섭리 -26, 토스트",
+      "status": "PASS",
+      "detail": {
+        "city": "노바라",
+        "owner": "베르단",
+        "popBefore": 430,
+        "popAfter": 314,
+        "popLossPct": 26.9,
+        "stability": {
+          "before": 73.5,
+          "after": 57.5
+        },
+        "calUntil": 112,
+        "ateImpact": true
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3940
+    },
+    {
+      "id": "TOOL-05",
+      "name": "씨앗 — 바다/소유지 무효 사유 토스트(차감 없음), 유효 무주지 클릭 → 새 문명 탄생(섭리 -40)",
+      "status": "PASS",
+      "detail": {
+        "tile": [
+          65,
+          47
+        ],
+        "invalidToasts": {
+          "sea": "바다 사유",
+          "owned": "소유지 사유"
+        },
+        "newCiv": {
+          "id": 6,
+          "name": "티아라",
+          "born": 103,
+          "alive": true,
+          "capitalX": 65,
+          "capitalY": 47,
+          "capName": "벨카르"
+        },
+        "providence": {
+          "before": 95,
+          "after": 55
+        },
+        "eventsAdded": 2
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5144
+    },
+    {
+      "id": "TOOL-06",
+      "name": "섭리 부족 — 도구 클릭 시 안내 토스트, intervene 미호출/차감 없음, is-poor 표시",
+      "status": "PASS",
+      "detail": {
+        "poorButtons": [
+          "bless",
+          "reveal",
+          "peace",
+          "calamity",
+          "seed"
+        ],
+        "opacity": "0.429588",
+        "warningToast": "섭리가 부족합니다. 축복에는 섭리 18이(가) 필요하지만 지금은 10뿐입니다.",
+        "interveneCalls": 0
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3373
+    },
+    {
+      "id": "TOOL-07",
+      "name": "도구 취소 — 재클릭/Esc/취소 버튼/도움말 Esc 우선순위, 섭리 차감 없음",
+      "status": "PASS",
+      "detail": {
+        "cancelPaths": [
+          "재클릭",
+          "Esc",
+          "#btn-tool-cancel",
+          "도움말 Esc 후 도구 유지 → 재Esc"
+        ],
+        "announcer": "섭리 도구를 취소했습니다."
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5366
+    },
+    {
+      "id": "WORLD-01",
+      "name": "새 세계 — 로딩 오버레이→새 시드·연도 100·연대기/차트/선택 초기화·자동 재생·URL ?seed= 갱신",
+      "status": "PASS",
+      "detail": {
+        "oldSeed": 70417,
+        "newSeed": 372195,
+        "url": "/repo/?seed=372195",
+        "duringLoading": "새로운 세계를 빚는 중…",
+        "yearRightAfter": 100,
+        "newChronTotal": 39,
+        "chartPoints": 102,
+        "autoPlayDelta": 2
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5801
+    },
+    {
+      "id": "WORLD-02",
+      "name": "새 세계 연속 클릭(3연타) — busy 가드로 1회만 생성, 콘솔 오류 0",
+      "status": "PASS",
+      "detail": {
+        "oldSeed": 70417,
+        "newSeed": 225984,
+        "newWorldToasts": 1,
+        "during": {
+          "busy": true,
+          "loadingHidden": false
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 2849
+    },
+    {
+      "id": "HELP-01",
+      "name": "도움말 모달 — 열기/포커스 트랩/내부 스크롤 5개 도구 접근/Esc/배경 클릭/포커스 복귀",
+      "status": "PASS",
+      "detail": {
+        "hiddenToolsOnOpen": [],
+        "bodyScrollable": true,
+        "scrollTopAfterWheel": 135,
+        "focusCycle": [
+          "help-body",
+          "btn-help-done",
+          "btn-help-close"
+        ],
+        "focusRestored": "btn-help"
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 7671
+    },
+    {
+      "id": "CHART-01",
+      "name": "차트 호버 — 연도/문명/비중 툴팁, 선택 문명 강조, 가장자리 클램프(컨테이너 내부 좌표)",
+      "status": "PASS",
+      "detail": {
+        "selected": "솔바리아",
+        "rows": [
+          {
+            "text": "솔바리아 | 507 | 18%",
+            "selected": true
+          },
+          {
+            "text": "타라세나 | 475 | 17%",
+            "selected": false
+          },
+          {
+            "text": "베르단 | 471 | 17%",
+            "selected": false
+          },
+          {
+            "text": "로한 | 453 | 16%",
+            "selected": false
+          }
+        ],
+        "centerRect": {
+          "left": 899,
+          "top": 789,
+          "right": 1095,
+          "bottom": 882.9,
+          "w": 196,
+          "h": 93.9
+        },
+        "wrap": {
+          "left": 346,
+          "top": 751,
+          "right": 1426,
+          "bottom": 888
+        },
+        "edges": [
+          {
+            "fx": 0.015,
+            "fy": 0.25,
+            "rect": {
+              "left": 376,
+              "top": 789,
+              "right": 572,
+              "bottom": 882.9,
+              "w": 196,
+              "h": 93.9
+            },
+            "inside": true
+          },
+          {
+            "fx": 0.985,
+            "fy": 0.25,
+            "rect": {
+              "left": 1202,
+              "top": 789,
+              "right": 1398,
+              "bottom": 882.9,
+              "w": 196,
+              "h": 93.9
+            },
+            "inside": true
+          },
+          {
+            "fx": 0.015,
+            "fy": 0.75,
+            "rect": {
+              "left": 376,
+              "top": 789,
+              "right": 572,
+              "bottom": 882.9,
+              "w": 196,
+              "h": 93.9
+            },
+            "inside": true
+          },
+          {
+            "fx": 0.985,
+            "fy": 0.75,
+            "rect": {
+              "left": 1202,
+              "top": 789,
+              "right": 1398,
+              "bottom": 882.9,
+              "w": 196,
+              "h": 93.9
+            },
+            "inside": true
+          }
+        ],
+        "canvasChangedOnSelect": true
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5173
+    },
+    {
+      "id": "CHART-02",
+      "name": "차트 — 상위 4위 밖 문명 선택 시 5행 툴팁도 컨테이너 안에 유지되어야 함",
+      "status": "PASS",
+      "detail": {
+        "lowCiv": {
+          "id": 4,
+          "name": "노르하임",
+          "pop": 986
+        },
+        "rows": 5,
+        "rect": {
+          "left": 1202,
+          "top": 774,
+          "right": 1398,
+          "bottom": 883,
+          "width": 196,
+          "height": 109
+        },
+        "wrap": {
+          "left": 346,
+          "top": 751,
+          "right": 1426,
+          "bottom": 888,
+          "height": 137
+        },
+        "escapesAboveWrapPx": 0
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4164
+    },
+    {
+      "id": "CHART-03",
+      "name": "차트 사건 마커(장기 데이터) — importance 3 마커·호버 대사건 표시",
+      "status": "PASS",
+      "detail": {
+        "year": 351,
+        "majorCount": 3,
+        "imp3": 4,
+        "firstMajors": [
+          {
+            "year": 292,
+            "type": "era",
+            "title": "솔바리아, 중세에 들어서다"
+          },
+          {
+            "year": 306,
+            "type": "era",
+            "title": "노르하임, 중세에 들어서다"
+          }
+        ],
+        "tooltipEvent": "대사건 · 솔바리아, 중세에 들어서다",
+        "historyLen": 352
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4048
+    },
+    {
+      "id": "HOVER-01",
+      "name": "지도 호버 툴팁 — 도시/문명/무주지/바다 정보, 스테이지 내부 좌표, 이탈 시 숨김",
+      "status": "PASS",
+      "detail": {
+        "city": {
+          "tile": [
+            80,
+            49
+          ],
+          "text": "피르가 | 로한 · 고대 | 인구 | 233 | 도시 연혁 | 제 18년 건설 | 지형 | 숲",
+          "rect": {
+            "left": 704,
+            "top": 395,
+            "right": 872,
+            "bottom": 530
+          }
+        },
+        "civ": {
+          "tile": [
+            72,
+            51
+          ],
+          "text": "로한 | 고대 · 무장 기질 | 인구 | 997 | 도시 | 4곳 | 지형 | 밀림",
+          "rect": {
+            "left": 669,
+            "top": 404,
+            "right": 837,
+            "bottom": 539
+          }
+        },
+        "terrain": {
+          "tile": [
+            67,
+            51
+          ],
+          "text": "밀림 | 무주지 | 아직 어떤 문명의 깃발도 꽂히지 않은 땅입니다. | 지형 | 밀림 | 거주 적합도 | 68%",
+          "rect": {
+            "left": 648,
+            "top": 404,
+            "right": 898,
+            "bottom": 518
+          }
+        },
+        "sea": {
+          "tile": [
+            66,
+            53
+          ],
+          "text": "연안 | 바다 | 어떤 문명도 이 물결을 다스리지 못합니다. | 지형 | 연안 | 거주 적합도 | —",
+          "rect": {
+            "left": 643,
+            "top": 412,
+            "right": 868,
+            "bottom": 526
+          }
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4793
+    },
+    {
+      "id": "WAR-01",
+      "name": "전쟁 중 문명 카드 — 전황 배지(\"전쟁 중 · N개 전선\")와 상대·연차·우열 표시",
+      "status": "PASS",
+      "detail": {
+        "year": 328,
+        "target": "로한",
+        "badge": "전쟁 중 · 2개 전선",
+        "wars": [
+          "베르단 16년째 우세",
+          "솔바리아 0년째 열세"
+        ]
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 4921
+    },
+    {
+      "id": "DEAD-01",
+      "name": "멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·\"멸망함\"·사유/연도, 사망 문명 연대기 클릭 가능",
+      "status": "PASS",
+      "detail": {
+        "target": {
+          "id": 4,
+          "name": "노르하임",
+          "diedYear": 484,
+          "preYear": 479,
+          "postYear": 489
+        },
+        "aliveAtPre": {
+          "year": 479,
+          "alive": true,
+          "sel": 4,
+          "status": "생존",
+          "name": "노르하임"
+        },
+        "diedAt": 484,
+        "deathCause": "내란과 쇠퇴",
+        "status": "멸망함",
+        "deathLine": "멸망함 | 내란과 쇠퇴 · 제 484년",
+        "chronicleEvent": "멸망 — 노르하임, 혼란과 쇠퇴 끝에 스러지다",
+        "chronClickCard": "멸망함"
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 6294
+    },
+    {
+      "id": "PERF-01",
+      "name": "FPS 기준선(일시정지/1×/8×) — rAF 간격 샘플, 장기 정지 없음",
+      "status": "PASS",
+      "detail": {
+        "paused": {
+          "frames": 52,
+          "avgMs": 47.43,
+          "fps": 21.1,
+          "p50": 50,
+          "p95": 50.1,
+          "max": 66.7,
+          "over100": 0
+        },
+        "oneX": {
+          "frames": 50,
+          "avgMs": 50,
+          "fps": 20,
+          "p50": 50,
+          "p95": 66.6,
+          "max": 66.7,
+          "over100": 0
+        },
+        "eightX": {
+          "frames": 47,
+          "avgMs": 53.19,
+          "fps": 18.8,
+          "p50": 50,
+          "p95": 66.7,
+          "max": 100.1,
+          "over100": 1
+        },
+        "note": "헤드리스 Chrome + --disable-gpu 소프트웨어 래스터 환경. 일시정지 상태에서도 ~20fps 상한 → GPU 가속 실제 브라우저 수치는 별도 확인 필요"
+      },
+      "error": null,
+      "section": "3. 장기 실행 / 성능 / 안정성",
+      "ms": 11012
+    },
+    {
+      "id": "LONG-01",
+      "name": "8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상), 전쟁/점령/시대/새 문명/멸망 이벤트·이펙트·연대기 DOM 상한",
+      "status": "PASS",
+      "detail": {
+        "start": {
+          "year": 105,
+          "events": 40
+        },
+        "t20": {
+          "year": 423,
+          "elapsedInPage": 24.4,
+          "active": 11,
+          "events": 144,
+          "chronDom": 140,
+          "chartMarkers": 8,
+          "wars": 0,
+          "elapsedWall": 22.14
+        },
+        "delta20": 318,
+        "yearRate20": 14.36,
+        "firstWar": {
+          "elapsed": 7.01,
+          "year": 209,
+          "wars": [
+            "3-4"
+          ]
+        },
+        "firstCollapse": {
+          "elapsed": 26.78,
+          "year": 486,
+          "dead": [
+            {
+              "id": 4,
+              "name": "노르하임",
+              "diedYear": 484
+            }
+          ]
+        },
+        "elapsedTotal": 28.43,
+        "breakReason": "all-observed",
+        "endYear": 501,
+        "fps": {
+          "frames": 480,
+          "fps": 17,
+          "p50": 50,
+          "p95": 100,
+          "max": 150,
+          "over100": 16
+        },
+        "events": 182,
+        "types": {
+          "found": 10,
+          "city": 77,
+          "disaster": 28,
+          "era": 23,
+          "war": 18,
+          "peace": 17,
+          "independence": 2,
+          "golden": 4,
+          "conquest": 2,
+          "collapse": 1
+        },
+        "chronDom": 140,
+        "totalCivs": 12,
+        "dead": 1
+      },
+      "error": null,
+      "section": "3. 장기 실행 / 성능 / 안정성",
+      "ms": 30781
+    },
+    {
+      "id": "LONG-02",
+      "name": "1,200년 이상(합성 진행) — 1,301년 차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지",
+      "status": "PASS",
+      "detail": {
+        "year": 1301,
+        "active": 9,
+        "totalCivs": 21,
+        "dead": 12,
+        "events": 504,
+        "historyLen": 1302,
+        "chartN": 1302,
+        "chartMarkers": 53,
+        "chronDom": 70,
+        "heapUsedMB": 7.47,
+        "domNodes": 4933,
+        "lateFps": {
+          "frames": 39,
+          "fps": 19.8,
+          "p95": 66.7,
+          "max": 66.8
+        },
+        "hover": {
+          "rows": 4,
+          "text": "제 942년 | 총인구 6.1만 · 10문명 | 타라세나 | 8,696 | 14% | 소르젠 | 7,972 | 13% | 실베"
+        }
+      },
+      "error": null,
+      "section": "3. 장기 실행 / 성능 / 안정성",
+      "ms": 6373
+    },
+    {
+      "id": "PERF-02",
+      "name": "새 세계 5회 연속 생성 — 힙/DOM/리스너 안정, 누수 징후 없음, 오류 0",
+      "status": "PASS",
+      "detail": {
+        "baseline": {
+          "heapUsedMB": 5.37,
+          "heapTotalMB": 5.89,
+          "domNodes": 3511,
+          "documents": 2,
+          "jsEventListeners": 77
+        },
+        "heapMB": [
+          6.88,
+          6.2,
+          7.15,
+          7.01,
+          7.54
+        ],
+        "domNodes": [
+          3445,
+          3467,
+          3438,
+          3209,
+          3186
+        ],
+        "settled": {
+          "heapUsedMB": 6.13,
+          "heapTotalMB": 6.89,
+          "domNodes": 3113,
+          "documents": 2,
+          "jsEventListeners": 77
+        },
+        "listenerSetsStable": true
+      },
+      "error": null,
+      "section": "3. 장기 실행 / 성능 / 안정성",
+      "ms": 13472
+    },
+    {
+      "id": "PERF-03",
+      "name": "탭 숨김/복귀·메인스레드 2초 정지 후 연도 폭주 없음 (visibilitychange + dt 상한)",
+      "status": "PASS",
+      "detail": {
+        "before": {
+          "year": 105,
+          "speed": 8,
+          "playing": true,
+          "acc": 0.5
+        },
+        "deltaAfterBlock": 2,
+        "blocked2sNominal": 32,
+        "vis": {
+          "y0": 107,
+          "yHidden": 116,
+          "accAfterHide": 0,
+          "accAfterShow": 0,
+          "yAfter70": 116,
+          "yAfter1s": 126,
+          "jumpOnShow70ms": 0,
+          "jumpInNext900ms": 10
+        },
+        "note": "헤드리스에서는 실제 백그라운드 탭 숨김이 재현되지 않아 2초 메인스레드 정지 + visibilitychange 이벤트로 대체 검증"
+      },
+      "error": null,
+      "section": "3. 장기 실행 / 성능 / 안정성",
+      "ms": 6696
+    },
+    {
+      "id": "A11Y-01",
+      "name": "접근성 구조 — 중복 id 0, 버튼 접근 이름, 캔버스 role/aria/대체텍스트, 랜드마크, 명암비 샘플",
+      "status": "PASS",
+      "detail": {
+        "interactiveCount": 74,
+        "dupIds": 0,
+        "unnamed": 0,
+        "canvas": {
+          "role": "img",
+          "tabindex": "0",
+          "label": "문명들의 영토와 지형을 보여 주는 세계 지도",
+          "describedby": "canvas-summary",
+          "summaryId": "canvas-summary",
+          "summary": "제 103년, 생존 문명 6개, 세계 인구 7,113, 도시 26곳, 진행 중인 전쟁 0건. 지도를 클릭해 문명을 선택하거나 섭리 도구로 개입할 수 있습니다.",
+          "summaryMatches": true
+        },
+        "flowCanvasLabel": "문명의 흐름 스트림그래프. 제 103년, 생존 문명 6개, 세계 인구 7,113. 가장 큰 비중은 솔바리아 22%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면",
+        "modalAttrs": {
+          "role": "dialog",
+          "ariaModal": "true",
+          "labelledby": "help-title",
+          "describedby": "help-lead"
+        },
+        "contrastMin": {
+          "sel": ".key-hints",
+          "fontSize": "10.5px",
+          "color": "rgba(143, 163, 173, 0.86)",
+          "ratio": 5.36
+        },
+        "contrast": [
+          {
+            "sel": ".brand-sub",
+            "fontSize": "10.5px",
+            "color": "rgb(232, 195, 122)",
+            "ratio": 10.65
+          },
+          {
+            "sel": ".chron-text",
+            "fontSize": "11.6px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".chron-meta",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".chron-tag",
+            "fontSize": "10.5px",
+            "color": "rgb(156, 199, 203)",
+            "ratio": 9.74
+          },
+          {
+            "sel": ".key-hints",
+            "fontSize": "10.5px",
+            "color": "rgba(143, 163, 173, 0.86)",
+            "ratio": 5.36
+          },
+          {
+            "sel": ".tm-speed",
+            "fontSize": "11.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".flow-sub",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".stat-label",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".sec-note",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".ov-foot",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 6.82
+          },
+          {
+            "sel": ".rank-era",
+            "fontSize": "9.5px",
+            "color": "rgb(188, 198, 201)",
+            "ratio": 8.49
+          },
+          {
+            "sel": ".panel-count",
+            "fontSize": "10.5px",
+            "color": "rgb(143, 163, 173)",
+            "ratio": 7.11
+          },
+          {
+            "sel": ".tool-cost",
+            "fontSize": "9.5px",
+            "color": "rgb(232, 195, 122)",
+            "ratio": 9.46
+          },
+          {
+            "sel": ".dock-hint",
+            "fontSize": "10.5px",
+            "color": "rgba(233, 229, 218, 0.84)",
+            "ratio": 10.88
+          },
+          {
+            "sel": ".dock-hint span",
+            "fontSize": "10.5px",
+            "color": "rgba(233, 229, 218, 0.84)",
+            "ratio": 10.88
+          }
+        ]
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 2556
+    },
+    {
+      "id": "A11Y-02",
+      "name": "키보드 — 스킵 링크 → 캔버스 포커스, Tab 순서, 포커스 링(2px solid), 지도 컨트롤 도달",
+      "status": "PASS",
+      "detail": {
+        "skipLink": {
+          "cls": "skip-link",
+          "text": "지도로 건너뛰기",
+          "rect": {
+            "left": 8,
+            "top": 8,
+            "right": 130,
+            "bottom": 45
+          },
+          "outline": "solid 2px"
+        },
+        "onCanvas": {
+          "id": "world-canvas",
+          "hash": "#world-canvas",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
+          "outlineColor": "rgb(248, 224, 171)"
+        },
+        "tabOrder": {
+          "count": 76,
+          "first": "skip-link",
+          "firstId": "",
+          "idxNew": 1,
+          "idxHelp": 2,
+          "idxZoomIn": 52,
+          "idxToolBless": 55,
+          "idxPlay": 66,
+          "idxSpeed1": 67,
+          "chronCount": 40
+        },
+        "ringSeq": [
+          {
+            "id": "btn-labels",
+            "outline": "solid 2px"
+          },
+          {
+            "id": "btn-zoom-in",
+            "outline": "solid 2px"
+          },
+          {
+            "id": "btn-zoom-out",
+            "outline": "solid 2px"
+          },
+          {
+            "id": "btn-reset-view",
+            "outline": "solid 2px"
+          }
+        ]
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3579
+    },
+    {
+      "id": "A11Y-03",
+      "name": "prefers-reduced-motion — CSS 애니메이션/전환 최소화 + 렌더러 감속 모드",
+      "status": "PASS",
+      "detail": {
+        "css": {
+          "mq": true,
+          "rm": true,
+          "dockAnim": "1e-06s",
+          "speedTrans": "1e-06s",
+          "panelAnim": "1e-06s"
+        },
+        "effect": {
+          "kinds": [
+            "bless"
+          ],
+          "particles": 5,
+          "tool": null
+        },
+        "note": "JS 캔버스 이펙트는 완전 제거 대신 파티클 스폰율을 낮추고 카메라 트윈을 단축(0.25s)함"
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3417
+    },
+    {
+      "id": "LAYOUT-1440",
+      "name": "레이아웃 1440×900(기준) — 가로 넘침 0, HUD/지도/패널/타임라인 배치, inset 0(월드 축소 없음), 컨트롤 사용 가능",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          1440,
+          900
+        ],
+        "doc": {
+          "sw": 1440,
+          "sh": 900,
+          "bodySw": 1440,
+          "bodySh": 900
+        },
+        "rects": {
+          "chronicle": {
+            "left": 12,
+            "top": 74,
+            "right": 304,
+            "bottom": 704,
+            "width": 292,
+            "height": 630
+          },
+          "overview": {
+            "left": 1100,
+            "top": 74,
+            "right": 1428,
+            "bottom": 704,
+            "width": 328,
+            "height": 630
+          },
+          "mapStage": {
+            "left": 314,
+            "top": 74,
+            "right": 1090,
+            "bottom": 704,
+            "width": 776,
+            "height": 630
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 1440,
+            "bottom": 64,
+            "width": 1440,
+            "height": 64
+          },
+          "workspace": {
+            "left": 0,
+            "top": 64,
+            "right": 1440,
+            "bottom": 714,
+            "width": 1440,
+            "height": 650
+          },
+          "timeline": {
+            "left": 0,
+            "top": 714,
+            "right": 1440,
+            "bottom": 900,
+            "width": 1440,
+            "height": 186
+          },
+          "flow": {
+            "left": 346,
+            "top": 725,
+            "right": 1426,
+            "bottom": 888,
+            "width": 1080,
+            "height": 163
+          },
+          "transport": {
+            "left": 14,
+            "top": 725,
+            "right": 332,
+            "bottom": 888,
+            "width": 318,
+            "height": 163
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "dock": {
+            "left": 363.9,
+            "top": 624.8,
+            "right": 1040.1,
+            "bottom": 699,
+            "width": 676.3,
+            "height": 74.2
+          },
+          "toolDock": {
+            "left": 629.4,
+            "top": 624.8,
+            "right": 1040.1,
+            "bottom": 699,
+            "width": 410.8,
+            "height": 74.2
+          },
+          "dockHint": {
+            "left": 363.9,
+            "top": 650.3,
+            "right": 621.4,
+            "bottom": 673.5,
+            "width": 257.5,
+            "height": 23.2
+          }
+        },
+        "canvas": {
+          "left": 315,
+          "top": 75,
+          "right": 1089,
+          "bottom": 703,
+          "width": 774,
+          "height": 628
+        },
+        "world": {
+          "left": 338.2,
+          "right": 1065.8,
+          "top": 163.8,
+          "bottom": 614.2,
+          "width": 727.6,
+          "height": 450.4
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 774,
+          "h": 628
+        },
+        "fitZoom": 4.331,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 13,
+          "cityCount": 7,
+          "civCount": 6,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 1088.4,
+            "right": 1424,
+            "width": 335.6
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.3
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 26
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 1078,
+          "h": 135
+        },
+        "controls": {
+          "#btn-play": "57×57",
+          ".speed-btn[data-speed=\"1\"]": "42×30",
+          ".speed-btn[data-speed=\"8\"]": "42×30",
+          ".tool-btn[data-tool=\"bless\"]": "78×64",
+          ".tool-btn[data-tool=\"seed\"]": "78×64",
+          "#btn-zoom-in": "36×36",
+          "#btn-zoom-out": "36×36",
+          "#btn-reset-view": "36×36",
+          "#btn-labels": "66×34",
+          "#btn-help": "83×36",
+          "#btn-new-world": "87×36"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 2560
+    },
+    {
+      "id": "LAYOUT-1280",
+      "name": "레이아웃 1280×720 — 가로 넘침 0, 컨트롤/타임라인 사용 가능, 밀집도",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          1280,
+          720
+        ],
+        "doc": {
+          "sw": 1280,
+          "sh": 720,
+          "bodySw": 1280,
+          "bodySh": 720
+        },
+        "rects": {
+          "chronicle": {
+            "left": 10,
+            "top": 66,
+            "right": 285.2,
+            "bottom": 540,
+            "width": 275.2,
+            "height": 474
+          },
+          "overview": {
+            "left": 956.4,
+            "top": 66,
+            "right": 1270,
+            "bottom": 540,
+            "width": 313.6,
+            "height": 474
+          },
+          "mapStage": {
+            "left": 295.2,
+            "top": 66,
+            "right": 946.4,
+            "bottom": 540,
+            "width": 651.2,
+            "height": 474
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 1280,
+            "bottom": 58,
+            "width": 1280,
+            "height": 58
+          },
+          "workspace": {
+            "left": 0,
+            "top": 58,
+            "right": 1280,
+            "bottom": 548,
+            "width": 1280,
+            "height": 490
+          },
+          "timeline": {
+            "left": 0,
+            "top": 548,
+            "right": 1280,
+            "bottom": 720,
+            "width": 1280,
+            "height": 172
+          },
+          "flow": {
+            "left": 335.2,
+            "top": 557,
+            "right": 1266,
+            "bottom": 711,
+            "width": 930.8,
+            "height": 154
+          },
+          "transport": {
+            "left": 14,
+            "top": 557,
+            "right": 321.2,
+            "bottom": 711,
+            "width": 307.2,
+            "height": 154
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "dock": {
+            "left": 437,
+            "top": 460.8,
+            "right": 804.6,
+            "bottom": 535,
+            "width": 367.5,
+            "height": 74.2
+          },
+          "toolDock": {
+            "left": 437,
+            "top": 460.8,
+            "right": 804.6,
+            "bottom": 535,
+            "width": 367.5,
+            "height": 74.2
+          },
+          "dockHint": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          }
+        },
+        "canvas": {
+          "left": 296.2,
+          "top": 67,
+          "right": 945.4,
+          "bottom": 539,
+          "width": 649.2,
+          "height": 472
+        },
+        "world": {
+          "left": 327,
+          "right": 914.6,
+          "top": 78.6,
+          "bottom": 442.4,
+          "width": 587.6,
+          "height": 363.8
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 85,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 649.2,
+          "h": 387
+        },
+        "fitZoom": 3.498,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 13,
+          "cityCount": 7,
+          "civCount": 6,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 928.4,
+            "right": 1264,
+            "width": 335.6
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.3
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 26
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 929,
+          "h": 126
+        },
+        "controls": {
+          "#btn-play": "51×51",
+          ".speed-btn[data-speed=\"1\"]": "42×30",
+          ".speed-btn[data-speed=\"8\"]": "42×30",
+          ".tool-btn[data-tool=\"bless\"]": "69×64",
+          ".tool-btn[data-tool=\"seed\"]": "69×64",
+          "#btn-zoom-in": "36×36",
+          "#btn-zoom-out": "36×36",
+          "#btn-reset-view": "36×36",
+          "#btn-labels": "66×34",
+          "#btn-help": "83×36",
+          "#btn-new-world": "87×36"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3047
+    },
+    {
+      "id": "LAYOUT-1920",
+      "name": "레이아웃 1920×1080 — 가로 넘침 0, 확장 배치, 컨트롤 사용 가능",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          1920,
+          1080
+        ],
+        "doc": {
+          "sw": 1920,
+          "sh": 1080,
+          "bodySw": 1920,
+          "bodySh": 1080
+        },
+        "rects": {
+          "chronicle": {
+            "left": 12,
+            "top": 74,
+            "right": 304,
+            "bottom": 884,
+            "width": 292,
+            "height": 810
+          },
+          "overview": {
+            "left": 1580,
+            "top": 74,
+            "right": 1908,
+            "bottom": 884,
+            "width": 328,
+            "height": 810
+          },
+          "mapStage": {
+            "left": 314,
+            "top": 74,
+            "right": 1570,
+            "bottom": 884,
+            "width": 1256,
+            "height": 810
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 1920,
+            "bottom": 64,
+            "width": 1920,
+            "height": 64
+          },
+          "workspace": {
+            "left": 0,
+            "top": 64,
+            "right": 1920,
+            "bottom": 894,
+            "width": 1920,
+            "height": 830
+          },
+          "timeline": {
+            "left": 0,
+            "top": 894,
+            "right": 1920,
+            "bottom": 1080,
+            "width": 1920,
+            "height": 186
+          },
+          "flow": {
+            "left": 346,
+            "top": 905,
+            "right": 1906,
+            "bottom": 1068,
+            "width": 1560,
+            "height": 163
+          },
+          "transport": {
+            "left": 14,
+            "top": 905,
+            "right": 332,
+            "bottom": 1068,
+            "width": 318,
+            "height": 163
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "dock": {
+            "left": 593.3,
+            "top": 804.8,
+            "right": 1290.8,
+            "bottom": 879,
+            "width": 697.5,
+            "height": 74.2
+          },
+          "toolDock": {
+            "left": 858.8,
+            "top": 804.8,
+            "right": 1290.8,
+            "bottom": 879,
+            "width": 432,
+            "height": 74.2
+          },
+          "dockHint": {
+            "left": 593.3,
+            "top": 830.3,
+            "right": 850.8,
+            "bottom": 853.5,
+            "width": 257.5,
+            "height": 23.2
+          }
+        },
+        "canvas": {
+          "left": 315,
+          "top": 75,
+          "right": 1569,
+          "bottom": 883,
+          "width": 1254,
+          "height": 808
+        },
+        "world": {
+          "left": 393.1,
+          "right": 1490.9,
+          "top": 96.7,
+          "bottom": 776.3,
+          "width": 1097.8,
+          "height": 679.6
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 85,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 1254,
+          "h": 723
+        },
+        "fitZoom": 6.535,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 13,
+          "cityCount": 7,
+          "civCount": 6,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 1568.4,
+            "right": 1904,
+            "width": 335.6
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.3
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 26
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 1558,
+          "h": 135
+        },
+        "controls": {
+          "#btn-play": "56×56",
+          ".speed-btn[data-speed=\"1\"]": "42×30",
+          ".speed-btn[data-speed=\"8\"]": "42×30",
+          ".tool-btn[data-tool=\"bless\"]": "82×64",
+          ".tool-btn[data-tool=\"seed\"]": "82×64",
+          "#btn-zoom-in": "36×36",
+          "#btn-zoom-out": "36×36",
+          "#btn-reset-view": "36×36",
+          "#btn-labels": "66×34",
+          "#btn-help": "83×36",
+          "#btn-new-world": "87×36"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3779
+    },
+    {
+      "id": "LAYOUT-1024",
+      "name": "레이아웃 1024×768(태블릿) — 3열 유지, 가로 넘침 0, 컨트롤 사용 가능",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          1024,
+          768
+        ],
+        "doc": {
+          "sw": 1024,
+          "sh": 768,
+          "bodySw": 1024,
+          "bodySh": 768
+        },
+        "rects": {
+          "chronicle": {
+            "left": 10,
+            "top": 66,
+            "right": 246,
+            "bottom": 588,
+            "width": 236,
+            "height": 522
+          },
+          "overview": {
+            "left": 742,
+            "top": 66,
+            "right": 1014,
+            "bottom": 588,
+            "width": 272,
+            "height": 522
+          },
+          "mapStage": {
+            "left": 254,
+            "top": 66,
+            "right": 734,
+            "bottom": 588,
+            "width": 480,
+            "height": 522
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 1024,
+            "bottom": 58,
+            "width": 1024,
+            "height": 58
+          },
+          "workspace": {
+            "left": 0,
+            "top": 58,
+            "right": 1024,
+            "bottom": 596,
+            "width": 1024,
+            "height": 538
+          },
+          "timeline": {
+            "left": 0,
+            "top": 596,
+            "right": 1024,
+            "bottom": 768,
+            "width": 1024,
+            "height": 172
+          },
+          "flow": {
+            "left": 278,
+            "top": 605,
+            "right": 1010,
+            "bottom": 759,
+            "width": 732,
+            "height": 154
+          },
+          "transport": {
+            "left": 14,
+            "top": 605,
+            "right": 264,
+            "bottom": 759,
+            "width": 250,
+            "height": 154
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          },
+          "dock": {
+            "left": 333,
+            "top": 508.8,
+            "right": 655,
+            "bottom": 583,
+            "width": 322,
+            "height": 74.2
+          },
+          "toolDock": {
+            "left": 333,
+            "top": 508.8,
+            "right": 655,
+            "bottom": 583,
+            "width": 322,
+            "height": 74.2
+          },
+          "dockHint": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          }
+        },
+        "canvas": {
+          "left": 255,
+          "top": 67,
+          "right": 733,
+          "bottom": 587,
+          "width": 478,
+          "height": 520
+        },
+        "world": {
+          "left": 269.3,
+          "right": 718.7,
+          "top": 187.9,
+          "bottom": 466.1,
+          "width": 449.4,
+          "height": 278.2
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 478,
+          "h": 520
+        },
+        "fitZoom": 2.675,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 12,
+          "cityCount": 7,
+          "civCount": 5,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 672.4,
+            "right": 1008,
+            "width": 335.6
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 57
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.3
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 26
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 730,
+          "h": 126
+        },
+        "controls": {
+          "#btn-play": "51×51",
+          ".speed-btn[data-speed=\"1\"]": "42×30",
+          ".speed-btn[data-speed=\"8\"]": "42×30",
+          ".tool-btn[data-tool=\"bless\"]": "60×64",
+          ".tool-btn[data-tool=\"seed\"]": "60×64",
+          "#btn-zoom-in": "36×36",
+          "#btn-zoom-out": "36×36",
+          "#btn-reset-view": "36×36",
+          "#btn-labels": "66×34",
+          "#btn-help": "77×36",
+          "#btn-new-world": "81×36"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 2871
+    },
+    {
+      "id": "LAYOUT-390",
+      "name": "레이아웃 390×844(모바일 DPR2) — 가로 넘침 0, 하단 탭/지도/타임라인 배치, 범례 5개+“+N”",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          390,
+          844
+        ],
+        "doc": {
+          "sw": 390,
+          "sh": 844,
+          "bodySw": 390,
+          "bodySh": 844
+        },
+        "rects": {
+          "chronicle": {
+            "left": 8.8,
+            "top": 124.8,
+            "right": 381.2,
+            "bottom": 618.2,
+            "width": 372.3,
+            "height": 493.5
+          },
+          "overview": {
+            "left": 8.8,
+            "top": 124.8,
+            "right": 381.2,
+            "bottom": 618.2,
+            "width": 372.3,
+            "height": 493.5
+          },
+          "mapStage": {
+            "left": 6,
+            "top": 105,
+            "right": 384,
+            "bottom": 606,
+            "width": 378,
+            "height": 501
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 390,
+            "bottom": 99,
+            "width": 390,
+            "height": 99
+          },
+          "workspace": {
+            "left": 0,
+            "top": 99,
+            "right": 390,
+            "bottom": 612,
+            "width": 390,
+            "height": 513
+          },
+          "timeline": {
+            "left": 0,
+            "top": 612,
+            "right": 390,
+            "bottom": 788,
+            "width": 390,
+            "height": 176
+          },
+          "flow": {
+            "left": 10,
+            "top": 672,
+            "right": 380,
+            "bottom": 780,
+            "width": 370,
+            "height": 108
+          },
+          "transport": {
+            "left": 10,
+            "top": 620,
+            "right": 380,
+            "bottom": 666,
+            "width": 370,
+            "height": 46
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 788,
+            "right": 390,
+            "bottom": 844,
+            "width": 390,
+            "height": 56
+          },
+          "dock": {
+            "left": 33,
+            "top": 477,
+            "right": 357,
+            "bottom": 597,
+            "width": 324,
+            "height": 120
+          },
+          "toolDock": {
+            "left": 33,
+            "top": 505.2,
+            "right": 357,
+            "bottom": 597,
+            "width": 324,
+            "height": 91.8
+          },
+          "dockHint": {
+            "left": 66.3,
+            "top": 477,
+            "right": 323.8,
+            "bottom": 500.2,
+            "width": 257.5,
+            "height": 23.2
+          }
+        },
+        "canvas": {
+          "left": 7,
+          "top": 106,
+          "right": 383,
+          "bottom": 605,
+          "width": 376,
+          "height": 499
+        },
+        "world": {
+          "left": 18.3,
+          "right": 371.7,
+          "top": 246.1,
+          "bottom": 464.9,
+          "width": 353.4,
+          "height": 218.8
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 376,
+          "h": 499
+        },
+        "fitZoom": 2.104,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 12,
+          "cityCount": 7,
+          "civCount": 5,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 31,
+            "right": 378,
+            "width": 347
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.2
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.2
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 38.5
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 20.3
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 368,
+          "h": 83
+        },
+        "controls": {
+          "#btn-play": "46×46",
+          ".speed-btn[data-speed=\"1\"]": "40×40",
+          ".speed-btn[data-speed=\"8\"]": "40×40",
+          ".tool-btn[data-tool=\"bless\"]": "60×80",
+          ".tool-btn[data-tool=\"seed\"]": "60×80",
+          "#btn-zoom-in": "42×42",
+          "#btn-zoom-out": "42×42",
+          "#btn-reset-view": "42×42",
+          "#btn-labels": "64×42",
+          "#btn-help": "40×40",
+          "#btn-new-world": "40×40"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3368
+    },
+    {
+      "id": "LAYOUT-360",
+      "name": "레이아웃 360×780(소형 모바일 DPR2) — 가로 넘침 0, 컨트롤/차트/탭 사용 가능, 범례 5개+“+N”",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          360,
+          780
+        ],
+        "doc": {
+          "sw": 360,
+          "sh": 780,
+          "bodySw": 360,
+          "bodySh": 780
+        },
+        "rects": {
+          "chronicle": {
+            "left": 8.6,
+            "top": 124.3,
+            "right": 351.4,
+            "bottom": 554.7,
+            "width": 342.8,
+            "height": 430.4
+          },
+          "overview": {
+            "left": 8.6,
+            "top": 124.3,
+            "right": 351.4,
+            "bottom": 554.7,
+            "width": 342.8,
+            "height": 430.4
+          },
+          "mapStage": {
+            "left": 6,
+            "top": 105,
+            "right": 354,
+            "bottom": 542,
+            "width": 348,
+            "height": 437
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 360,
+            "bottom": 99,
+            "width": 360,
+            "height": 99
+          },
+          "workspace": {
+            "left": 0,
+            "top": 99,
+            "right": 360,
+            "bottom": 548,
+            "width": 360,
+            "height": 449
+          },
+          "timeline": {
+            "left": 0,
+            "top": 548,
+            "right": 360,
+            "bottom": 724,
+            "width": 360,
+            "height": 176
+          },
+          "flow": {
+            "left": 10,
+            "top": 608,
+            "right": 350,
+            "bottom": 716,
+            "width": 340,
+            "height": 108
+          },
+          "transport": {
+            "left": 10,
+            "top": 556,
+            "right": 350,
+            "bottom": 602,
+            "width": 340,
+            "height": 46
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 724,
+            "right": 360,
+            "bottom": 780,
+            "width": 360,
+            "height": 56
+          },
+          "dock": {
+            "left": 33,
+            "top": 413,
+            "right": 327,
+            "bottom": 533,
+            "width": 294,
+            "height": 120
+          },
+          "toolDock": {
+            "left": 33,
+            "top": 441.2,
+            "right": 327,
+            "bottom": 533,
+            "width": 294,
+            "height": 91.8
+          },
+          "dockHint": {
+            "left": 51.3,
+            "top": 413,
+            "right": 308.8,
+            "bottom": 436.2,
+            "width": 257.5,
+            "height": 23.2
+          }
+        },
+        "canvas": {
+          "left": 7,
+          "top": 106,
+          "right": 353,
+          "bottom": 541,
+          "width": 346,
+          "height": 435
+        },
+        "world": {
+          "left": 17.4,
+          "right": 342.6,
+          "top": 155.3,
+          "bottom": 356.7,
+          "width": 325.2,
+          "height": 201.4
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 135,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 346,
+          "h": 300
+        },
+        "fitZoom": 1.936,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 9,
+          "cityCount": 7,
+          "civCount": 2,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "flex",
+          "visible": true,
+          "container": {
+            "left": 31,
+            "right": 348,
+            "width": 317
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.2
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 47.2
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 38.5
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": true,
+              "clipped": false,
+              "width": 20.3
+            }
+          ],
+          "visibleCount": 6,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 338,
+          "h": 83
+        },
+        "controls": {
+          "#btn-play": "46×46",
+          ".speed-btn[data-speed=\"1\"]": "38×40",
+          ".speed-btn[data-speed=\"8\"]": "38×40",
+          ".tool-btn[data-tool=\"bless\"]": "54×80",
+          ".tool-btn[data-tool=\"seed\"]": "54×80",
+          "#btn-zoom-in": "38×38",
+          "#btn-zoom-out": "38×38",
+          "#btn-reset-view": "38×38",
+          "#btn-labels": "57×42",
+          "#btn-help": "40×40",
+          "#btn-new-world": "40×40"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3699
+    },
+    {
+      "id": "LAYOUT-844L",
+      "name": "레이아웃 844×390(가로 모바일 DPR2) — 가로 넘침 0, 기본 컨트롤/타임라인/탭 접근",
+      "status": "PASS",
+      "detail": {
+        "viewport": [
+          844,
+          390
+        ],
+        "doc": {
+          "sw": 844,
+          "sh": 390,
+          "bodySw": 844,
+          "bodySh": 390
+        },
+        "rects": {
+          "chronicle": {
+            "left": 6,
+            "top": 47,
+            "right": 838,
+            "bottom": 233,
+            "width": 832,
+            "height": 186
+          },
+          "overview": {
+            "left": 6,
+            "top": 47,
+            "right": 838,
+            "bottom": 233,
+            "width": 832,
+            "height": 186
+          },
+          "mapStage": {
+            "left": 6,
+            "top": 45,
+            "right": 838,
+            "bottom": 235,
+            "width": 832,
+            "height": 190
+          },
+          "topbar": {
+            "left": 0,
+            "top": 0,
+            "right": 844,
+            "bottom": 41,
+            "width": 844,
+            "height": 41
+          },
+          "workspace": {
+            "left": 0,
+            "top": 41,
+            "right": 844,
+            "bottom": 239,
+            "width": 844,
+            "height": 198
+          },
+          "timeline": {
+            "left": 0,
+            "top": 239,
+            "right": 844,
+            "bottom": 343,
+            "width": 844,
+            "height": 104
+          },
+          "flow": {
+            "left": 220,
+            "top": 244,
+            "right": 836,
+            "bottom": 338,
+            "width": 616,
+            "height": 94
+          },
+          "transport": {
+            "left": 8,
+            "top": 244,
+            "right": 212,
+            "bottom": 338,
+            "width": 204,
+            "height": 94
+          },
+          "mobileTabs": {
+            "left": 0,
+            "top": 343,
+            "right": 844,
+            "bottom": 390,
+            "width": 844,
+            "height": 47
+          },
+          "dock": {
+            "left": 697,
+            "top": 88,
+            "right": 831,
+            "bottom": 229,
+            "width": 134,
+            "height": 141
+          },
+          "toolDock": {
+            "left": 697,
+            "top": 88,
+            "right": 831,
+            "bottom": 229,
+            "width": 134,
+            "height": 141
+          },
+          "dockHint": {
+            "left": 0,
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "width": 0,
+            "height": 0
+          }
+        },
+        "canvas": {
+          "left": 7,
+          "top": 46,
+          "right": 837,
+          "bottom": 234,
+          "width": 830,
+          "height": 188
+        },
+        "world": {
+          "left": 279.3,
+          "right": 564.7,
+          "top": 51.6,
+          "bottom": 228.4,
+          "width": 285.4,
+          "height": 176.8
+        },
+        "worldOccluderHits": [],
+        "fitInsets": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "fitRect": {
+          "x": 0,
+          "y": 0,
+          "w": 830,
+          "h": 188
+        },
+        "fitZoom": 1.699,
+        "dockOcclusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "labels": {
+          "available": true,
+          "total": 8,
+          "cityCount": 7,
+          "civCount": 1,
+          "overlapCount": 0,
+          "overlapSamples": [],
+          "outOfViewCount": 0,
+          "outOfView": [],
+          "overlayHitCount": 0,
+          "overlayHits": []
+        },
+        "legend": {
+          "display": "none",
+          "visible": false,
+          "container": {
+            "left": 0,
+            "right": 0,
+            "width": 0
+          },
+          "chips": [
+            {
+              "text": "솔바리아",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
+              "text": "베르단",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
+              "text": "칼리반",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
+              "text": "타라세나",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
+              "text": "로한",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
+              "text": "+1",
+              "more": true,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            }
+          ],
+          "visibleCount": 0,
+          "clippedCount": 0,
+          "moreText": "+1"
+        },
+        "activeCivs": 6,
+        "flowCanvas": {
+          "w": 614,
+          "h": 72
+        },
+        "controls": {
+          "#btn-play": "38×38",
+          ".speed-btn[data-speed=\"1\"]": "34×30",
+          ".speed-btn[data-speed=\"8\"]": "34×30",
+          ".tool-btn[data-tool=\"bless\"]": "124×25",
+          ".tool-btn[data-tool=\"seed\"]": "124×25",
+          "#btn-zoom-in": "32×32",
+          "#btn-zoom-out": "32×32",
+          "#btn-reset-view": "32×32",
+          "#btn-labels": "59×32",
+          "#btn-help": "34×34",
+          "#btn-new-world": "34×34"
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3169
+    },
+    {
+      "id": "DOCK-1280",
+      "name": "1280×720 도구 독·활성 배너가 남쪽 영토/도시(수도 포함)를 가리지 않고 월드와 겹치지 않아야 함",
+      "status": "PASS",
+      "detail": {
+        "occlusion": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "active": {
+          "occlusion": {
+            "owned": 770,
+            "coveredOwned": 0,
+            "ownedPct": 0,
+            "land": 7255,
+            "coveredLand": 0,
+            "landPct": 0,
+            "citiesUnderDock": []
+          },
+          "worldOccluderHits": [],
+          "fitInsets": {
+            "top": 109,
+            "right": 0,
+            "bottom": 85,
+            "left": 0
+          }
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3359
+    },
+    {
+      "id": "DOCK-LAND-844",
+      "name": "844×390 가로 모바일 — 도크/배너가 지도 영토·도시를 가리지 않고 도구 선택 후 조준 가능해야 함",
+      "status": "PASS",
+      "detail": {
+        "base": {
+          "owned": 775,
+          "coveredOwned": 0,
+          "ownedPct": 0,
+          "land": 7255,
+          "coveredLand": 0,
+          "landPct": 0,
+          "citiesUnderDock": []
+        },
+        "active": {
+          "world": {
+            "left": 279.3,
+            "right": 564.7,
+            "top": 51.6,
+            "bottom": 228.4,
+            "width": 285.4,
+            "height": 176.8
+          },
+          "banner": {
+            "left": 15,
+            "top": 104.5,
+            "right": 209.109375,
+            "bottom": 175.5,
+            "width": 194.109375,
+            "height": 71
+          },
+          "toolDock": {
+            "left": 697,
+            "top": 88,
+            "right": 831,
+            "bottom": 229,
+            "width": 134,
+            "height": 141
+          },
+          "dockHintVisibility": "hidden",
+          "worldOccluderHits": [],
+          "visibleFraction": 1,
+          "centerVisibleRunsPx": [
+            176.8
+          ],
+          "centerVisibleRunPx": 176.8,
+          "worldHeight": 176.8,
+          "visibleAreaPx2": 50459
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3421
+    },
+    {
+      "id": "SHEET-LAND-844",
+      "name": "844×390 가로 모바일 — 연대기/총람 시트가 실제로 탐색 가능한 높이를 가져야 함",
+      "status": "PASS",
+      "detail": {
+        "chron": {
+          "tab": "chronicle",
+          "panel": {
+            "top": 46,
+            "bottom": 342,
+            "height": 296
+          },
+          "scrollViewportH": 196,
+          "scrollHeight": 3210,
+          "firstItem": {
+            "top": 145,
+            "bottom": 221,
+            "height": 76,
+            "clippedByPanel": false
+          },
+          "tabsTop": 343,
+          "gapToTabs": 1
+        },
+        "overview": {
+          "tab": "overview",
+          "panelHeight": 296,
+          "scrollViewportH": 246,
+          "scrollHeight": 600
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 5822
+    },
+    {
+      "id": "HELP-VIS-01",
+      "name": "도움말 모달(1440×900) 첫 화면에서 5개 섭리 도구 카드가 잘리지 않고 모두 보여야 함",
+      "status": "PASS",
+      "detail": {
+        "hidden": []
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 0
+    },
+    {
+      "id": "MOBILE-01",
+      "name": "모바일 390 — 하단 탭(연대기/총람/지도) 전환·시트 닫기·순위 탭→문명 선택→지도 복귀",
+      "status": "PASS",
+      "detail": {
+        "firstEvent": {
+          "id": "40",
+          "text": "제 101년\n도시\n노르하임\n노르하임, 발디르를 세우다\n노르하임의 개척자들"
+        },
+        "rank": {
+          "id": 1,
+          "label": "1위 솔바리아, 고대, 국력 382, 인구 1,546"
+        },
+        "card": {
+          "name": "솔바리아",
+          "actionVisible": true,
+          "scrollable": true
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 11606
+    },
+    {
+      "id": "MOBILE-02",
+      "name": "모바일 390 — 터치로 도구 선택→지도 탭→섭리 적용(축복): 차감·토스트·도구 해제",
+      "status": "PASS",
+      "detail": {
+        "bannerRect": [
+          15,
+          164,
+          375,
+          220
+        ],
+        "tile": [
+          73,
+          25
+        ],
+        "providence": {
+          "before": 91.45,
+          "after": 73.45
+        },
+        "toasts": [
+          {
+            "kind": "success",
+            "msg": "솔바리아에 축복을 내렸습니다. 30년간 풍요가 이어집니다."
+          }
+        ]
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 4748
+    },
+    {
+      "id": "MOBILE-03",
+      "name": "모바일 390 — 차트 탭 툴팁 표시·내용·뷰포트 내·4.2초 자동 숨김",
+      "status": "PASS",
+      "detail": {
+        "tip": {
+          "text": "제 51년 | 총인구 2,693 · 6문명 | 솔바리아 | 494 | 18% | 타라세나 | 466 | 17%",
+          "rows": [
+            "솔바리아 | 494 | 18%",
+            "타라세나 | 466 | 17%"
+          ],
+          "rect": {
+            "left": 208,
+            "top": 719,
+            "right": 358,
+            "bottom": 775,
+            "width": 150,
+            "height": 56
+          },
+          "wrap": {
+            "left": 10,
+            "top": 695,
+            "right": 380,
+            "bottom": 780,
+            "height": 85
+          },
+          "insideWrap": true
+        },
+        "overlap": {
+          "overlapsTransport": false,
+          "overlapsFlowHead": false,
+          "tooltip": [
+            208,
+            719,
+            358,
+            775
+          ],
+          "transport": [
+            10,
+            620,
+            380,
+            666
+          ]
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 7828
+    },
+    {
+      "id": "CHART-OVERLAP-01",
+      "name": "차트 툴팁이 재생 컨트롤/지도/도구 독을 가리지 않아야 함(모바일 390·가로 844)",
+      "status": "PASS",
+      "detail": {
+        "mobile390": {
+          "overlapsTransport": false,
+          "overlapsFlowHead": false,
+          "tooltip": [
+            208,
+            719,
+            358,
+            775
+          ],
+          "transport": [
+            10,
+            620,
+            380,
+            666
+          ]
+        },
+        "landscape844": {
+          "hidden": false,
+          "rows": 2,
+          "rect": [
+            541,
+            277,
+            691,
+            333
+          ],
+          "wrap": [
+            220,
+            264,
+            836,
+            338
+          ],
+          "stage": [
+            6,
+            45,
+            838,
+            235
+          ],
+          "toolDock": [
+            697,
+            88,
+            831,
+            229
+          ],
+          "insideWrap": true,
+          "overlapsStage": false,
+          "overlapsToolDock": false,
+          "overlapsFlowHead": false,
+          "inViewport": true
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 3350
+    },
+    {
+      "id": "MOBILE-04",
+      "name": "모바일 390 — 도움말 모달 터치 열기, 내부 스크롤로 5개 도구 접근, 관찰 시작하기로 닫기·포커스 복귀",
+      "status": "PASS",
+      "detail": {
+        "dialog": {
+          "left": 10,
+          "top": 58,
+          "right": 380,
+          "bottom": 834,
+          "width": 370,
+          "height": 776
+        },
+        "scrollTopAfterDrag": 405,
+        "bottomToolsVisible": [
+          "계시",
+          "중재",
+          "재앙",
+          "씨앗"
+        ],
+        "shortcutsVisible": true,
+        "btnDone": {
+          "left": 25,
+          "top": 779,
+          "right": 365,
+          "bottom": 821
+        }
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 7317
+    },
+    {
+      "id": "MOBILE-05",
+      "name": "터치 타깃 크기 점검 — 390/360/844×390 주요 컨트롤 실측(24px 이상, 44px 권장 대비)",
+      "status": "PASS",
+      "detail": {
+        "targets": {
+          "360": {
+            "play": [
+              46,
+              46
+            ],
+            "speed1": [
+              38,
+              40
+            ],
+            "tool": [
+              54,
+              80
+            ],
+            "zoomIn": [
+              38,
+              38
+            ],
+            "zoomOut": [
+              38,
+              38
+            ],
+            "fit": [
+              38,
+              38
+            ],
+            "labels": [
+              57,
+              42
+            ],
+            "newWorld": [
+              40,
+              40
+            ],
+            "help": [
+              40,
+              40
+            ],
+            "mtab": [
+              112,
+              44
+            ],
+            "speed8": [
+              38,
+              40
+            ],
+            "tabMap": [
+              112,
+              44
+            ]
+          },
+          "390": {
+            "play": [
+              46,
+              46
+            ],
+            "speed1": [
+              40,
+              40
+            ],
+            "tool": [
+              60,
+              80
+            ],
+            "zoomIn": [
+              42,
+              42
+            ],
+            "zoomOut": [
+              42,
+              42
+            ],
+            "fit": [
+              42,
+              42
+            ],
+            "labels": [
+              64,
+              42
+            ],
+            "newWorld": [
+              40,
+              40
+            ],
+            "help": [
+              40,
+              40
+            ],
+            "mtab": [
+              122,
+              44
+            ],
+            "speed8": [
+              40,
+              40
+            ],
+            "tabMap": [
+              122,
+              44
+            ]
+          },
+          "844L": {
+            "play": [
+              38,
+              38
+            ],
+            "speed1": [
+              34,
+              30
+            ],
+            "tool": [
+              124,
+              25
+            ],
+            "zoomIn": [
+              32,
+              32
+            ],
+            "zoomOut": [
+              32,
+              32
+            ],
+            "fit": [
+              32,
+              32
+            ],
+            "labels": [
+              59,
+              32
+            ],
+            "newWorld": [
+              34,
+              34
+            ],
+            "help": [
+              34,
+              34
+            ],
+            "mtab": [
+              273,
+              38
+            ],
+            "speed8": [
+              34,
+              30
+            ],
+            "tabMap": [
+              273,
+              38
+            ]
+          }
+        },
+        "below44": [
+          "360:speed1=38×40",
+          "360:zoomIn=38×38",
+          "360:zoomOut=38×38",
+          "360:fit=38×38",
+          "360:labels=57×42",
+          "360:newWorld=40×40",
+          "360:help=40×40",
+          "360:speed8=38×40",
+          "390:speed1=40×40",
+          "390:zoomIn=42×42",
+          "390:zoomOut=42×42",
+          "390:fit=42×42",
+          "390:labels=64×42",
+          "390:newWorld=40×40",
+          "390:help=40×40",
+          "390:speed8=40×40",
+          "844L:play=38×38",
+          "844L:speed1=34×30",
+          "844L:tool=124×25",
+          "844L:zoomIn=32×32",
+          "844L:zoomOut=32×32",
+          "844L:fit=32×32",
+          "844L:labels=59×32",
+          "844L:newWorld=34×34",
+          "844L:help=34×34",
+          "844L:mtab=273×38",
+          "844L:speed8=34×30",
+          "844L:tabMap=273×38"
+        ],
+        "note": "WCAG 2.2 AA 최소(24px)는 충족. 44px 권장에는 일부(모바일 40~42px, 가로 속도 버튼 36×30·탭 36px 등) 미달 — Low 개선 제안"
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 7180
+    },
+    {
+      "id": "MOBILE-06",
+      "name": "모바일 390 — 두 손가락 핀치 줌 + 터치 드래그 팬(CDP 실제 터치 이벤트)",
+      "status": "PASS",
+      "detail": {
+        "pinch": {
+          "fit": 2.1,
+          "beforeRel": 1,
+          "afterRel": 3.13
+        },
+        "panDeltaTiles": 17.67
+      },
+      "error": null,
+      "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
+      "ms": 4483
+    }
+  ]
+}

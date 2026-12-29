@@ -1,0 +1,212 @@
+# 세계의 흐름 — 개발 계약서 (Lead-owned)
+
+정적 웹 관찰 게임. 빌드 도구 없이 GitHub Pages에서 바로 동작해야 한다. 모든 UI 문구는 한국어.
+외부 런타임 의존성 없음(폰트 CDN은 선택적, 실패해도 레이아웃 유지).
+
+## 팀 경계 (파일 소유권)
+
+| 담당 | 파일 | 비고 |
+|---|---|---|
+| Lead | `ARCHITECTURE.md`, `js/config.js`, `README.md`, `.nojekyll`, `assets/*` | 계약/공통 상수/배포 |
+| Dev-W (세계생성) | `js/rng.js`, `js/world.js` | 결정론적 지형/강/적합도 |
+| Dev-S (시뮬레이션) | `js/simulation.js` | 문명 흥망, 전쟁, 외교, 사건, 섭리, 역사 |
+| Dev-R (렌더링) | `js/renderer.js` | Canvas 지도, 카메라, 입력, 시각효과 |
+| Dev-U (UI/UX) | `index.html`, `css/style.css`, `js/chart.js`, `js/ui.js`, `js/app.js` | 레이아웃, HUD, 흐름 차트, 컨트롤 |
+| QA (별도 팀) | `qa/**` | 프로덕션 파일 수정 금지, 리포트/테스트만 |
+
+다른 담당 파일을 수정하지 말 것. 계약 변경이 필요하면 해당 담당에게 세션으로 요청하거나 Lead에게 보고.
+`js/config.js`는 Lead 소유. Dev-S만 밸런스 수치(ERAS.minTech, INTERVENTIONS.cost, PROVIDENCE_*)를 조정할 수 있으며, 변경 사실을 최종 보고에 적는다.
+
+## 디자인 방향
+
+- 제품명: **세계의 흐름** / 부제: *문명 관찰 연대기*
+- 컨셉: 고지도(antarctic atlas)와 현대적 데이터 시각화의 결합. 깊은 먹빛 청록 배경, 따뜻한 금빛 액센트, 세리프 제목 + 산세리프 본문.
+- 1순위는 "살아있는 세계 지도". 탑뷰, 대륙/바다/강/산맥, 문명별 반투명 영토와 또렷한 국경선, 수도 별표, 도시 라벨.
+- 2순위는 "문명의 흐름" 스트림그래프(하단): 시간에 따라 문명별 인구/세력 비중이 흐르고, 문명이 사라지면 띠가 끝나며 새 문명이 시작된다.
+- 3순위는 "연대기"와 "문명 카드". 사건 클릭 시 지도 포커스.
+- 플레이어는 신이 아니라 관찰자: 제한된 "섭리" 자원으로 가끔 개입한다.
+- 로딩 직후 설명 모달로 막지 말고, 이미 문명이 살아 움직이는 세계를 바로 보여준다. 도움말은 `?` 버튼으로 연다.
+- 데스크톱(1440×900, 1280×720) 우선, 1024px 및 모바일(390px)에서도 깨지지 않고 기능 사용 가능해야 함.
+
+## 파일/모듈 계약
+
+### `js/config.js` (Lead 제공, import해서 사용)
+
+Export:
+- `WORLD_WIDTH` (168), `WORLD_HEIGHT` (104), `TICK_YEARS` (1), `BASE_TICKS_PER_SECOND` (2), `SPEED_OPTIONS` ([1,2,4,8])
+- `MAX_ACTIVE_CIVS`, `INITIAL_CIVS`, `WARM_START_YEARS`
+- `MAX_PROVIDENCE`, `START_PROVIDENCE`, `PROVIDENCE_REGEN`
+- `TERRAIN` (enum), `TERRAIN_META` (id → `{key,name,color,shade,land,settle,food,defense}`)
+- `ERAS` (`[{id,name,minTech,summary}]`), `getEraForTech(tech)` → era index
+- `CIV_PALETTE` (`[{main,bright,dark,name}]`), `CIV_NAMES`, `CITY_NAMES`
+- `INTERVENTIONS` (id → `{id,name,cost,target,color,desc,hint}`), `INTERVENTION_LIST` (표시 순서)
+- `EVENT_META` (type → `{label,color}`), `EVENT_TYPES`
+- `DEFAULT_SEED` (number)
+
+### `js/rng.js` (Dev-W)
+
+- `export class RNG { constructor(seed); next(); range(min,max); int(min,max); pick(arr); chance(p); shuffle(arr); fork(); }`
+- `export function hashSeed(value)` — string/number → uint32
+- `export function makeSeed()` — 브라우저/Node 모두에서 동작하는 새 시드 숫자
+
+### `js/world.js` (Dev-W)
+
+- `export function generateWorld(seed = DEFAULT_SEED)` → world 객체. 동일 seed → 동일 결과.
+- `export function tileIndex(x, y)` → `y * WORLD_WIDTH + x`
+- `export function isInside(x, y)` → boolean
+
+`world` 형태:
+```js
+{
+  seed, width, height, seaLevel,
+  terrain: Uint8Array(W*H),        // TERRAIN 값
+  elevation: Float32Array(W*H),    // 0..1
+  moisture: Float32Array(W*H),     // 0..1
+  temperature: Float32Array(W*H),  // 0..1
+  suitability: Float32Array(W*H),  // 0..1, 바다는 0
+  river: Uint8Array(W*H),          // 0=없음, 1..3=강 강도
+  freshWater: Uint8Array(W*H),     // 1=강 또는 강 인접
+  land: Uint8Array(W*H),           // 1=육지
+  coast: Uint8Array(W*H),          // 1=육지이면서 바다 인접
+  rivers: Array<{ points: [{x,y}], width: number }>, // 타일 좌표계의 강 폴리라인(렌더링용)
+  landRatio: number                // 0.38~0.46 목표
+}
+```
+품질 요건: 결정론적, 100~400ms 내 생성. 육지 비율 38~46%, 여러 대륙/내해, 산맥·사막·툰드라·숲·초원 다양, 강 8개 이상, 문명이 시작할 만한 비옥한 후보지(강/해안 인접) 다수. 가장자리가 전부 바다는 아니되 과도한 타일링 아티팩트 없어야 함.
+
+### `js/simulation.js` (Dev-S)
+
+```js
+export class Simulation {
+  constructor(world, options = {}) // { seed?: number, warmStartYears?: number } — 기본 world.seed 사용, warmStartYears 기본 WARM_START_YEARS
+  world
+  year                 // 현재 연도 (정수, 0부터 시작해 warm start 후 예: 90)
+  version              // 지도/상태가 바뀔 때마다 증가하는 정수
+  rng
+  civs                 // Civ[] — id === 배열 인덱스. 사망 문명도 보존
+  cities               // City[] — id === 배열 인덱스. 폐허가 된 도시도 alive=false로 보존 가능
+  events               // Event[] — 시간순(과거→최신), id 오름차순
+  history              // HistoryPoint[] — 매 연도 스냅샷, year 오름차순
+  ruins                // [{x,y,name,year,ownerName}] 최근 폐허 (최대 60)
+  providence
+  maxProvidence
+  providenceRegen
+
+  tick(years = 1)                  // 1년 진행. version 증가. 사건은 events에 추가
+  getActiveCivs()                  // 생존 문명 배열 (id 순)
+  getCiv(id)                       // Civ | undefined
+  getCity(id)                      // City | undefined
+  getCivAtTile(x, y)               // 그 타일 소유 문명 또는 null (바다/무주지 null)
+  getCityAtTile(x, y, radius = 1.6) // 클릭 좌표 근처 도시(생존) 또는 null
+  getWarPairs()                    // [{ a, b, years, score }] — score>0이면 a가 우세, 진행 중 전쟁만
+  getWarsOf(civId)                 // [{ enemyId, years, score, winning, losing }]
+  getPower(civ)                    // 숫자 (UI/차트용 종합 국력)
+  getInterventionValidity(toolId, target) // { ok, reason }
+  intervene(toolId, target)        // { ok, message, event?, effects? } ; target = { x, y } (타일 좌표)
+  getSummary()                     // { year, activeCivs, totalPop, totalCities, totalLand, topEra, wars, eraCounts }
+}
+```
+
+`Civ`:
+```js
+{
+  id, name, color: { main, bright, dark }, colorName,
+  alive, bornYear, diedYear /* null */, causeOfDeath /* null */,
+  capitalCityId, capitalX, capitalY,
+  tech, culture, stability /* 0..100 */, era /* index */,
+  goldenAgeUntil /* 연도, 없으면 -1 */,
+  cityIds /* 생존 도시 id 배열 */, cityCount, pop, land, power,
+  trait: { expansion, militarism, ingenuity, spirituality }, traitLabel /* 예: '상인 기질' */,
+  peakPop, peakLand, peakPower,
+  wars /* 현재 교전 중인 상대 id 배열 (파생 캐시) */
+}
+```
+
+`City`:
+```js
+{ id, ownerId, name, x, y, pop, foundedYear, alive, capacity, quality, isCapital? (파생 가능), lastOwnerId? }
+```
+도시 점령 시 `ownerId`가 바뀌고 `cityIds`·타일 소유권이 함께 이전. 문명 멸망 시 `alive=false`, `diedYear`, `causeOfDeath` 설정; 문명 id는 재사용 금지.
+
+`Event`:
+```js
+{ id, year, type, title, text, civId?, cityId?, x?, y?, importance? /* 1..3, 기본 1 */, involved?: number[] /* 관련 civ id */ }
+```
+`type`은 `EVENT_META` 키 중 하나. `importance` 3은 세계적 사건(제국 멸망, 대전쟁, 새 시대 등)으로 연대기 강조/차트 마커에 사용.
+
+`HistoryPoint`:
+```js
+{ year, totalPop, civs: [{ id, pop, land, cities, power }] } // 그 해 생존 문명만. history[0].year === 0
+```
+`sim.version`은 매 tick 및 intervene 성공 시 반드시 증가.
+
+시뮬레이션 요구(밸런스):
+- warm start 후 5~8개 문명이 각자 1개 수도, 뚜렷한 영토를 가지고 살아 있어야 하며, 이미 사건 연대기와 역사가 쌓여 있어야 함.
+- 800~1500년 headless 실행 시: 도시/영토 확장, 시대 발전, 전쟁과 정복, 평화, 재앙/위기, 문명 분열·멸망, 새 문명 탄생이 반복되어 "흥망성쇄"가 뚜렷할 것. 특정 문명이 1000년 넘게 독점하지 않도록 과팽창/부패/위기 메커니즘 필요.
+- 매년 전수 스캔으로 무거워지지 말 것(틱당 수 ms 이하 목표). 12,000틱 headless가 수 초 내 완료.
+- 도시 점령/멸망/분열 시 타일 소유권(`sim.tileOwner`: Int16Array(W*H), -1=무주지, 그 외 civId)과 `cityIds`·`capitalCityId`·`civ.land/pop/cityCount`가 항상 일관됨. 렌더러는 `sim.tileOwner`를 읽는다.
+- 섭리: `intervene` 성공 시에만 비용 차감. 실패 시 차감 없음. 매년 `providenceRegen`만큼 회복(최대치 클램프). warm start 중에는 충전하지 않거나 시작값 유지.
+- 도구 효과(초기값, 밸런스 조정 가능):
+  - `bless` (축복, cost 18): 대상 문명 30년 풍요(성장/수용력 보너스) + 안정 +6. 연대기/`intervene` 사건 기록, 효과음 대신 시각효과용 `effects` 힌트 제공 가능.
+  - `reveal` (계시, cost 30): 기술 대폭 상승 + 문화 +18 + 안정 +8 + 20년 황금기. 시대로 도약하면 `era` 사건도 기록.
+  - `peace` (중재, cost 16): 전쟁 중인 대상 문명의 모든 전쟁 종료. 전쟁 중이 아니면 invalid.
+  - `calamity` (재앙, cost 26): 대상 영토에서 가장 가까운 도시(반경 12타일 내)에 재앙. 인구 25~30% 감소, 안정 -16, 10년간 수용력 저하. 사건 기록. 이후 붕괴 위험 증가.
+  - `seed` (씨앗, cost 40): 무주지·육지·적합도 0.35 이상·기존 도시와 거리 5타일 이상인 곳에 새 문명/도시 탄생.
+- `intervene` 반환 `message`는 UI 토스트용 짧은 한국어 문장. 실패 사유도 한국어.
+- `effects`는 `{ type: toolId, x, y, civId?, cityId?, radius? }` 형태를 권장(렌더러가 시각효과에 사용).
+
+### `js/renderer.js` (Dev-R)
+
+```js
+export class MapRenderer {
+  constructor(canvas, world, sim, options = {})
+  // 공개 콜백(앱이 할당): onTileClick(tile, info), onTileHover(tile | null, info), onCameraChange({zoom})
+  setSimulation(sim, world)   // 새 세계로 교체, 카메라 리셋, 레이어 재생성
+  setSelectedCiv(civId | null)
+  setActiveTool(toolId | null) // 선택된 섭리 도구; 유효 타일 하이라이트/커서
+  setShowLabels(show)
+  focusOn(x, y, zoom = 1.1)   // 부드러운 카메라 이동
+  zoomBy(factor)              // 버튼용 (+/-)
+  resetView()                 // 전체 지도 fit
+  handleEvents(events)        // 새 사건 배열을 받아 시각효과(운석/축복/계시/평화/전쟁 충돌/점령 등) 생성
+  resize()
+  render(dt)                  // 매 프레임
+  destroy()
+}
+```
+- 캔버스는 CSS 크기 100% 컨테이너에 맞추고 DPR 처리. `ResizeObserver`로 자동 대응.
+- 마우스 드래그 팬, 휠 줌(커서 중심), 더블클릭/버튼 리셋은 선택, 터치 팬/핀치 지원 권장. 클릭(드래그 아님) 시 타일 좌표와 도시 hit 정보 전달.
+- 지도 렌더링: 오프스크린에 지형 레이어(부드러운 업스케일 + 명암/산맥 셰이딩 + 해안 광택), 영토 오버레이(문명 색 반투명 + 점령지 경계), 국경선(문명 색, 바깥쪽 어두운 테두리), 강, 폐허, 전쟁 중 국경 충돌 표시, 도시 아이콘(수도는 별/왕관, 일반 도시는 점), 도시/문명 라벨(겹침 완화). 선택 문명은 국경 강조.
+- 시각효과: 재앙(운석 낙하+충격파+화염), 축복(금빛 입자), 계시(확산되는 빛무리), 중재(평화의 파문), 씨앗(초록빛 발아), 전쟁(적색 교전 섬광), 정복(도시 함락 링). `handleEvents`에서 사건의 `type`/`effects`/`importance` 활용. 새 세계 로드 후 이전 효과 초기화.
+- 활성 도구일 때: 대상 도시/영토 위에 미묘한 하이라이트, 유효하지 않은 타일 클릭도 앱에 전달되어 앱이 사유 토스트를 띄울 수 있어야 함.
+- 성능: 60fps 목표, 매 프레임 전체 타일 재계산 금지. `sim.version` 변경 시에만 동적 레이어 재생성.
+- 캔버스 텍스트도 한국어 가능(라벨). 색상은 `config.js`/문명 색과 조화. 지도 배경: 심해 `#081c28` 계열.
+
+### `js/chart.js` + `js/ui.js` + `js/app.js` + `index.html` + `css/style.css` (Dev-U)
+
+- `index.html`: `<script type="module" src="./js/app.js">`, 상대경로만 사용(GitHub Pages 프로젝트 페이지 `/repo/` 하위 경로에서 동작). 인라인 SVG 아이콘 적극 활용. 폰트 CDN은 선택.
+- `js/app.js`: 부트스트랩, 메인 루프(rAF), 속도/일시정지, 새 세계(새 시드), 시뮬레이션↔렌더러↔UI 연결, 새 사건을 renderer.handleEvents로 전달, 토스트, 도움말 모달, 키보드 단축키(Space 일시정지, 1/2/3/4 속도, Esc 도구 해제, +/- 줌, F 전체지도).
+- `js/chart.js`: `FlowChart` — 하단 "문명의 흐름" 스트림그래프(문명별 인구 비중 누적 영역, smooth, 색상은 civ.color, 사라진 문명은 자연 종료, 새 문명은 등장). 가로축 연도 눈금, 현재 연도 강조, 특별 사건(importance 3) 마커, 호버 시 해당 연도/문명 비중 tooltip, 선택 문명 강조. `update(sim, selectedCivId)` / `resize()` / `destroy()`.
+- 레이아웃(권장): 상단 헤더(로고·부제 / 중앙 연도·시대·진행 표시 / 우측 섭리 자원·새 세계·도움말), 3열 워크스페이스(좌: 연대기 약 292px, 중앙: 지도 + 오버레이 + 하단 도구 독, 우: 문명 순위/선택 문명 카드 약 328px), 하단 전체 폭 타임라인(운송 컨트롤 + 스트림그래프 약 168~190px). 1280 이하에서 열 폭 축소, 980 이하에서는 패널을 토글/드로어/스택 등으로 접근 가능하게. 390px 모바일에서도 지도·재생·도구·연대기·문명카드 접근 가능.
+- 지도 위 오버레이: 좌상단 지도 모드/범례 토글, 우상단 줌 +/-/전체보기, 활성 도구 힌트 배너(취소 버튼), 호버 툴팁(도시/문명/지형), 토스트. 도구 독: 5개 버튼(축복/계시/중재/재앙/씨앗) + 비용 + 섭리 부족/비활성 상태 명확. 도구 클릭 → 지도 클릭 유도, 유효하지 않으면 사유 토스트.
+- 연대기: 최신순, 아이콘/색상 점, 연도, 제목+설명(간결), 중요 사건 강조, 필터 칩(전체/전쟁/번영/재앙/흥망 등), 클릭 시 해당 위치로 지도 포커스 + 관련 문명 선택. 새 사건 시 부드럽게 등장.
+- 우측: 기본 "세계 총람"(생존 문명 순위, 인구/영토/국력, 시대 분포, 전쟁 현황) + 문명 선택 시 상세 카드(이름, 기질, 시대, 수도, 인구, 도시, 영토, 기술/문화/안정 바, 전쟁 상대, 도시 목록, 최근 사건, 선택 해제). 카드에서 해당 문명 수도로 포커스.
+- 연도 표기: `제 N년` (year 0 = 태초). 연대기/툴팁도 동일. 큰 수 한국어 축약(예: 1.2만, 340만).
+- 접근성: 버튼 `aria-label`/`title`, 키보드 포커스 스타일, 명암 충분. 애니메이션 과다 금지(prefers-reduced-motion 존중).
+- 도움말 모달: 게임 목적, 조작법, 5가지 섭리 도구, 단축키 안내. 처음부터 모달로 가리지 않음.
+
+## 이벤트/상태 연결 흐름
+
+`app.js`가 소유:
+1. `world = generateWorld(seed)`, `sim = new Simulation(world, { warmStartYears })`, `renderer = new MapRenderer(canvas, world, sim)`.
+2. 매 프레임: 누적 시간만큼 `sim.tick()` (속도 배율), 새 사건은 `eventCursor`로 추적해 `renderer.handleEvents(newEvents)`, UI 연대기/토스트 갱신. `renderer.render(dt)`.
+3. 지도 클릭: renderer `onTileClick(tile)` → 활성 도구 있으면 `sim.intervene(toolId, tile)` (또는 `getInterventionValidity`로 사전 안내), 없으면 타일 소유 문명 선택/해제. 결과 토스트.
+4. UI 갱신은 매 프레임 전체 DOM 재생성 금지. 연대기는 새 사건만 prepend, 우측/헤더/차트는 필요 시(틱/선택 변경) 갱신.
+5. `sim.version`은 tick/성공적 intervene 때 증가. 렌더러/UI 캐시 갱신 트리거로 사용 가능.
+
+## QA 팀
+
+- 프로덕션 파일을 수정하지 않는다. `qa/` 아래 테스트 스크립트, 리포트, 스크린샷만 생성.
+- Logic QA: Node headless로 여러 시드 800~1500년 실행, 불변식/밸런스/성능/섭리 검증 → `qa/logic-report.md`.
+- Browser QA: 로컬 정적 서버 + 실제 Chrome/Playwright로 데스크톱/모바일 스크린샷, 콘솔 오류, 핵심 상호작용(재생/속도/도구 5종/새 세계/연대기 클릭/문명 선택/차트 호버/도움말) 검증 → `qa/browser-report.md` + `qa/screenshots/`.
+- 발견 이슈는 심각도/재현 절차/기대-실제로 정리. 수정은 해당 Dev가 수행하고 QA가 재검증.

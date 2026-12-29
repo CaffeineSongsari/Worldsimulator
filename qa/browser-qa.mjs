@@ -1,0 +1,2923 @@
+#!/usr/bin/env node
+/**
+ * 세계의 흐름 — QA-B 브라우저/시각/상호작용 독립 E2E 검증 스크립트
+ *
+ * - 프로덕션 파일을 수정하지 않고, 임시 디렉터리에 배포 산출물을 복사해 `/repo/` 하위 경로(GitHub Pages 프로젝트 페이지)로 서빙한다.
+ * - 실제 Chrome(Playwright-core)으로 DOM 클릭/키보드/마우스/터치를 수행하고, 내부 상태(__worldflow)는 검증·좌표 계산에만 사용한다.
+ * - 실행: node qa/browser-qa.mjs [--port 8150] [--repo-prefix /repo/] [--only ID1,ID2] (--only는 디버그용 부분 실행)
+ * - 산출물: qa/screenshots/*.png, qa/artifacts/browser/summary.json, qa/browser-report.md(별도 수기 작성)
+ *
+ * 종료 코드: 실패(또는 발견 결함 재현 테스트 실패)가 하나라도 있으면 1.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import net from 'node:net';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+const SHOTS_DIR = path.join(ROOT, 'qa', 'screenshots');
+const ART_DIR = path.join(ROOT, 'qa', 'artifacts', 'browser');
+const PLAYWRIGHT_CORE = process.env.PLAYWRIGHT_CORE || 'C:/Users/82352/AppData/Local/Temp/opencode/qa-tools/node_modules/playwright-core';
+const CHROME_PATH = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const EXTERNAL_FONT_RE = /fonts\.(googleapis|gstatic)\.com/i;
+const require = createRequire(import.meta.url);
+const { chromium } = require(PLAYWRIGHT_CORE);
+
+/* ── CLI ───────────────────────────────────────────────────────────────── */
+
+const argv = process.argv.slice(2);
+function argValue(name, fallback) {
+  const i = argv.indexOf(name);
+  if (i >= 0 && argv[i + 1] != null) return argv[i + 1];
+  const eq = argv.find((a) => a.startsWith(`${name}=`));
+  return eq ? eq.slice(name.length + 1) : fallback;
+}
+const PORT_ARG = Number(argValue('--port', '0'));
+const ONLY = String(argValue('--only', '')).split(',').map((s) => s.trim()).filter(Boolean);
+const REPO_PREFIX = (() => {
+  let raw = String(argValue('--repo-prefix', '/repo/')).trim();
+  raw = raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return `/${raw || 'repo'}/`;
+})();
+
+/* ── 결과 기록 ─────────────────────────────────────────────────────────── */
+
+const results = [];
+const metrics = {};
+const screenshots = [];
+let currentSection = '';
+const startedAt = new Date();
+let testSeq = 0;
+let snapshotAnalysis = null;
+const SNAPSHOT_FILES = ['index.html', 'css/style.css', 'js/app.js', 'js/chart.js', 'js/config.js', 'js/renderer.js', 'js/rng.js', 'js/simulation.js', 'js/ui.js', 'js/world.js', 'assets/favicon.svg', '.github/workflows/pages.yml', '.nojekyll'];
+
+function hashProduction() {
+  const out = {};
+  for (const rel of SNAPSHOT_FILES) {
+    const p = path.join(ROOT, rel);
+    if (!fs.existsSync(p)) { out[rel] = null; continue; }
+    const buf = fs.readFileSync(p);
+    const st = fs.statSync(p);
+    out[rel] = { bytes: buf.length, sha1: crypto.createHash('sha1').update(buf).digest('hex'), mtime: st.mtime.toISOString() };
+  }
+  return out;
+}
+
+/** 배포 스냅샷의 순수 ESM 모듈로 시드 70417의 주요 이정표를 미리 계산해, 시뮬레이션 밸런스 변경과 무관하게 시나리오를 동적으로 고른다. */
+async function analyzeSnapshot(siteDir) {
+  const worldMod = await import(pathToFileURL(path.join(siteDir, 'js/world.js')).href);
+  const simMod = await import(pathToFileURL(path.join(siteDir, 'js/simulation.js')).href);
+  const configMod = await import(pathToFileURL(path.join(siteDir, 'js/config.js')).href);
+  const rngMod = await import(pathToFileURL(path.join(siteDir, 'js/rng.js')).href);
+  const world = worldMod.generateWorld(70417);
+  const sim = new simMod.Simulation(world, { warmStartYears: 100 });
+  const hashAbcRaw = typeof rngMod.hashSeed === 'function' ? Number(rngMod.hashSeed('abc')) : NaN;
+  const hashAbc = Number.isFinite(hashAbcRaw) ? Math.abs(Math.trunc(hashAbcRaw)) % 4294967296 : null;
+  const info = { startYear: sim.year, firstByType: {}, milestones: {}, checks: {}, at1301: null, initialCivs: Number(configMod.INITIAL_CIVS) || 6, hashAbc };
+  let firstMajorChartYear = null;
+  const mark = (type, ev) => { if (!info.firstByType[type]) info.firstByType[type] = { year: ev.year, title: ev.title, importance: ev.importance }; };
+  for (let y = sim.year; y <= 1301; y += 1) {
+    for (const e of sim.events) mark(e.type, e);
+    const pairs = sim.getWarPairs();
+    const counts = new Map();
+    for (const p of pairs) { counts.set(p.a, (counts.get(p.a) || 0) + 1); counts.set(p.b, (counts.get(p.b) || 0) + 1); }
+    const multi = [...counts.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
+    if (!info.milestones.war && pairs.length) info.milestones.war = { year: y, pairs: pairs.map((p) => ({ ...p })) };
+    if (!info.milestones.multiWar && multi.length) {
+      const [civId, n] = multi[0];
+      const nonWar = sim.getActiveCivs().find((c) => !c.wars.length && c.id !== civId);
+      info.milestones.multiWar = { year: y, targetId: civId, targetName: sim.getCiv(civId).name, wars: n, nonWarId: nonWar ? nonWar.id : null, nonWarName: nonWar ? nonWar.name : null, pairs: pairs.length };
+    }
+    const imp3 = sim.events.filter((e) => (e.importance || 1) >= 3).length;
+    if (firstMajorChartYear == null && imp3 >= 4) firstMajorChartYear = y;
+    const dead = sim.civs.filter((c) => !c.alive);
+    if (!info.milestones.collapse && dead.length) {
+      const d = dead[0];
+      info.milestones.collapse = { year: y, civId: d.id, name: d.name, diedYear: d.diedYear, cause: d.causeOfDeath, preYear: Math.max(100, d.diedYear - 5), postYear: d.diedYear + 5 };
+    }
+    if (y === 1301) {
+      const types = {};
+      for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
+      info.at1301 = { year: y, events: sim.events.length, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: dead.length, historyLen: sim.history.length, imp3, types };
+      break;
+    }
+    sim.tick(1);
+  }
+  info.firstMajorChartYear = firstMajorChartYear;
+  info.milestones.firstMajorChartYear = firstMajorChartYear;
+  return info;
+}
+
+function section(title) {
+  currentSection = title;
+  console.log(`\n━━━ ${title} ━━━`);
+}
+function record(id, name, status, detail, error) {
+  results.push({ id, name, status, detail, error: error || null, section: currentSection, ms: 0 });
+  const mark = status === 'PASS' ? 'PASS' : status === 'FAIL' ? 'FAIL' : status;
+  console.log(`[${mark}] ${id} ${name}`);
+  if (status !== 'PASS') {
+    const msg = error ? String(error.message || error).split('\n').slice(0, 6).join(' | ') : (detail?.summary || '');
+    if (msg) console.log(`       ↳ ${msg}`);
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(`ASSERT: ${msg}`);
+}
+function assertEq(actual, expected, label) {
+  if (actual !== expected) throw new Error(`ASSERT_EQ ${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+function assertClose(actual, expected, tol, label) {
+  if (!Number.isFinite(actual) || Math.abs(actual - expected) > tol) {
+    throw new Error(`ASSERT_CLOSE ${label}: expected ${expected}±${tol}, got ${actual}`);
+  }
+}
+async function test(id, name, fn) {
+  if (ONLY.length && !ONLY.includes(id)) return null;
+  const t0 = Date.now();
+  testSeq += 1;
+  try {
+    const detail = await fn();
+    const entry = { id, name, status: 'PASS', detail: detail ?? null, error: null, section: currentSection, ms: Date.now() - t0 };
+    results.push(entry);
+    console.log(`[PASS] ${id} ${name} (${entry.ms}ms)`);
+    return detail;
+  } catch (err) {
+    const entry = { id, name, status: 'FAIL', detail: null, error: String(err?.stack || err), section: currentSection, ms: Date.now() - t0 };
+    results.push(entry);
+    console.log(`[FAIL] ${id} ${name} (${entry.ms}ms)\n       ↳ ${String(err?.message || err).split('\n').slice(0, 5).join('\n       ↳ ')}`);
+    return null;
+  }
+}
+
+/* ── 스크린샷 ──────────────────────────────────────────────────────────── */
+
+async function shot(page, filename, options = {}) {
+  const full = path.join(SHOTS_DIR, filename);
+  await page.screenshot({ path: full, ...options });
+  if (!screenshots.includes(filename)) screenshots.push(filename);
+  return full;
+}
+
+/* ── 정적 서버 (임시 배포 트리 + /repo/ 하위 경로) ─────────────────────── */
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const p = srv.address().port;
+      srv.close(() => resolve(p));
+    });
+  });
+}
+function httpProbe(url, timeoutMs = 1500) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode || 0));
+    });
+    req.setTimeout(timeoutMs, () => { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
+async function waitForHttp(url, timeoutMs = 10000) {
+  const t0 = Date.now();
+  let lastErr = null;
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const status = await httpProbe(url);
+      if (status === 200) return true;
+      lastErr = new Error(`HTTP ${status}`);
+    } catch (e) { lastErr = e; }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw lastErr || new Error('server not ready');
+}
+
+let serverProc = null;
+let tempRoot = '';
+let PORT = 0;
+let BASE_URL = '';
+let SITE_DIR = '';
+const snapshotHashes = hashProduction();
+
+async function startServer() {
+  PORT = PORT_ARG || await getFreePort();
+  tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'worldsim-browser-qa-'));
+  const siteDir = path.join(tempRoot, ...REPO_PREFIX.split('/').filter(Boolean));
+  fs.mkdirSync(siteDir, { recursive: true });
+  for (const item of ['index.html', 'css', 'js', 'assets', '.nojekyll']) {
+    fs.cpSync(path.join(ROOT, item), path.join(siteDir, item), { recursive: true });
+  }
+  SITE_DIR = siteDir;
+  BASE_URL = `http://127.0.0.1:${PORT}${REPO_PREFIX}`;
+  serverProc = spawn('python', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1', '--directory', tempRoot], {
+    stdio: 'ignore', windowsHide: true,
+  });
+  serverProc.on('error', (e) => console.error('[server spawn error]', e.message));
+  await waitForHttp(`${BASE_URL}?seed=70417`);
+  return { port: PORT, baseUrl: BASE_URL, tempRoot, siteDir };
+}
+async function stopServer() {
+  try {
+    if (serverProc && !serverProc.killed) {
+      serverProc.kill();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  } catch (e) { /* ignore */ }
+  try {
+    if (tempRoot) {
+      for (let i = 0; i < 4; i += 1) {
+        try { fs.rmSync(tempRoot, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 250)); }
+      }
+    }
+  } catch (e) { /* ignore */ }
+}
+
+/* ── 브라우저/페이지 헬퍼 ──────────────────────────────────────────────── */
+
+let browser = null;
+
+function appUrl(query = '?seed=70417') {
+  return `${BASE_URL}${query}`;
+}
+
+const WAIT_READY_FN = () => {
+  const wf = window.__worldflow;
+  const ld = document.getElementById('map-loading');
+  return !!(wf && wf.sim && wf.state && wf.state.booted && !wf.state.busy && ld && ld.classList.contains('is-hidden'));
+};
+
+async function waitReady(page, timeout = 20000) {
+  await page.waitForFunction(WAIT_READY_FN, null, { timeout });
+}
+
+async function openPage({
+  width = 1440, height = 900, mobile = false, dpr = 1, query = '?seed=70417',
+  pause = false, reducedMotion = null, blockFonts = false, waitMs = 800, goto = true, timeout = 20000,
+} = {}) {
+  const ctxOpts = { viewport: { width, height }, deviceScaleFactor: dpr, isMobile: mobile, hasTouch: mobile };
+  if (reducedMotion) ctxOpts.reducedMotion = reducedMotion;
+  const context = await browser.newContext(ctxOpts);
+  const page = await context.newPage();
+  const qa = {
+    console: [], pageerrors: [], failed: [], badResponses: [], responses: [],
+    readyMs: null, dclMs: null, width, height, mobile,
+  };
+  page.on('console', (m) => {
+    const loc = typeof m.location === 'function' ? m.location() : null;
+    qa.console.push({ type: m.type(), text: m.text(), url: loc?.url || '' });
+  });
+  page.on('pageerror', (e) => qa.pageerrors.push(String(e?.stack || e)));
+  page.on('requestfailed', (r) => qa.failed.push({ url: r.url(), err: r.failure()?.errorText || '' }));
+  page.on('response', (r) => {
+    const rec = { url: r.url(), status: r.status() };
+    qa.responses.push(rec);
+    if (r.status() >= 400) qa.badResponses.push(rec);
+  });
+  if (blockFonts) await page.route(EXTERNAL_FONT_RE, (route) => route.abort('failed'));
+  if (goto) {
+    let attempt = 0;
+    let t0 = performance.now();
+    for (;;) {
+      try {
+        t0 = performance.now();
+        await page.goto(appUrl(query), { waitUntil: 'domcontentloaded' });
+        qa.dclMs = Math.round(performance.now() - t0);
+        await waitReady(page, timeout);
+        break;
+      } catch (err) {
+        attempt += 1;
+        if (attempt >= 2) throw err;
+        qa.retries = (qa.retries || 0) + 1;
+        console.log(`       (초기 로드 타임아웃 — 1회 재시도: ${String(err.message || err).split('\n')[0]})`);
+        await page.waitForTimeout(500);
+      }
+    }
+    qa.readyMs = Math.round(performance.now() - t0);
+    // 웹폰트(선택적 CDN) 로딩 대기 — 실패해도 레이아웃은 폴백으로 유지된다.
+    await page.evaluate(() => Promise.race([
+      (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve(),
+      new Promise((r) => setTimeout(r, 1800)),
+    ]));
+    if (waitMs) await page.waitForTimeout(waitMs);
+    if (pause) await pauseViaUI(page);
+  }
+  return { context, page, qa, close: async () => { try { await context.close(); } catch (e) { /* ignore */ } } };
+}
+
+async function pauseViaUI(page) {
+  const playing = await page.evaluate(() => !!window.__worldflow?.state?.playing);
+  if (playing) {
+    await page.click('#btn-play');
+    await page.waitForTimeout(180);
+  }
+}
+
+function consoleIssues(qa) {
+  const fontNetworkIssue = qa.failed.some((f) => EXTERNAL_FONT_RE.test(f.url)) || qa.badResponses.some((r) => EXTERNAL_FONT_RE.test(r.url));
+  return qa.console.filter((m) => {
+    if (m.type !== 'error' && m.type !== 'warning') return false;
+    // Google Fonts(선택적 CDN) 차단/오프라인 시 Chrome 이 남기는 네트워크 리소스 오류는 JS 오류와 분리한다.
+    // (preload 미사용 경고는 L-05 수정으로 media=print 패턴이 되어 더 이상 예외 처리하지 않는다.)
+    if (fontNetworkIssue && /Failed to load resource/i.test(m.text)) return false;
+    return true;
+  });
+}
+function sameOriginFailures(qa) {
+  return {
+    bad: qa.badResponses.filter((r) => !EXTERNAL_FONT_RE.test(r.url)),
+    failed: qa.failed.filter((f) => !EXTERNAL_FONT_RE.test(f.url)),
+  };
+}
+function assertClean(qa, label = 'console/errors') {
+  const issues = consoleIssues(qa);
+  const so = sameOriginFailures(qa);
+  assert(qa.pageerrors.length === 0, `${label}: pageerror ${qa.pageerrors.length}건 — ${qa.pageerrors[0] || ''}`);
+  assert(issues.length === 0, `${label}: 콘솔 오류/경고 ${issues.length}건 — ${issues.slice(0, 2).map((m) => `[${m.type}] ${m.text}`).join(' / ')}`);
+  assert(so.bad.length === 0, `${label}: 4xx/5xx ${so.bad.length}건 — ${so.bad.slice(0, 2).map((r) => `${r.status} ${r.url}`).join(' / ')}`);
+  assert(so.failed.length === 0, `${label}: same-origin 요청 실패 ${so.failed.length}건 — ${so.failed.slice(0, 2).map((r) => `${r.url} ${r.err}`).join(' / ')}`);
+}
+
+/* ── DOM/상태 헬퍼 ─────────────────────────────────────────────────────── */
+
+async function findTilePoint(page, mode, arg = {}) {
+  return page.evaluate(({ mode, arg }) => {
+    const wf = window.__worldflow;
+    const sim = wf.sim;
+    const r = wf.state.renderer;
+    const world = wf.state.world;
+    const canvas = document.getElementById('world-canvas');
+    const cr = canvas.getBoundingClientRect();
+    const W = sim.W || 168;
+    const H = sim.H || 104;
+    const list = [];
+    const push = (x, y, extra = {}) => {
+      const p = r.tileToScreen(x, y);
+      const cx = cr.left + p.x;
+      const cy = cr.top + p.y;
+      if (p.x < 3 || p.y < 3 || p.x > cr.width - 3 || p.y > cr.height - 3) return;
+      if (document.elementFromPoint(cx, cy) !== canvas) return;
+      const owner = sim.tileOwner[y * W + x];
+      const margin = Math.min(cx - cr.left, cr.right - cx, cy - cr.top, cr.bottom - cy);
+      list.push({ x, y, cx, cy, margin: +margin.toFixed(1), owner, ...extra });
+    };
+    if (mode === 'city') {
+      for (const c of sim.cities) {
+        if (!c || c.alive === false) continue;
+        if (arg.civId != null && c.ownerId !== arg.civId) continue;
+        if (arg.capitalOnly && !(sim.civs[c.ownerId] && sim.civs[c.ownerId].capitalCityId === c.id)) continue;
+        push(c.x, c.y, { cityId: c.id });
+      }
+    } else if (mode === 'civ') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        const own = sim.tileOwner[y * W + x];
+        if (arg.civId != null) { if (own !== arg.civId) continue; }
+        else if (!(own >= 0 && sim.civs[own] && sim.civs[own].alive)) continue;
+        if (arg.avoidCity && sim.getCityAtTile(x, y, 2.5)) continue;
+        push(x, y);
+      }
+    } else if (mode === 'anyOwned') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        const o = sim.tileOwner[y * W + x];
+        if (o >= 0 && sim.civs[o] && sim.civs[o].alive) push(x, y);
+      }
+    } else if (mode === 'sea') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        if (world.terrain[y * W + x] <= 2) push(x, y);
+      }
+    } else if (mode === 'terrain') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        if (sim.tileOwner[y * W + x] < 0 && world.terrain[y * W + x] >= 3) push(x, y);
+      }
+    } else if (mode === 'unownedLand') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        if (sim.tileOwner[y * W + x] < 0 && world.land[y * W + x] === 1) push(x, y);
+      }
+    } else if (mode === 'seedValid') {
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        if (sim.getInterventionValidity('seed', { x, y }).ok) push(x, y);
+      }
+    }
+    // 화면 가장자리에서 먼(오버레이에 가리지 않는) 타일 우선
+    list.sort((a, b) => b.margin - a.margin);
+    return list[0] || null;
+  }, { mode, arg });
+}
+
+async function clickTile(page, mode, arg = {}) {
+  const pt = await findTilePoint(page, mode, arg);
+  if (!pt) throw new Error(`clickable tile not found: ${mode} ${JSON.stringify(arg)}`);
+  await page.mouse.click(pt.cx, pt.cy);
+  return pt;
+}
+async function tapTile(page, mode, arg = {}) {
+  const pt = await findTilePoint(page, mode, arg);
+  if (!pt) throw new Error(`tappable tile not found: ${mode} ${JSON.stringify(arg)}`);
+  await page.touchscreen.tap(pt.cx, pt.cy);
+  return pt;
+}
+
+async function currentCam(page) {
+  return page.evaluate(() => {
+    const r = window.__worldflow.state.renderer;
+    return { x: r.cam.x, y: r.cam.y, z: r.cam.zoom, fit: r.fitZoom, label: document.getElementById('zoom-level').textContent, selected: window.__worldflow.state.selectedCivId };
+  });
+}
+function clampCenter(x, y, z, r) {
+  const W = r.W, H = r.H;
+  const halfW = r.viewW / (2 * z);
+  const halfH = r.viewH / (2 * z);
+  let cx = x, cy = y;
+  if (halfW * 2 >= W) cx = W / 2; else cx = Math.max(halfW, Math.min(W - halfW, cx));
+  if (halfH * 2 >= H) cy = H / 2; else cy = Math.max(halfH, Math.min(H - halfH, cy));
+  return { x: cx, y: cy };
+}
+
+async function toastsInfo(page) {
+  return page.evaluate(() => [...document.querySelectorAll('#toast-container .toast')].map((t) => ({
+    kind: t.dataset.kind || '',
+    role: t.getAttribute('role') || '',
+    title: t.querySelector('.toast-title')?.textContent || '',
+    msg: t.querySelector('.toast-msg')?.textContent || '',
+    text: t.innerText.replace(/\n+/g, ' | '),
+  })));
+}
+
+async function syncUiAfterTick(page, targetYear = null) {
+  return page.evaluate((target) => {
+    const wf = window.__worldflow;
+    const st = wf.state;
+    const sim = wf.sim;
+    let guard = 0;
+    if (target != null) {
+      while (sim.year < target && guard < 5000) { sim.tick(1); guard += 1; }
+    }
+    const wasActive = st.activeTool;
+    if (st.selectedCivId != null) wf.selectCiv(null);
+    if (wasActive) wf.setActiveTool(null, { announce: false });
+    st.eventCursor = sim.events.length;
+    st.shownEvents = new Set(sim.events.map((e) => e.id));
+    try { if (st.renderer && typeof st.renderer._clearEffects === 'function') st.renderer._clearEffects(); } catch (e) { /* ignore */ }
+    st.ui.resetForWorld(sim, st.world, wf.seed);
+    st.ui.setSelectedCiv(null, sim);
+    st.ui.setPlayState(st.playing, st.speed);
+    st.chart.reset();
+    st.chart.update(sim, null);
+    st.ui.updateFlowLegend(sim, null);
+    wf.refreshAll();
+    return { year: sim.year, events: sim.events.length };
+  }, targetYear);
+}
+
+async function advanceSim(page, targetYear, { refresh = true, resetUi = false } = {}) {
+  return page.evaluate(({ target, refresh, resetUi }) => {
+    const wf = window.__worldflow;
+    const sim = wf.sim;
+    const st = wf.state;
+    let guard = 0;
+    while (sim.year < target && guard < 5000) { sim.tick(1); guard += 1; }
+    if (resetUi) {
+      st.eventCursor = sim.events.length;
+      st.shownEvents = new Set(sim.events.map((e) => e.id));
+      st.ui.resetForWorld(sim, st.world, wf.seed);
+      st.ui.setSelectedCiv(null, sim);
+      st.chart.reset();
+      st.chart.update(sim, null);
+    }
+    if (refresh) wf.refreshAll();
+    return sim.year;
+  }, { target: targetYear, refresh, resetUi });
+}
+
+async function rectOf(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }, selector);
+}
+
+/* ── 1. 정적 배포 / GitHub Pages ───────────────────────────────────────── */
+
+async function testStaticAndDeploy() {
+  section('1. 정적 배포 / GitHub Pages 재현');
+
+  await test('STATIC-01', '필수 배포 산출물(.nojekyll, pages.yml, favicon, 상대경로 진입점) 존재', async () => {
+    const required = [
+      'index.html', '.nojekyll', '.github/workflows/pages.yml', 'assets/favicon.svg',
+      'css/style.css', 'js/app.js', 'js/config.js', 'js/renderer.js', 'js/simulation.js', 'js/ui.js', 'js/chart.js', 'js/world.js', 'js/rng.js',
+    ];
+    const missing = required.filter((rel) => !fs.existsSync(path.join(ROOT, rel)));
+    assert(missing.length === 0, `누락 파일: ${missing.join(', ')}`);
+    const nojekyll = fs.statSync(path.join(ROOT, '.nojekyll'));
+    assertEq(nojekyll.size, 0, '.nojekyll 크기');
+    const favicon = fs.readFileSync(path.join(ROOT, 'assets/favicon.svg'), 'utf8');
+    assert(favicon.includes('<svg') && /viewBox=/i.test(favicon), 'favicon.svg가 SVG가 아님');
+    const index = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    assert(/<script\s+type="module"\s+src="\.\/js\/app\.js"><\/script>/.test(index), 'index.html 모듈 진입점이 상대경로가 아님');
+    assert(/<link\s+rel="icon"[^>]+href="\.\/assets\/favicon\.svg"/.test(index), 'favicon 링크가 상대경로가 아님');
+    return { required: required.length, faviconBytes: favicon.length };
+  });
+
+  await test('STATIC-02', '프로덕션 코드에 루트 절대경로(/js, /css, /assets) 없음 — 상대경로 전용', async () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css/style.css'), 'utf8');
+    const jsFiles = fs.readdirSync(path.join(ROOT, 'js')).filter((f) => f.endsWith('.js'));
+    const offenders = [];
+    const check = (label, text, re) => {
+      const lines = text.split(/\r?\n/);
+      lines.forEach((line, i) => { if (re.test(line)) offenders.push(`${label}:${i + 1}: ${line.trim().slice(0, 100)}`); });
+    };
+    check('index.html', html, /(?:src|href)\s*=\s*["']\/(?!\/)/);
+    check('css/style.css', css, /url\(\s*["']?\/(?!\/)/);
+    for (const f of jsFiles) {
+      const text = fs.readFileSync(path.join(ROOT, 'js', f), 'utf8');
+      check(`js/${f}`, text, /(?:\bfrom\s+|\bimport\s*\(\s*)["']\/(?!\/)/);
+    }
+    assert(offenders.length === 0, `루트 절대경로 발견: ${offenders.join(' / ')}`);
+    // 외부 URL은 선택적 Google Fonts만 허용
+    const external = [];
+    const collect = (label, text) => {
+      const re = /https?:\/\/[^\s"'<>)]+/g;
+      let m;
+      while ((m = re.exec(text))) {
+        if (m[0] === 'http://www.w3.org/2000/svg') continue; // SVG 네임스페이스(data URI 내)
+        external.push({ label, url: m[0] });
+      }
+    };
+    collect('index.html', html);
+    collect('css/style.css', css);
+    for (const f of jsFiles) collect(`js/${f}`, fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'));
+    const nonFont = external.filter((e) => !EXTERNAL_FONT_RE.test(e.url));
+    assert(nonFont.length === 0, `허용되지 않은 외부 런타임 URL: ${nonFont.map((e) => e.url).join(', ')}`);
+    return { jsFiles: jsFiles.length, external: external.map((e) => e.url).slice(0, 4) };
+  });
+
+  await test('STATIC-03', 'GitHub Pages 워크플로 — 공식 액션 4단계·권한·트리거, _site 스테이징(qa/tests 제외) 검증', async () => {
+    const wfPath = path.join(ROOT, '.github/workflows/pages.yml');
+    const raw = fs.readFileSync(wfPath, 'utf8');
+    assert(/permissions:\s*\n\s+contents:\s*read\s*\n\s+pages:\s*write\s*\n\s+id-token:\s*write/.test(raw), 'permissions(contents:read, pages:write, id-token:write) 누락');
+    const actionUses = [...raw.matchAll(/uses:\s*(actions\/[A-Za-z0-9_.-]+@v\d+)/g)].map((m) => m[1]);
+    assert(actionUses.length === 4 && /actions\/checkout@v\d+/.test(raw) && /actions\/configure-pages@v\d+/.test(raw) && /actions\/upload-pages-artifact@v\d+/.test(raw) && /actions\/deploy-pages@v\d+/.test(raw), `공식 액션 4단계(체크아웃/Pages 설정/업로드/배포) 누락: ${JSON.stringify(actionUses)}`);
+    assert(/path:\s*_site\b/.test(raw), 'upload-pages-artifact path: _site 누락');
+    assert(!/path:\s*\.\s*(?:\r?\n|$)/.test(raw), 'upload-pages-artifact path가 저장소 루트(.)로 남아 있음');
+    assert(/branches:\s*\[\s*main\s*\]/.test(raw) && /workflow_dispatch:/.test(raw), '트리거(push main / workflow_dispatch) 누락');
+    // 스테이징 명령: 런타임 자산만 _site/로 복사하고 qa/, tests/ 등은 제외해야 한다 (N-01)
+    assert(/mkdir\s+-p\s+_site\b/.test(raw), 'mkdir -p _site 누락');
+    const cpLine = raw.split(/\r?\n/).map((l) => l.trim()).find((l) => /^cp\s+-r\s/.test(l));
+    assert(cpLine, '스테이징 cp -r 명령 누락');
+    assert(/^cp\s+-r\s+.*\s+_site\/?$/.test(cpLine), `스테이징 cp 대상이 _site/가 아님: ${cpLine}`);
+    const stageFiles = cpLine.replace(/^cp\s+-r\s+/, '').replace(/\s+_site\/?$/, '').split(/\s+/).filter(Boolean);
+    for (const req of ['index.html', 'css', 'js', 'assets', '.nojekyll']) assert(stageFiles.includes(req), `스테이징 명령에 ${req} 누락: ${cpLine}`);
+    for (const forbidden of ['qa', 'tests', 'README.md', 'ARCHITECTURE.md', '.github', '.', '*']) assert(!stageFiles.includes(forbidden), `스테이징 명령에 ${forbidden} 포함: ${cpLine}`);
+    // PyYAML이 있으면 실제 파서로 검증 (GitHub Actions와 동일하게 on 키가 True로 파싱될 수 있음)
+    const py = spawnSync('python', ['-c', `import json,yaml; d=yaml.safe_load(open(${JSON.stringify(wfPath)}, encoding='utf-8')); onk=[k for k in d.keys() if k is True or str(k).lower()=='on']; onv=d.get(onk[0]) if onk else None; steps=(d.get('jobs',{}).get('deploy',{}) or {}).get('steps',[]); print(json.dumps({'name': d.get('name'), 'triggers': [str(k) for k in d.keys() if k is True or str(k).lower()=='on'], 'on': onv, 'permissions': d.get('permissions'), 'jobs': list((d.get('jobs') or {}).keys()), 'runsOn': (d.get('jobs',{}).get('deploy',{}) or {}).get('runs-on'), 'environment': ((d.get('jobs',{}).get('deploy',{}) or {}).get('environment') or {}).get('name'), 'steps': [{'name': s.get('name'), 'uses': s.get('uses'), 'run': s.get('run'), 'with': s.get('with')} for s in steps], 'uses': [s.get('uses') for s in steps if s.get('uses')]}))`], { encoding: 'utf8' });
+    if (py.status === 0) {
+      const parsed = JSON.parse(py.stdout.trim());
+      assert(parsed.permissions && parsed.permissions.contents === 'read' && parsed.permissions.pages === 'write' && parsed.permissions['id-token'] === 'write', `YAML 파싱 권한 불일치: ${JSON.stringify(parsed.permissions)}`);
+      assert(parsed.jobs.includes('deploy') && parsed.runsOn === 'ubuntu-latest' && parsed.environment === 'github-pages', `deploy 잡/환경 이상: ${JSON.stringify({ jobs: parsed.jobs, runsOn: parsed.runsOn, environment: parsed.environment })}`);
+      assert(Array.isArray(parsed.uses) && parsed.uses.length === 4 && /actions\/checkout@v\d+/.test(parsed.uses.join(',')) && /actions\/configure-pages@v\d+/.test(parsed.uses.join(',')) && /actions\/upload-pages-artifact@v\d+/.test(parsed.uses.join(',')) && /actions\/deploy-pages@v\d+/.test(parsed.uses.join(',')), `YAML 액션 스텝 이상: ${JSON.stringify(parsed.uses)}`);
+      const push = parsed.on && parsed.on.push;
+      assert((parsed.triggers.includes('on') || parsed.triggers.includes('True')) && push && Array.isArray(push.branches) && push.branches.includes('main') && Object.prototype.hasOwnProperty.call(parsed.on, 'workflow_dispatch'), `YAML 트리거 이상: ${JSON.stringify(parsed.on)}`);
+      const uploadStep = parsed.steps.find((s) => /actions\/upload-pages-artifact@/.test(s.uses || ''));
+      const uploadPath = uploadStep && uploadStep.with ? String(uploadStep.with.path || '').trim() : '';
+      assertEq(uploadPath, '_site', 'YAML upload-pages-artifact path');
+      const prepStep = parsed.steps.find((s) => /mkdir\s+-p\s+_site/.test(s.run || ''));
+      assert(prepStep, 'YAML 준비 스텝(mkdir -p _site) 없음');
+      const prepRun = String(prepStep.run || '');
+      const yamlCpLine = prepRun.split(/\r?\n/).map((l) => l.trim()).find((l) => /^cp\s+-r\s/.test(l)) || '';
+      assert(/cp\s+-r\s+[^\n]*_site\/?/.test(yamlCpLine), `YAML 준비 스텝에 cp -r ... _site 누락: ${prepRun}`);
+      const yamlTokens = yamlCpLine.replace(/^cp\s+-r\s+/, '').replace(/\s+_site\/?$/, '').split(/\s+/).filter(Boolean);
+      for (const req of ['index.html', 'css', 'js', 'assets', '.nojekyll']) assert(yamlTokens.includes(req), `YAML 스테이징에 ${req} 누락: ${yamlCpLine}`);
+      for (const forbidden of ['qa', 'tests', 'README.md', 'ARCHITECTURE.md', '.github', '.', '*']) assert(!yamlTokens.includes(forbidden), `YAML 스테이징에 ${forbidden} 포함: ${yamlCpLine}`);
+      return { yamlParsed: true, triggers: parsed.triggers, actions: parsed.uses, uploadPath, stagingFiles: yamlTokens, cpLine: yamlCpLine, note: '_site 스테이징으로 qa/, tests/ 등 비런타임 산출물이 Pages 아티팩트에서 제외됨(N-01 해소)' };
+    }
+    return { yamlParsed: false, actionUses, stagingFiles: stageFiles, cpLine, note: 'PyYAML 미설치로 구조·스테이징 토큰 검사만 수행' };
+  });
+
+  await test('DEPLOY-01', '/repo/?seed=70417 하위 경로 로드 — same-origin 전부 200, 콘솔 오류/경고 0, pageerror 0', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const info = await page.evaluate(() => ({
+        href: location.href, path: location.pathname, seed: window.__worldflow.seed,
+        loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+        fatalHidden: document.getElementById('fatal-error').hidden,
+        modalHidden: document.getElementById('help-modal').hidden,
+        year: window.__worldflow.sim.year,
+      }));
+      assertEq(info.path, REPO_PREFIX, '하위 경로');
+      assertEq(info.seed, 70417, 'seed');
+      assert(info.loadingHidden && info.fatalHidden && info.modalHidden, '로딩/치명오류/도움말 모달 초기 상태');
+      const sameOrigin = qa.responses.filter((r) => r.url.startsWith(`http://127.0.0.1:${PORT}/`));
+      const outsidePrefix = sameOrigin.filter((r) => !new URL(r.url).pathname.startsWith(REPO_PREFIX));
+      assert(sameOrigin.length >= 10, `same-origin 요청 수가 너무 적음: ${sameOrigin.length}`);
+      assert(outsidePrefix.length === 0, `하위 경로 밖 same-origin 요청: ${outsidePrefix.map((r) => r.url).join(', ')}`);
+      assert(sameOrigin.every((r) => r.status === 200), `200이 아닌 same-origin 응답: ${sameOrigin.filter((r) => r.status !== 200).map((r) => `${r.status} ${r.url}`).join(', ')}`);
+      assert(qa.badResponses.length === 0, `4xx/5xx 응답: ${JSON.stringify(qa.badResponses)}`);
+      assertClean(qa, '초기 로드');
+      assert(s.qa.readyMs > 0 && s.qa.readyMs < 10000, `초기 로드 시간 범위 이탈: ${s.qa.readyMs}ms`);
+      metrics.initialLoad = { readyMs: s.qa.readyMs, dclMs: s.qa.dclMs, sameOriginRequests: sameOrigin.length };
+      fs.writeFileSync(path.join(ART_DIR, 'deploy-network.json'), JSON.stringify({
+        prefix: REPO_PREFIX, href: info.href,
+        sameOrigin: sameOrigin.map((r) => ({ path: new URL(r.url).pathname + new URL(r.url).search, status: r.status })),
+        external: qa.responses.filter((r) => !r.url.startsWith(`http://127.0.0.1:${PORT}/`)).map((r) => r.url),
+        failed: qa.failed, bad: qa.badResponses, console: qa.console, pageerrors: qa.pageerrors,
+      }, null, 2));
+      return { readyMs: s.qa.readyMs, sameOriginRequests: sameOrigin.length, externalRequests: qa.responses.length - sameOrigin.length, all200: true };
+    } finally { await s.close(); }
+  });
+
+  await test('DEPLOY-02', 'Google Fonts 차단/오프라인 — 레이아웃·자동재생·컨트롤 유지, JS 오류 0', async () => {
+    const s = await openPage({ width: 1440, height: 900, blockFonts: true, pause: false, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const fontFails = qa.failed.filter((f) => EXTERNAL_FONT_RE.test(f.url));
+      assert(fontFails.length > 0, 'Google Fonts 차단이 재현되지 않음(요청 없음)');
+      const info = await page.evaluate(() => {
+        const ids = ['#btn-new-world', '#btn-help', '#providence-gauge', '#btn-play', '#btn-zoom-in', '#flow-canvas'];
+        const rects = {};
+        for (const id of ids) { const r = document.querySelector(id).getBoundingClientRect(); rects[id] = { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; }
+        return {
+          loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+          doc: { sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight },
+          bodyFont: getComputedStyle(document.body).fontFamily,
+          loadedFaces: document.fonts ? document.fonts.size : 0,
+          rects, year: window.__worldflow.sim.year, playing: window.__worldflow.state.playing,
+          chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '',
+        };
+      });
+      assert(info.loadingHidden, '로딩 오버레이 미해제');
+      assert(info.doc.sw <= info.doc.iw + 1 && info.doc.sh <= info.doc.ih + 1, `가로/세로 문서 넘침: ${JSON.stringify(info.doc)}`);
+      for (const [id, r] of Object.entries(info.rects)) {
+        assert(r.w > 0 && r.h > 0 && r.left >= 0 && r.top >= 0 && r.right <= 1440 && r.bottom <= 900, `${id}가 뷰포트 밖/0크기: ${JSON.stringify(r)}`);
+      }
+      assert(info.playing === true, '자동 재생 아님');
+      assert(info.chartLabel.includes('문명의 흐름'), '차트 aria-label 미갱신');
+      // 자동 재생 확인
+      const y1 = info.year;
+      await page.waitForTimeout(1100);
+      const y2 = await page.evaluate(() => window.__worldflow.sim.year);
+      assert(y2 > y1, `오프라인 폰트 상태에서 연도가 진행되지 않음(${y1}→${y2})`);
+      // 기능: 일시정지 클릭
+      await page.click('#btn-play');
+      await page.waitForTimeout(160);
+      assertEq(await page.evaluate(() => window.__worldflow.state.playing), false, '일시정지 클릭');
+      await page.mouse.move(720, 20);
+      await shot(page, '18-desktop-offline-fonts.png');
+      assertClean(qa, '오프라인 폰트');
+      const preloadWarnings = qa.console.filter((m) => /preload/i.test(m.text));
+      assert(preloadWarnings.length === 0, `폰트 차단 시 리소스 preload 경고/오류가 남음(L-05 회귀): ${JSON.stringify(preloadWarnings)}`);
+      const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+      const fontSheetTag = (idxHtml.match(/<link(?=[^>]*fonts\.googleapis\.com\/css2)[^>]*>/) || [''])[0];
+      assert(/rel=["']stylesheet["']/.test(fontSheetTag) && /media=["']print["']/.test(fontSheetTag) && /onload=["']this\.media=['"]all['"]/.test(fontSheetTag), `폰트 로딩이 media=print/onload=all 패턴이 아님(L-05): ${fontSheetTag.slice(0, 180)}`);
+      assert(!/<link[^>]+rel=["']preload["'][^>]*fonts\.(googleapis|gstatic)\.com/i.test(idxHtml), 'index.html에 폰트 preload 링크가 남아 있음(L-05)');
+      return {
+        abortedFontRequests: fontFails.length,
+        networkOnlyConsoleErrors: qa.console.filter((m) => m.type === 'error').map((m) => m.text),
+        browserWarnings: qa.console.filter((m) => m.type === 'warning').map((m) => m.text),
+        preloadWarnings: preloadWarnings.length,
+        fontLoading: 'media=print onload=all',
+        jsErrors: qa.pageerrors.length,
+        doc: info.doc, loadedFaces: info.loadedFaces, yearAdvanced: y2 - y1,
+      };
+    } finally { await s.close(); }
+  });
+
+  for (const [id, query, expect] of [
+    ['SEED-01', '?seed=123', { mode: 'numeric', seed: 123 }],
+    ['SEED-02', '?seed=abc', { mode: 'hash' }],
+    ['SEED-03', '', { mode: 'default', seed: 70417 }],
+  ]) {
+    await test(id, `시드 URL 처리 — ${query || '(시드 없음)'}`, async () => {
+      const s = await openPage({ width: 1280, height: 720, query, pause: false, waitMs: 500, goto: false });
+      try {
+        const { page, qa } = s;
+        const t0 = performance.now();
+        await page.goto(appUrl(query), { waitUntil: 'domcontentloaded' });
+        await waitReady(page);
+        const readyMs = Math.round(performance.now() - t0);
+        await page.evaluate(() => Promise.race([document.fonts?.ready || Promise.resolve(), new Promise((r) => setTimeout(r, 1500))]));
+        await page.waitForTimeout(350);
+        const info = await page.evaluate(() => {
+          const wf = window.__worldflow;
+          const u = new URL(location.href);
+          return {
+            href: location.href, pathname: u.pathname, urlSeed: u.searchParams.get('seed'),
+            seed: wf.seed, worldSeed: wf.sim.world.seed, year: wf.sim.year, history0: wf.sim.history[0]?.year,
+            historyLen: wf.sim.history.length,
+            playing: wf.state.playing, activeCivs: wf.sim.getActiveCivs().length,
+            // 자동 재생 중 제103년 새 문명 탄생(시드별)이 있을 수 있으므로 현재 활성 수 대신
+            // 시뮬레이션 생성 시점(year 0)의 초기 문명 수를 결정론적으로 센다.
+            initialCivs: wf.sim.civs.filter((c) => c && c.bornYear === 0).length,
+            totalCivs: wf.sim.civs.length,
+            tileOwnerLen: wf.sim.tileOwner?.length || 0,
+            chronDom: document.querySelectorAll('#chronicle-list .chron-item').length,
+            overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+            chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '',
+            loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+          };
+        });
+        assertEq(info.pathname, REPO_PREFIX, 'pathname');
+        assertEq(info.loadingHidden, true, 'loading hidden');
+        assertEq(info.playing, true, '자동 재생');
+        assert(info.chronDom > 0, '연대기 항목');
+        assertEq(info.initialCivs, snapshotAnalysis?.initialCivs ?? 6, '초기 문명 수(bornYear=0, 시간 독립)');
+        assert(info.totalCivs >= info.initialCivs && info.activeCivs >= 1, `문명 상태 이상: total=${info.totalCivs}, active=${info.activeCivs}, initial=${info.initialCivs}`);
+        assertEq(info.history0, 0, 'history[0].year');
+        assert(info.year >= 100 && info.historyLen === info.year + 1, `웜 스타트/역사 길이 이상: year=${info.year}, historyLen=${info.historyLen}`);
+        assertEq(info.tileOwnerLen, 168 * 104, '타일 소유 배열 길이');
+        assert(info.chartLabel.includes('문명의 흐름'), '차트 초기화');
+        let expectedSeed;
+        if (expect.mode === 'numeric') expectedSeed = expect.seed;
+        else if (expect.mode === 'default') expectedSeed = expect.seed;
+        else {
+          // 문자열 시드는 스냅샷의 hashSeed('abc')로 결정론적으로 계산한 값과 일치해야 한다.
+          expectedSeed = Number.isInteger(snapshotAnalysis?.hashAbc) ? snapshotAnalysis.hashAbc : Number(info.seed);
+          assert(Number.isInteger(expectedSeed) && expectedSeed > 0 && expectedSeed !== 70417, `해시 시드가 숫자로 변환되지 않음: ${info.urlSeed}`);
+        }
+        assertEq(info.seed, expectedSeed, 'state.seed');
+        assertEq(info.worldSeed, expectedSeed, 'world.seed');
+        assertEq(info.urlSeed, String(expectedSeed), 'URL ?seed=');
+        assertEq(info.overviewSeed, String(expectedSeed), '총람 시드 표시');
+        assertClean(qa, '시드 로드');
+        return { query: query || '(none)', resultingUrl: info.href.replace(`http://127.0.0.1:${PORT}`, ''), seed: info.seed, initialCivs: info.initialCivs, totalCivs: info.totalCivs, activeCivsObserved: info.activeCivs, yearObserved: info.year, readyMs };
+      } finally { await s.close(); }
+    });
+  }
+}
+
+/* ── 2. 기능 E2E (데스크톱) ────────────────────────────────────────────── */
+
+async function testDesktopFunctional() {
+  section('2. 기능 E2E — 데스크톱 1440×900');
+
+  await test('INIT-01', '최초 로드 — 로딩 종료, 모달 없음, 자동 재생, 초기 연도/문명/연대기/차트/총람', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 700 });
+    try {
+      const { page, qa } = s;
+      const info = await page.evaluate(() => {
+        const wf = window.__worldflow;
+        const ld = document.getElementById('map-loading');
+        const ldCs = getComputedStyle(ld);
+        const cv = document.getElementById('world-canvas');
+        const cr = cv.getBoundingClientRect();
+        return {
+          loading: { hiddenClass: ld.classList.contains('is-hidden'), opacity: ldCs.opacity, visibility: ldCs.visibility, pointerEvents: ldCs.pointerEvents },
+          helpHidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert,
+          fatalHidden: document.getElementById('fatal-error').hidden,
+          canvas: { w: cr.width, h: cr.height, bw: cv.width, bh: cv.height, terrainReady: wf.state.renderer.terrainReady(), camInitialized: wf.state.renderer.cam.initialized },
+          year: wf.sim.year, yearText: document.getElementById('year-number').textContent,
+          transportYear: document.getElementById('transport-year').textContent,
+          eraName: document.getElementById('era-name').textContent,
+          playStatus: document.getElementById('play-status-text').textContent,
+          playing: wf.state.playing, speed: wf.state.speed,
+          activeTool: wf.state.activeTool, selected: wf.state.selectedCivId,
+          activeCivs: wf.sim.getActiveCivs().length, totalCivs: wf.sim.civs.length,
+          chronTotalText: document.getElementById('chronicle-count').textContent,
+          chronDom: document.querySelectorAll('#chronicle-list .chron-item').length,
+          overview: { civs: document.querySelector('[data-ov="civs"]')?.textContent, pop: document.querySelector('[data-ov="pop"]')?.textContent, cities: document.querySelector('[data-ov="cities"]')?.textContent, seed: document.querySelector('[data-ov="seed"]')?.textContent, rankRows: document.querySelectorAll('#overview-view .rank-item').length },
+          tools: document.querySelectorAll('#tool-dock .tool-btn').length,
+          toolNames: [...document.querySelectorAll('#tool-dock .tool-btn')].map((b) => b.querySelector('.tool-name')?.textContent),
+          chart: { label: document.getElementById('flow-canvas').getAttribute('aria-label') || '', w: document.getElementById('flow-canvas').clientWidth, h: document.getElementById('flow-canvas').clientHeight, emptyHidden: document.getElementById('flow-empty').hidden, geomN: wf.state.chart._geom?.N || 0 },
+          prov: wf.sim.providence, provText: document.getElementById('providence-current').textContent,
+        };
+      });
+      assert(info.loading.hiddenClass === true && info.loading.opacity === '0' && info.loading.visibility === 'hidden' && info.loading.pointerEvents === 'none', `로딩 오버레이 미해제: ${JSON.stringify(info.loading)}`);
+      assert(info.helpHidden === true && info.appInert === false && info.fatalHidden === true, '모달/치명오류 초기 상태');
+      assert(info.canvas.w > 500 && info.canvas.h > 400 && info.canvas.terrainReady && info.canvas.camInitialized, `캔버스 초기화 실패: ${JSON.stringify(info.canvas)}`);
+      assert(info.playing === true && info.playStatus === '관찰 중', '자동 재생 상태 아님');
+      assert(info.activeCivs >= 5 && info.activeCivs <= 8 && info.totalCivs >= info.activeCivs, `초기 문명 수 이상: ${info.activeCivs}/${info.totalCivs}`);
+      assert(info.chronDom > 0 && /총 \d+건/.test(info.chronTotalText), '연대기 초기화 실패');
+      assert(info.overview.civs === String(info.activeCivs) && Number(String(info.overview.pop).replace(/[^0-9]/g, '')) > 0 && info.overview.seed === '70417' && info.overview.rankRows === info.activeCivs, `총람 초기화 이상: ${JSON.stringify(info.overview)}`);
+      assertEq(info.tools, 5, '섭리 도구 수');
+      assertEq(info.toolNames.join(','), '축복,계시,중재,재앙,씨앗', '도구 이름');
+      assert(info.chart.label.includes('문명의 흐름') && info.chart.label.includes('생존 문명') && info.chart.w > 800 && info.chart.h > 100 && info.chart.emptyHidden && info.chart.geomN >= 100, `차트 초기화 이상: ${JSON.stringify(info.chart)}`);
+      assertEq(info.yearText, String(info.year), '헤더 연도 = sim.year');
+      // 자동 재생: 1.2초 후 연도 증가
+      const y0 = info.year;
+      await page.waitForTimeout(1200);
+      const y1 = await page.evaluate(() => window.__worldflow.sim.year);
+      assert(y1 > y0, `자동 재생 중 연도가 증가하지 않음 (${y0}→${y1})`);
+      await page.waitForTimeout(250);
+      await shot(page, '01-desktop-1440-main.png');
+      assertClean(qa, 'INIT');
+      metrics.initialLoad = { ...(metrics.initialLoad || {}), readyMs: s.qa.readyMs, dclMs: s.qa.dclMs };
+      return { readyMs: s.qa.readyMs, yearAtCheck: info.year, yearAfter1_2s: y1, activeCivs: info.activeCivs, chronDom: info.chronDom, chartPoints: info.chart.geomN };
+    } finally { await s.close(); }
+  });
+
+  await test('PLAY-01', '재생/일시정지 — #btn-play 클릭 및 Space 토글, 일시정지 중 연도 고정', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      await page.waitForTimeout(200);
+      const a = await page.evaluate(() => ({ year: window.__worldflow.sim.year, playing: window.__worldflow.state.playing }));
+      await page.click('#btn-play');
+      await page.waitForTimeout(180);
+      const paused = await page.evaluate(() => ({
+        playing: window.__worldflow.state.playing, aria: document.getElementById('btn-play').getAttribute('aria-label'),
+        pressed: document.getElementById('btn-play').getAttribute('aria-pressed'), status: document.getElementById('play-status-text').textContent,
+        year: window.__worldflow.sim.year, yearText: document.getElementById('year-number').textContent, yearDom: window.__worldflow.sim.year,
+      }));
+      assertEq(paused.playing, false, '일시정지 상태');
+      assertEq(paused.aria, '재생', '일시정지 후 버튼 aria-label');
+      assertEq(paused.pressed, 'false', 'aria-pressed');
+      assertEq(paused.status, '일시정지', '상태 문구');
+      await page.waitForTimeout(1000);
+      const pausedLater = await page.evaluate(() => ({ year: window.__worldflow.sim.year, yearText: document.getElementById('year-number').textContent }));
+      assertEq(pausedLater.year, paused.year, '일시정지 중 sim.year 고정');
+      assertEq(pausedLater.yearText, String(paused.year), '일시정지 중 헤더 연도 고정');
+      // 버튼에 포커스가 있는 상태에서 Space → 네이티브 클릭 1회로 재생 (이중 토글 없음)
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(180);
+      const resumed = await page.evaluate(() => ({ playing: window.__worldflow.state.playing, aria: document.getElementById('btn-play').getAttribute('aria-label'), year: window.__worldflow.sim.year, focus: document.activeElement.id }));
+      assertEq(resumed.playing, true, '버튼 포커스 + Space 재생');
+      assertEq(resumed.aria, '일시정지', '재생 후 aria-label');
+      await page.waitForTimeout(1100);
+      const resumedLater = await page.evaluate(() => window.__worldflow.sim.year);
+      assert(resumedLater > resumed.year, `재생 후 연도 증가 없음 (${resumed.year}→${resumedLater})`);
+      // 키보드로 캔버스에 포커스한 상태(스킵 링크/Tab)에서 Space 로 일시정지/재생
+      await page.locator('#world-canvas').focus();
+      await page.waitForTimeout(100);
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(160);
+      assertEq(await page.evaluate(() => window.__worldflow.state.playing), false, '캔버스 포커스 + Space 일시정지');
+      const yPaused = await page.evaluate(() => window.__worldflow.sim.year);
+      await page.waitForTimeout(650);
+      assertEq(await page.evaluate(() => window.__worldflow.sim.year), yPaused, 'Space 일시정지 중 연도 고정');
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(600);
+      const yResumed = await page.evaluate(() => window.__worldflow.sim.year);
+      assert(yResumed > yPaused, `Space 재생 후 연도 증가 없음 (${yPaused}→${yResumed})`);
+      assertClean(qa, 'PLAY');
+      return { yearStart: a.year, pausedYear: paused.year, resumedDelta: resumedLater - resumed.year, pausedAfterSpace: yPaused, resumedAfterSpace: yResumed };
+    } finally { await s.close(); }
+  });
+
+  await test('KEY-SPACE-01', 'Space 일시정지 단축키 — 각 시나리오를 재생 중에서 시작, 버튼 포커스 후 지도 클릭+Space가 이전 버튼(속도/도움말/새 세계)을 재실행하지 않고 일시정지해야 함', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const snap = () => page.evaluate(() => {
+        const wf = window.__worldflow;
+        const ae = document.activeElement;
+        return {
+          focus: ae ? (ae.id || ae.className || ae.tagName) : '',
+          playing: wf.state.playing, speed: wf.state.speed, seed: wf.seed, busy: wf.state.busy,
+          helpHidden: document.getElementById('help-modal').hidden,
+          modalOpen: !!wf.state.ui.state.modalOpen,
+          loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+          toasts: document.querySelectorAll('.toast').length,
+          year: wf.sim.year,
+        };
+      });
+      // 각 시나리오를 "재생 중(playing=true)"에서 독립적으로 시작한다. (S1이 일시정지한 상태가 S2로 누적되지 않게)
+      const ensurePlaying = async (label) => {
+        if (!(await page.evaluate(() => window.__worldflow.state.playing))) {
+          await page.click('#btn-play');
+          await page.waitForTimeout(180);
+        }
+        await page.waitForFunction(() => window.__worldflow.state.playing === true && window.__worldflow.state.busy === false, null, { timeout: 2000 });
+        assertEq(await page.evaluate(() => window.__worldflow.state.playing), true, `${label}: 재생 상태 리셋`);
+      };
+      const clickSea = async () => {
+        const pt = await findTilePoint(page, 'sea');
+        assert(pt, '바다 타일 없음');
+        await page.mouse.click(pt.cx, pt.cy);
+        await page.waitForTimeout(140);
+        return pt;
+      };
+      const pressSpace = async () => { await page.keyboard.press('Space'); await page.waitForTimeout(280); };
+
+      // 시나리오 1: 속도 4× 버튼 클릭 → 지도 클릭 → Space → 일시정지(속도 버튼 재실행 없음)
+      await ensurePlaying('S1 시작');
+      await page.evaluate(() => {
+        window.__qaSpeed4Clicks = 0;
+        const btn = document.querySelector('.speed-btn[data-speed="4"]');
+        btn.addEventListener('click', () => { window.__qaSpeed4Clicks += 1; });
+      });
+      await page.click('.speed-btn[data-speed="4"]'); await page.waitForTimeout(120);
+      await ensurePlaying('S1 속도 변경 후');
+      await clickSea();
+      const b1 = { ...(await snap()), speedClicks: await page.evaluate(() => window.__qaSpeed4Clicks) };
+      assert(b1.playing === true && b1.speed === 4, `S1 전제(재생 중/4×) 이상: ${JSON.stringify(b1)}`);
+      await pressSpace();
+      const a1 = { ...(await snap()), speedClicks: await page.evaluate(() => window.__qaSpeed4Clicks) };
+      metrics.spaceShortcut = { scenario1: { beforeSpace: b1, afterSpace: a1 } };
+
+      // 시나리오 2: 도움말 열고 Esc로 닫기(포커스가 #btn-help로 복귀) → 지도 클릭 → Space → 도움말 재열림 없이 일시정지
+      await ensurePlaying('S2 시작');
+      await page.click('#btn-help'); await page.waitForTimeout(300);
+      assertEq(await page.evaluate(() => document.getElementById('help-modal').hidden), false, 'S2 도움말 열림');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(340);
+      const s2pre = await page.evaluate(() => ({ hidden: document.getElementById('help-modal').hidden, modalOpen: !!window.__worldflow.state.ui.state.modalOpen, focus: document.activeElement.id }));
+      assert(s2pre.hidden === true && s2pre.modalOpen === false && s2pre.focus === 'btn-help', `S2 도움말 닫기/포커스 복귀 전제 이상: ${JSON.stringify(s2pre)}`);
+      await ensurePlaying('S2 도움말 닫기 후');
+      await clickSea();
+      const b2 = await snap();
+      assert(b2.playing === true && b2.helpHidden === true && b2.modalOpen === false, `S2 전제(재생 중/도움말 닫힘) 이상: ${JSON.stringify(b2)}`);
+      await pressSpace();
+      const a2 = await snap();
+      await shot(page, '30-desktop-space-shortcut-fixed.png');
+      if (a2.helpHidden === false) { await page.keyboard.press('Escape'); await page.waitForTimeout(340); }
+      metrics.spaceShortcut.scenario2 = { beforeSpace: b2, afterSpace: a2, focusAfterClose: s2pre.focus };
+
+      // 시나리오 3: 새 세계 클릭 → 로딩 완료 → 지도 클릭 → Space → 새 세계 재생성 없이 일시정지(시드/토스트 유지)
+      const nb = await page.locator('#btn-new-world').boundingBox();
+      const seedPrev = await page.evaluate(() => window.__worldflow.seed);
+      await page.mouse.click(nb.x + nb.width / 2, nb.y + nb.height / 2);
+      await page.waitForFunction((prev) => window.__worldflow.seed !== prev || window.__worldflow.state.busy, seedPrev, { timeout: 2500 }).catch(() => {});
+      await waitReady(page); await page.waitForTimeout(420);
+      const seedBefore = await page.evaluate(() => window.__worldflow.seed);
+      assert(seedBefore !== seedPrev, `S3 새 세계 생성 실패: 시드 ${seedPrev} 유지`);
+      assertEq(await page.evaluate(() => window.__worldflow.state.playing), true, 'S3 새 세계 자동 재생');
+      await clickSea();
+      const b3 = await snap();
+      assert(b3.playing === true && b3.seed === seedBefore && b3.busy === false, `S3 전제(재생 중/새 세계) 이상: ${JSON.stringify(b3)}`);
+      await pressSpace();
+      let a3 = await snap();
+      if (a3.busy) { await waitReady(page); await page.waitForTimeout(300); a3 = await snap(); }
+      metrics.spaceShortcut.scenario3 = { beforeSpace: b3, afterSpace: a3, seedBefore, previousSeed: seedPrev };
+
+      // 시나리오 4(대조군): 재생 중 캔버스에 키보드 포커스를 준 뒤 Space → 정상 일시정지
+      await ensurePlaying('S4 시작');
+      await page.locator('#world-canvas').focus();
+      await page.waitForTimeout(80);
+      const b4 = await snap();
+      assert(b4.playing === true && b4.focus === 'world-canvas', `S4 전제(재생 중/캔버스 포커스) 이상: ${JSON.stringify(b4)}`);
+      await pressSpace();
+      const a4 = await snap();
+      metrics.spaceShortcut.keyboardFocus = { beforeSpace: b4, afterSpace: a4 };
+      metrics.spaceShortcut.keyboardFocusWorks = a4.playing === false;
+
+      assertClean(qa, 'KEY-SPACE-01');
+      assert(b1.playing === true && a1.playing === false && a1.speed === 4 && a1.speedClicks === b1.speedClicks,
+        `시나리오 1(속도 버튼): 재생 중=${b1.playing}, Space 후 playing=${a1.playing}(기대 false), speed=${a1.speed}(기대 4), 속도 버튼 클릭 ${b1.speedClicks}→${a1.speedClicks}(재실행 없음 기대)`);
+      assert(b2.playing === true && a2.playing === false && a2.helpHidden === true && a2.modalOpen === false,
+        `시나리오 2(도움말): 재생 중=${b2.playing}, Space 후 playing=${a2.playing}(기대 false), helpHidden=${a2.helpHidden}(기대 true), modalOpen=${a2.modalOpen}(기대 false), focus=${a2.focus}`);
+      assert(b3.playing === true && a3.playing === false && a3.seed === seedBefore && a3.busy === false && a3.toasts === b3.toasts && a3.loadingHidden === true,
+        `시나리오 3(새 세계): 재생 중=${b3.playing}, Space 후 playing=${a3.playing}(기대 false), seed ${seedBefore}→${a3.seed}(유지 기대), busy=${a3.busy}(기대 false), 토스트 ${b3.toasts}→${a3.toasts}(유지 기대), loadingHidden=${a3.loadingHidden}`);
+      assert(b4.playing === true && a4.playing === false,
+        `시나리오 4(캔버스 키보드 대조군): 재생 중=${b4.playing}, focus=${b4.focus}, Space 후 playing=${a4.playing}(기대 false)`);
+      return metrics.spaceShortcut;
+    } finally { await s.close(); }
+  });
+
+  await test('SPEED-01', '속도 버튼 1×/2×/4×/8× — 실제 경과 연도 비율(≈2/4/8/16년/초)과 상태 표시', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const rates = {};
+      const schedule = [[1, 3000], [2, 2500], [4, 2500], [8, 4000]];
+      for (const [speed, ms] of schedule) {
+        await page.click(`.speed-btn[data-speed="${speed}"]`);
+        await page.waitForTimeout(90);
+        const ui = await page.evaluate(() => ({
+          speed: window.__worldflow.state.speed,
+          pressed: [...document.querySelectorAll('.speed-btn')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.speed),
+          label: document.getElementById('transport-speed-label').textContent,
+        }));
+        assertEq(ui.speed, speed, `speed state @${speed}×`);
+        assertEq(ui.pressed.join(','), String(speed), `aria-pressed @${speed}×`);
+        assertEq(ui.label, `${speed}배속 · 초당 ${speed * 2}년`, `transport-speed-label @${speed}×`);
+        const m = await page.evaluate(async (dur) => {
+          const wf = window.__worldflow;
+          const y0 = wf.sim.year;
+          const t0 = performance.now();
+          await new Promise((r) => setTimeout(r, dur));
+          return { years: wf.sim.year - y0, seconds: (performance.now() - t0) / 1000 };
+        }, ms);
+        rates[speed] = +(m.years / m.seconds).toFixed(2);
+      }
+      const nominal = { 1: 2, 2: 4, 4: 8, 8: 16 };
+      for (const sp of [1, 2, 4, 8]) {
+        assert(rates[sp] >= nominal[sp] * 0.76 && rates[sp] <= nominal[sp] * 1.2, `${sp}× 실측 ${rates[sp]}년/초 (기대 ≈${nominal[sp]}, 허용 ${nominal[sp] * 0.76}~${nominal[sp] * 1.2})`);
+      }
+      assert(rates[2] > rates[1] * 1.55 && rates[4] > rates[2] * 1.55 && rates[8] > rates[4] * 1.45, `속도 단조 증가/배율 이상: ${JSON.stringify(rates)}`);
+      assert(rates[8] / rates[1] >= 5.5, `8×/1× 비율이 너무 낮음: ${(rates[8] / rates[1]).toFixed(2)} (기대 ≈8, 헤드리스 감쇠 허용)`);
+      assertClean(qa, 'SPEED');
+      metrics.speeds = { rates, nominal, note: '헤드리스 소프트웨어 래스터(~18fps)에서 8×는 MAX_ACCUM 캡으로 명목 16년/초보다 약 10% 낮게 측정됨' };
+      return metrics.speeds;
+    } finally { await s.close(); }
+  });
+
+  await test('SPEED-02', '속도 키 1–4 — 1×/2×/4×/8× 전환 및 상태 동기화', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const seq = [];
+      for (const [key, speed] of [['2', 2], ['3', 4], ['4', 8], ['1', 1]]) {
+        await page.locator('#world-canvas').focus();
+        await page.keyboard.press(key);
+        await page.waitForTimeout(90);
+        const st = await page.evaluate(() => ({
+          speed: window.__worldflow.state.speed,
+          pressed: [...document.querySelectorAll('.speed-btn')].find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.speed,
+          label: document.getElementById('transport-speed-label').textContent,
+        }));
+        assertEq(st.speed, speed, `키 ${key} → speed`);
+        assertEq(st.pressed, String(speed), `키 ${key} → aria-pressed`);
+        assertEq(st.label, `${speed}배속 · 초당 ${speed * 2}년`, `키 ${key} → 라벨`);
+        seq.push({ key, speed });
+      }
+      assertClean(qa, 'SPEED-02');
+      return { seq };
+    } finally { await s.close(); }
+  });
+
+  await test('MAP-01', '지도 카메라 — 휠 줌·드래그 팬·+/- 버튼/키·F 전체보기·fit 클램프', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const cam0 = await currentCam(page);
+      assertClose(cam0.z, cam0.fit, 1e-6, '초기 줌=fit');
+      assertEq(cam0.label, '100%', '초기 zoom-level');
+      const cbox = await page.locator('#world-canvas').boundingBox();
+      // fit 상태에서 드래그: 팬 불가(클램프) & 선택 없음
+      await page.mouse.move(cbox.x + 300, cbox.y + 300);
+      await page.mouse.down();
+      await page.mouse.move(cbox.x + 420, cbox.y + 360, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+      const camFitDrag = await currentCam(page);
+      assertClose(camFitDrag.x, cam0.x, 0.01, 'fit 드래그 x 고정');
+      assertClose(camFitDrag.y, cam0.y, 0.01, 'fit 드래그 y 고정');
+      assertEq(camFitDrag.selected, null, '드래그 후 선택 없음');
+      // 휠 줌 인 (커서 중심)
+      await page.mouse.move(cbox.x + cbox.width * 0.5, cbox.y + cbox.height * 0.5);
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(260);
+      const camWheel = await currentCam(page);
+      assert(camWheel.z > cam0.fit * 1.5, `휠 줌 인 미동작: ${camWheel.z} vs fit ${cam0.fit}`);
+      assertEq(camWheel.label, `${Math.round((camWheel.z / cam0.fit) * 100)}%`, '휠 줌 라벨');
+      // 줌 상태에서 드래그 팬
+      await page.mouse.move(cbox.x + 320, cbox.y + 320);
+      await page.mouse.down();
+      await page.mouse.move(cbox.x + 200, cbox.y + 260, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForTimeout(350);
+      const camPan = await currentCam(page);
+      assert(Math.hypot(camPan.x - camWheel.x, camPan.y - camWheel.y) > 5, `드래그 팬 미동작: ${JSON.stringify(camWheel)} → ${JSON.stringify(camPan)}`);
+      assertEq(camPan.selected, null, '드래그(팬) 후 문명 선택 없음');
+      // 휠 줌 아웃 → fit 클램프
+      await page.mouse.wheel(0, 5000);
+      await page.waitForTimeout(260);
+      const camOut = await currentCam(page);
+      assertClose(camOut.z, cam0.fit, 1e-4, '휠 줌 아웃 fit 클램프');
+      assertClose(camOut.x, 84, 0.01, 'fit 복귀 x'); assertClose(camOut.y, 52, 0.01, 'fit 복귀 y');
+      assertEq(camOut.label, '100%', '줌 아웃 라벨');
+      // 키보드 + / - / F
+      await page.locator('#world-canvas').focus();
+      await page.keyboard.press('+'); await page.waitForTimeout(320);
+      const k1 = await currentCam(page);
+      assertClose(k1.z / cam0.fit, 1.25, 0.03, '+ 키 1회 줌');
+      await page.keyboard.press('+'); await page.waitForTimeout(320);
+      const k2 = await currentCam(page);
+      assertClose(k2.z / cam0.fit, 1.5625, 0.05, '+ 키 2회 줌');
+      await page.keyboard.press('-'); await page.waitForTimeout(320);
+      const k3 = await currentCam(page);
+      assertClose(k3.z / cam0.fit, 1.25, 0.03, '- 키 줌');
+      await page.keyboard.press('f'); await page.waitForTimeout(200);
+      const k4 = await currentCam(page);
+      assertClose(k4.z, cam0.fit, 1e-6, 'F 전체보기 줌'); assertClose(k4.x, 84, 0.01, 'F x'); assertEq(k4.label, '100%', 'F 라벨');
+      // 버튼 + / - / 전체보기
+      await page.click('#btn-zoom-in'); await page.waitForTimeout(340);
+      const b1 = await currentCam(page);
+      assertClose(b1.z / cam0.fit, 1.25, 0.03, '+ 버튼 줌');
+      await page.click('#btn-zoom-out'); await page.waitForTimeout(340);
+      await page.click('#btn-zoom-out'); await page.waitForTimeout(340);
+      const b2 = await currentCam(page);
+      assertClose(b2.z, cam0.fit, 1e-4, '- 버튼 fit 클램프');
+      await page.click('#btn-zoom-in'); await page.waitForTimeout(340);
+      await page.click('#btn-reset-view'); await page.waitForTimeout(180);
+      const b3 = await currentCam(page);
+      assertClose(b3.z, cam0.fit, 1e-6, '전체보기 버튼 리셋');
+      assertClean(qa, 'MAP-01');
+      return { fit: +cam0.fit.toFixed(3), wheelRel: +(camWheel.z / cam0.fit).toFixed(2), panDeltaTiles: +Math.hypot(camPan.x - camWheel.x, camPan.y - camWheel.y).toFixed(2), keyPlusRel: +(k1.z / cam0.fit).toFixed(2) };
+    } finally { await s.close(); }
+  });
+
+  await test('MAP-02', '라벨 토글 — L 키/버튼, aria-pressed·캔버스 렌더 변화', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      await page.mouse.move(720, 20); await page.waitForTimeout(120);
+      const shotOn = await page.locator('#world-canvas').screenshot();
+      await page.locator('#world-canvas').focus();
+      await page.keyboard.press('l'); await page.waitForTimeout(220);
+      let st = await page.evaluate(() => ({ on: window.__worldflow.state.labelsOn, r: window.__worldflow.state.renderer.showLabels, pressed: document.getElementById('btn-labels').getAttribute('aria-pressed'), icon: document.querySelector('#btn-labels use')?.getAttribute('href') }));
+      assert(st.on === false && st.r === false && st.pressed === 'false' && st.icon === '#i-eye-off', `L 키 라벨 끄기 실패: ${JSON.stringify(st)}`);
+      const shotOff = await page.locator('#world-canvas').screenshot();
+      assert(!shotOn.equals(shotOff), '라벨 끄기 후 캔버스 픽셀 변화 없음');
+      await shot(page, '19-desktop-labels-off.png');
+      await page.click('#btn-labels'); await page.waitForTimeout(220);
+      st = await page.evaluate(() => ({ on: window.__worldflow.state.labelsOn, r: window.__worldflow.state.renderer.showLabels, pressed: document.getElementById('btn-labels').getAttribute('aria-pressed'), icon: document.querySelector('#btn-labels use')?.getAttribute('href'), sr: document.getElementById('sr-announcer').textContent }));
+      assert(st.on === true && st.r === true && st.pressed === 'true' && st.icon === '#i-tag', `라벨 버튼 켜기 실패: ${JSON.stringify(st)}`);
+      assertClean(qa, 'MAP-02');
+      return { offScreenshotBytes: shotOff.length, onScreenshotBytes: shotOn.length, announcer: st.sr };
+    } finally { await s.close(); }
+  });
+
+  await test('SEL-01', '지도 클릭 — 문명 영토 선택, 같은 문명 재클릭 해제, 다른 문명 전환, 바다 클릭 해제', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      await page.mouse.move(720, 20);
+      const p0 = await clickTile(page, 'civ', { civId: 0 });
+      await page.waitForTimeout(380);
+      let st = await page.evaluate(() => ({
+        sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent,
+        civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden,
+        name: document.querySelector('#civ-view .civ-name')?.textContent || '', status: document.querySelector('#civ-view .civ-status-badge')?.textContent || '',
+        rSel: window.__worldflow.state.renderer.selectedCiv, legendSelected: document.querySelectorAll('#flow-legend .legend-chip.is-selected').length,
+      }));
+      assertEq(st.sel, 0, 'civ 0 선택'); assertEq(st.title, '문명 관찰', '패널 제목'); assert(st.civHidden === false && st.ovHidden === true, '문명 카드 표시'); assertEq(st.name, '베르단', '문명 카드 이름'); assertEq(st.status, '생존', '상태 배지'); assertEq(st.rSel, 0, '렌더러 선택'); assert(st.legendSelected >= 1, '차트 범례 선택 강조');
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '04-desktop-civ-selected.png');
+      // 같은 문명 영토 재클릭 → 선택 해제
+      await clickTile(page, 'civ', { civId: 0 }); await page.waitForTimeout(380);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden, rSel: window.__worldflow.state.renderer.selectedCiv }));
+      assert(st.sel === null && st.title === '세계 총람' && st.civHidden === true && st.ovHidden === false && st.rSel === null, `재클릭 해제 실패: ${JSON.stringify(st)}`);
+      // 다른 문명으로 전환 (civ1 → civ2)
+      await clickTile(page, 'civ', { civId: 1 }); await page.waitForTimeout(300);
+      await clickTile(page, 'civ', { civId: 2 }); await page.waitForTimeout(380);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, name: document.querySelector('#civ-view .civ-name')?.textContent || '', title: document.getElementById('overview-title').textContent }));
+      assert(st.sel === 2 && st.name === '칼리반' && st.title === '문명 관찰', `문명 전환 실패: ${JSON.stringify(st)}`);
+      // 바다 클릭 → 선택 해제
+      await clickTile(page, 'sea'); await page.waitForTimeout(380);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, ovHidden: document.getElementById('overview-view').hidden }));
+      assert(st.sel === null && st.title === '세계 총람' && st.ovHidden === false, `바다 클릭 해제 실패: ${JSON.stringify(st)}`);
+      assertClean(qa, 'SEL-01');
+      return { clickedTiles: { civ0: [p0.x, p0.y] } };
+    } finally { await s.close(); }
+  });
+
+  await test('SEL-02', '총람 순위 클릭 → 문명 선택·수도 포커스, 카드의 수도/도시/총람 버튼', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const first = await page.locator('#overview-view .rank-btn').first().evaluate((el) => ({ id: Number(el.dataset.civId), label: el.getAttribute('aria-label') }));
+      const geo = await page.evaluate(() => { const r = window.__worldflow.state.renderer; return { fit: r.fitZoom, W: r.W, H: r.H, vw: r.viewW, vh: r.viewH }; });
+      await page.locator('#overview-view .rank-btn').first().click();
+      await page.waitForTimeout(950);
+      const cam1 = await currentCam(page);
+      const civ1 = await page.evaluate((id) => { const c = window.__worldflow.sim.getCiv(id); return { capX: c.capitalX, capY: c.capitalY, name: c.name }; }, first.id);
+      const exp1 = clampCenter(civ1.capX + 0.5, civ1.capY + 0.5, geo.fit * 1.35, { ...geo, viewW: geo.vw, viewH: geo.vh });
+      assertEq(cam1.selected, first.id, '순위 클릭 선택');
+      assertClose(cam1.z / geo.fit, 1.35, 0.03, '순위 클릭 포커스 줌(1.35×)');
+      assertClose(cam1.x, exp1.x, 0.6, '순위 클릭 카메라 x(수도)'); assertClose(cam1.y, exp1.y, 0.6, '순위 클릭 카메라 y(수도)');
+      let st = await page.evaluate(() => ({ title: document.getElementById('overview-title').textContent, hidden: document.getElementById('civ-view').hidden, name: document.querySelector('#civ-view .civ-name')?.textContent || '' }));
+      assert(st.title === '문명 관찰' && st.hidden === false && st.name === civ1.name, `문명 카드 열림 실패: ${JSON.stringify(st)}`);
+      // 카드: 수도로 시선 이동
+      await page.click('#civ-view [data-action="focus-capital"]'); await page.waitForTimeout(950);
+      const cam2 = await currentCam(page);
+      const exp2 = clampCenter(civ1.capX + 0.5, civ1.capY + 0.5, geo.fit * 1.45, { ...geo, viewW: geo.vw, viewH: geo.vh });
+      assertClose(cam2.z / geo.fit, 1.45, 0.03, '수도 버튼 줌(1.45×)');
+      assertClose(cam2.x, exp2.x, 0.6, '수도 버튼 x'); assertClose(cam2.y, exp2.y, 0.6, '수도 버튼 y');
+      // 카드: 첫 도시 행 클릭 → 그 도시로 포커스 (1.6×)
+      const city = await page.locator('#civ-view .city-row').first().evaluate((el) => ({ x: Number(el.dataset.focusX), y: Number(el.dataset.focusY), name: el.querySelector('.city-name')?.textContent || '' }));
+      await page.locator('#civ-view .city-row').first().click(); await page.waitForTimeout(950);
+      const cam3 = await currentCam(page);
+      const exp3 = clampCenter(city.x + 0.5, city.y + 0.5, geo.fit * 1.6, { ...geo, viewW: geo.vw, viewH: geo.vh });
+      assertClose(cam3.z / geo.fit, 1.6, 0.04, '도시 행 포커스 줌(1.6×)');
+      assertClose(cam3.x, exp3.x, 0.6, '도시 행 포커스 x'); assertClose(cam3.y, exp3.y, 0.6, '도시 행 포커스 y');
+      assertEq(cam3.selected, first.id, '도시 포커스 후 선택 유지');
+      // 총람으로
+      await page.click('#civ-view .civ-actions [data-action="deselect"]'); await page.waitForTimeout(300);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden }));
+      assert(st.sel === null && st.title === '세계 총람' && st.civHidden === true && st.ovHidden === false, `총람 복귀 실패: ${JSON.stringify(st)}`);
+      assertClean(qa, 'SEL-02');
+      return { rankCiv: first.id, rankLabel: first.label, focusZoom: +(cam1.z / geo.fit).toFixed(2), cityFocus: city.name };
+    } finally { await s.close(); }
+  });
+
+  await test('SEL-03', '연대기 사건 클릭 → 지도 포커스(1.55×) + 관련 문명 선택 + 활성 표시', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const btn = page.locator('#chronicle-list .chron-btn').filter({ has: page.locator('.chron-civ') }).first();
+      const evId = await btn.evaluate((el) => el.dataset.eventId);
+      await btn.scrollIntoViewIfNeeded();
+      await btn.click();
+      await page.waitForTimeout(950);
+      const ev = await page.evaluate((id) => {
+        const wf = window.__worldflow; const sim = wf.sim; const e = sim.events.find((x) => String(x.id) === String(id));
+        if (!e) return null;
+        let x = Number.isFinite(Number(e.x)) ? Number(e.x) : null;
+        let y = Number.isFinite(Number(e.y)) ? Number(e.y) : null;
+        if ((x == null || y == null) && e.cityId != null) { const c = sim.getCity(e.cityId); if (c) { x = c.x; y = c.y; } }
+        const r = wf.state.renderer;
+        return { id: e.id, type: e.type, title: e.title, civId: e.civId, x, y, cam: { x: r.cam.x, y: r.cam.y, z: r.cam.zoom, fit: r.fitZoom, W: r.W, H: r.H, vw: r.viewW, vh: r.viewH }, sel: wf.state.selectedCivId, titleView: document.getElementById('overview-title').textContent, activeId: document.querySelector('#chronicle-list .chron-item.is-active')?.dataset.eventId || '', activeCount: document.querySelectorAll('#chronicle-list .chron-item.is-active').length };
+      }, evId);
+      assert(ev, '연대기 사건을 sim.events에서 찾지 못함');
+      assert(ev.civId != null, '선택한 연대기 사건에 civId 없음');
+      assertEq(ev.sel, ev.civId, '연대기 클릭 → 관련 문명 선택');
+      assertEq(ev.titleView, '문명 관찰', '문명 카드 열림');
+      assertEq(ev.activeCount, 1, '활성 연대기 항목 수');
+      assert(String(ev.activeId) === String(evId), '활성 항목 event id');
+      assert(ev.x != null && ev.y != null, '사건 좌표 없음');
+      assertClose(ev.cam.z / ev.cam.fit, 1.55, 0.03, '연대기 포커스 줌(1.55×)');
+      const exp = clampCenter(ev.x + 0.5, ev.y + 0.5, ev.cam.z, { W: ev.cam.W, H: ev.cam.H, viewW: ev.cam.vw, viewH: ev.cam.vh });
+      assertClose(ev.cam.x, exp.x, 0.7, '연대기 포커스 카메라 x');
+      assertClose(ev.cam.y, exp.y, 0.7, '연대기 포커스 카메라 y');
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '22-desktop-chronicle-focus.png');
+      assertClean(qa, 'SEL-03');
+      return { eventId: ev.id, type: ev.type, title: ev.title, civId: ev.civId, zoomRel: +(ev.cam.z / ev.cam.fit).toFixed(2) };
+    } finally { await s.close(); }
+  });
+
+  await test('CHRON-01', '연대기 필터 칩 — 분류 필터, 빈 상태, 전체 복귀, aria-pressed', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const read = () => page.evaluate(() => ({
+        active: document.querySelector('#chronicle-filters .chip.is-active')?.dataset.filter,
+        pressed: [...document.querySelectorAll('#chronicle-filters .chip')].filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.filter),
+        items: document.querySelectorAll('#chronicle-list .chron-item').length,
+        tags: [...document.querySelectorAll('#chronicle-list .chron-tag')].map((e) => e.textContent),
+        emptyHidden: document.getElementById('chronicle-empty').hidden,
+        emptyText: document.getElementById('chronicle-empty-text').textContent,
+        showingHidden: document.getElementById('chronicle-showing').hidden,
+        showingText: document.getElementById('chronicle-showing').textContent,
+        topYear: document.querySelector('#chronicle-list .chron-year')?.textContent || '',
+      }));
+      const initial = await read();
+      assert(initial.items > 5 && initial.showingHidden === true, '초기 전체 목록');
+      // 전쟁 — 초기(100년)에는 전쟁 0건이므로 빈 상태 확인
+      await page.click('#chronicle-filters .chip[data-filter="war"]'); await page.waitForTimeout(150);
+      const war = await read();
+      assertEq(war.active, 'war', '전쟁 필터 active'); assertEq(war.pressed.join(','), 'war', '전쟁 필터 aria-pressed');
+      assertEq(war.items, 0, '초기 전쟁 항목 수'); assertEq(war.emptyHidden, false, '빈 상태 표시'); assert(war.emptyText.includes('전쟁'), `빈 상태 문구: ${war.emptyText}`);
+      assertEq(war.showingHidden, false, 'showing 표시'); assert(war.showingText.includes('전쟁') && war.showingText.includes('0건'), `showing 문구: ${war.showingText}`);
+      // 재앙 — 재앙 항목만
+      await page.click('#chronicle-filters .chip[data-filter="disaster"]'); await page.waitForTimeout(150);
+      const dis = await read();
+      assert(dis.items > 0, '재앙 필터 항목 없음'); assert(dis.tags.every((t) => t === '재앙'), `재앙 필터에 다른 태그: ${[...new Set(dis.tags)]}`);
+      assertEq(dis.emptyHidden, true, '재앙 빈 상태 숨김');
+      // 번영 — 발견/도시/번영/탄생만
+      await page.click('#chronicle-filters .chip[data-filter="golden"]'); await page.waitForTimeout(150);
+      const gol = await read();
+      const allowed = new Set(['발견', '도시', '번영', '탄생']);
+      assert(gol.items > 0 && gol.tags.every((t) => allowed.has(t)), `번영 필터 태그 이상: ${[...new Set(gol.tags)]}`);
+      // 전체 복귀
+      await page.click('#chronicle-filters .chip[data-filter="all"]'); await page.waitForTimeout(150);
+      const all = await read();
+      assertEq(all.active, 'all', '전체 복귀'); assertEq(all.items, initial.items, '전체 항목 수 복원'); assertEq(all.showingHidden, true, 'showing 숨김'); assertEq(all.emptyHidden, true, '빈 상태 숨김');
+      assertClean(qa, 'CHRON-01');
+      return { initialItems: initial.items, warEmptyText: war.emptyText, disasterItems: dis.items, goldenItems: gol.items };
+    } finally { await s.close(); }
+  });
+
+  /* ── 섭리 5종 + 취소/부족 ─────────────────────────────────────────── */
+
+  await test('TOOL-01', '축복 — 도구 클릭→지도 클릭: 섭리 -18, 안정 +6·30년 지속, 토스트, 이벤트 +1, 이펙트', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      await page.click('.tool-btn[data-tool="bless"]');
+      // 힌트 배너 표시로 dock-hint가 opacity/visibility 트랜지션(0.25s)으로 사라질 때까지 대기 (헤드리스 프레임 지연 허용)
+      await page.waitForFunction(() => {
+        const el = document.getElementById('dock-hint');
+        return document.getElementById('map-stage').classList.contains('has-tool') && el && getComputedStyle(el).visibility === 'hidden';
+      }, null, { timeout: 1800 });
+      let st = await page.evaluate(() => ({
+        tool: window.__worldflow.state.activeTool, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'),
+        bannerHidden: document.getElementById('tool-banner').hidden, bannerTitle: document.getElementById('tool-banner-title').textContent,
+        bannerHint: document.getElementById('tool-banner-hint').textContent, hasTool: document.getElementById('map-stage').classList.contains('has-tool'),
+        cursor: window.__worldflow.state.renderer.canvas.style.cursor, dockHintVis: getComputedStyle(document.getElementById('dock-hint')).visibility,
+      }));
+      assert(st.tool === 'bless' && st.pressed === 'true' && st.bannerHidden === false && st.bannerTitle === '축복' && st.hasTool && st.cursor === 'crosshair' && st.dockHintVis === 'hidden', `도구 활성화 UI 이상: ${JSON.stringify(st)}`);
+      // 활성 도구 호버: 바다(무효) → 사유, 영토(유효) → 가능 안내
+      const sea = await findTilePoint(page, 'sea');
+      await page.mouse.move(sea.cx, sea.cy); await page.waitForTimeout(230);
+      let tip = await page.evaluate(() => ({ hidden: document.getElementById('map-tooltip').hidden, validClass: document.querySelector('#map-tooltip .tt-valid')?.className || '', text: document.querySelector('#map-tooltip .tt-valid')?.innerText || '' }));
+      assert(tip.hidden === false && tip.validClass.includes('is-bad') && tip.text.includes('문명의 영토'), `무효 타일 호버 안내 이상: ${JSON.stringify(tip)}`);
+      const pt = await findTilePoint(page, 'civ', { civId: 1 });
+      assert(pt, '축복 대상 타일을 찾지 못함');
+      await page.mouse.move(pt.cx, pt.cy); await page.waitForTimeout(230);
+      tip = await page.evaluate(() => ({ hidden: document.getElementById('map-tooltip').hidden, validClass: document.querySelector('#map-tooltip .tt-valid')?.className || '', text: document.querySelector('#map-tooltip .tt-valid')?.innerText || '' }));
+      assert(tip.hidden === false && tip.validClass.includes('is-ok') && tip.text.includes('축복'), `유효 타일 호버 안내 이상: ${JSON.stringify(tip)}`);
+      await shot(page, '05-desktop-tool-active.png');
+      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, version: sim.version }; });
+      await page.mouse.click(pt.cx, pt.cy);
+      await page.waitForTimeout(110);
+      const early = await page.evaluate(() => ({ kinds: window.__worldflow.state.renderer.effects.map((e) => e.kind), particles: window.__worldflow.state.renderer.particles.length }));
+      assert(early.kinds.includes('bless'), `축복 이펙트 미생성: ${JSON.stringify(early)}`);
+      assert(early.particles > 0, '축복 파티클 0');
+      await page.waitForTimeout(450);
+      await page.mouse.move(720, 20);
+      await shot(page, '23-desktop-bless-effect.png');
+      const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, version: sim.version, last: sim.events.at(-1), tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), cursor: wf.state.renderer.canvas.style.cursor }; });
+      assertClose(post.prov, pre.prov - 18, 1e-6, '섭리 차감(-18)');
+      assertClose(post.stab, Math.min(100, pre.stab + 6), 0.01, '안정 +6(클램프)');
+      assert(post.blessUntil >= post.year + 30 && post.blessUntil >= pre.blessUntil + 30, `축복 지속(_blessUntil) 이상: ${pre.blessUntil} → ${post.blessUntil} (year ${post.year})`);
+      assertEq(post.events, pre.events + 1, '이벤트 +1'); assertEq(post.last.type, 'intervene', '이벤트 type'); assert(post.last.civId === 1 && post.last.title.includes('축복'), '축복 이벤트 내용');
+      assert(post.tool === null && post.bannerHidden === true && post.pressed === 'false' && post.cursor === 'grab', `성공 후 도구 해제 UI 이상: ${JSON.stringify(post)}`);
+      const toasts = await toastsInfo(page);
+      const lastToast = toasts.at(-1);
+      assert(lastToast && lastToast.kind === 'success' && lastToast.role === 'status' && lastToast.msg.includes('솔바리아') && lastToast.msg.includes('30년'), `축복 토스트 이상: ${JSON.stringify(lastToast)}`);
+      assertClean(qa, 'TOOL-01');
+      return { preStab: +pre.stab.toFixed(2), postStab: +post.stab.toFixed(2), blessUntil: post.blessUntil, providence: { before: +pre.prov.toFixed(2), after: +post.prov.toFixed(2) }, earlyEffects: early, toast: lastToast };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-02', '계시 — 기술/문화/안정 상승·20년 황금기, 섭리 -30, 도구 해제·토스트', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(2); return { prov: sim.providence, tech: c.tech, culture: c.culture, stab: c.stability, golden: c.goldenAgeUntil, era: c.era, year: sim.year, events: sim.events.length }; });
+      await page.click('.tool-btn[data-tool="reveal"]'); await page.waitForTimeout(140);
+      const pt = await clickTile(page, 'civ', { civId: 2 });
+      await page.waitForTimeout(300);
+      const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(2); return { prov: sim.providence, tech: c.tech, culture: c.culture, stab: c.stability, golden: c.goldenAgeUntil, era: c.era, year: sim.year, events: sim.events.length, lastTypes: sim.events.slice(-3).map((e) => [e.type, e.title]), tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="reveal"]').getAttribute('aria-pressed'), fx: wf.state.renderer.effects.map((e) => e.kind) }; });
+      assertClose(post.prov, pre.prov - 30, 1e-6, '섭리 차감(-30)');
+      assert(post.tech > pre.tech + 20, `기술 상승 미흡: ${pre.tech} → ${post.tech}`);
+      assertClose(post.tech - pre.tech, 30 + pre.tech * 0.28, 1.5, '기술 상승 공식(30 + 28%)');
+      assert(post.culture >= Math.min(100, pre.culture + 17.5), `문화 +18 미반영: ${pre.culture} → ${post.culture}`);
+      assertClose(post.stab, Math.min(100, pre.stab + 8), 0.01, '안정 +8(클램프)');
+      assert(post.golden >= pre.year + 20, `20년 황금기 미설정: golden=${post.golden}, year=${pre.year}`);
+      assert(post.events >= pre.events + 1, '이벤트 미기록');
+      assert(post.lastTypes.some(([t, title]) => t === 'intervene' && title.includes('계시')), '계시 intervene 이벤트 없음');
+      assert(post.tool === null && post.bannerHidden === true && post.pressed === 'false', '도구 해제 실패');
+      assert(post.fx.includes('reveal'), '계시 시각효과 미생성');
+      const toasts = await toastsInfo(page); const lt = toasts.at(-1);
+      assert(lt && lt.kind === 'success' && lt.msg.includes('칼리반') && lt.msg.includes('계시'), `계시 토스트 이상: ${JSON.stringify(lt)}`);
+      assertClean(qa, 'TOOL-02');
+      return { tech: { before: +pre.tech.toFixed(1), after: +post.tech.toFixed(1) }, culture: { before: +pre.culture.toFixed(1), after: +post.culture.toFixed(1) }, goldenUntil: post.golden, eraChanged: post.era !== pre.era, eventsAdded: post.events - pre.events };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-03', '중재 — 2개 전선 동시 종료, 비전쟁 문명은 실패 토스트+도구 유지(차감/호출 없음)', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 400 });
+    try {
+      const { page, qa } = s;
+      // 스냅샷 분석으로 2개 이상 전선을 가진 문명이 존재하는 연도를 동적으로 찾는다(밸런스 변경 대응).
+      const setupYear = snapshotAnalysis?.milestones?.multiWar?.year ?? snapshotAnalysis?.milestones?.war?.year ?? 400;
+      await advanceSim(page, setupYear);
+      await page.waitForTimeout(300);
+      const pre = await page.evaluate(() => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        const pairs = sim.getWarPairs();
+        const counts = new Map();
+        for (const p of pairs) { counts.set(p.a, (counts.get(p.a) || 0) + 1); counts.set(p.b, (counts.get(p.b) || 0) + 1); }
+        const multi = [...counts.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ id, n }));
+        const single = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ id, n }));
+        const target = multi[0] || single[0] || null;
+        const nonWar = target ? (sim.getActiveCivs().find((c) => !c.wars.length && c.id !== target.id) || sim.getActiveCivs().find((c) => c.id !== target.id)) : null;
+        window.__qaPreEvents = sim.events.length;
+        window.__qaInterveneCalls = 0;
+        if (!sim.__qaWrapped) {
+          const orig = sim.intervene.bind(sim);
+          sim.intervene = (...args) => { window.__qaInterveneCalls += 1; return orig(...args); };
+          sim.__qaWrapped = true;
+        }
+        return { year: sim.year, prov: sim.providence, events: sim.events.length, wars: pairs, target, nonWarId: nonWar ? nonWar.id : null, targetName: target ? sim.getCiv(target.id).name : '' };
+      });
+      assert(pre.target && pre.target.n >= 2, `2개 이상 전선 문명을 찾지 못함(year ${pre.year}): ${JSON.stringify(pre.wars)}`);
+      assert(pre.nonWarId != null, '비전쟁 문명을 찾지 못함');
+      await page.click('.tool-btn[data-tool="peace"]'); await page.waitForTimeout(140);
+      // 비전쟁 문명 클릭
+      const ptNon = await clickTile(page, 'civ', { civId: pre.nonWarId });
+      await page.waitForTimeout(220);
+      const fail = await page.evaluate(() => { const wf = window.__worldflow; return { tool: wf.state.activeTool, prov: wf.sim.providence, wars: wf.sim.getWarPairs().length, calls: window.__qaInterveneCalls, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="peace"]').getAttribute('aria-pressed') }; });
+      assert(fail.tool === 'peace' && fail.bannerHidden === false && fail.pressed === 'true', `무효 클릭 후 도구 유지 실패: ${JSON.stringify(fail)}`);
+      assertClose(fail.prov, pre.prov, 1e-9, '무효 클릭 섭리 차감 없음'); assertEq(fail.wars, pre.wars.length, '무효 클릭 전쟁 수 유지'); assertEq(fail.calls, 0, '무효 클릭 intervene 미호출');
+      const failToasts = await toastsInfo(page); const ft = failToasts.at(-1);
+      assert(ft && ft.kind === 'error' && ft.role === 'alert' && ft.title === '중재' && ft.msg.includes('전쟁 중이 아닙니다'), `중재 실패 토스트 이상: ${JSON.stringify(ft)}`);
+      // 전쟁 문명 클릭
+      const ptWar = await clickTile(page, 'civ', { civId: pre.target.id });
+      await page.waitForTimeout(320);
+      const post = await page.evaluate((targetId) => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        return { prov: sim.providence, warsTotal: sim.getWarPairs().length, targetWars: sim.getCiv(targetId).wars.slice(), targetWarPairs: sim.getWarPairs().filter((p) => p.a === targetId || p.b === targetId).length, events: sim.events.length, newEvents: sim.events.slice(window.__qaPreEvents).map((e) => ({ type: e.type, title: e.title, importance: e.importance })), tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="peace"]').getAttribute('aria-pressed'), calls: window.__qaInterveneCalls, fx: wf.state.renderer.effects.map((e) => e.kind) };
+      }, pre.target.id);
+      assertEq(post.warsTotal, 0, '모든 전쟁 종료'); assertEq(post.targetWars.length, 0, '대상 문명 전쟁 배열 비움'); assertEq(post.targetWarPairs, 0, '대상 문명 관련 전쟁 0');
+      assertClose(post.prov, pre.prov - 16, 1e-6, '중재 비용(-16)');
+      assertEq(post.events, pre.events + 1 + pre.target.n, '중재 이벤트(섭리 1 + 종전 평화 이벤트 N)');
+      assert(post.newEvents[0].type === 'intervene' && post.newEvents[0].title.includes('중재'), `중재 intervene 이벤트 누락: ${JSON.stringify(post.newEvents[0])}`);
+      assertEq(post.newEvents.filter((e) => e.type === 'peace').length, pre.target.n, '종전 평화 이벤트 수');
+      assert(post.tool === null && post.bannerHidden === true && post.pressed === 'false', '성공 후 도구 해제'); assertEq(post.calls, 1, '성공 시 intervene 1회'); assert(post.fx.includes('peace'), '평화 이펙트 없음');
+      const toasts = await toastsInfo(page); const lt = toasts.at(-1);
+      assert(lt && lt.kind === 'success' && lt.msg.includes(pre.targetName) && lt.msg.includes(`${pre.target.n}건`), `중재 성공 토스트 이상: ${JSON.stringify(lt)}`);
+      assertClean(qa, 'TOOL-03');
+      return { warYear: pre.year, targetCiv: pre.targetName, warsBefore: pre.wars.length, endedWars: pre.target.n, nonWarCivId: pre.nonWarId, failToast: ft.msg, okToast: lt.msg };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-04', '재앙 — 도시 클릭: 인구 25~30%↓·안정 -16·10년 저하, 운석 이펙트, 섭리 -26, 토스트', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      // 안정이 너무 낮아 붕괴하지 않을 도시 선택 (초기 문명 0 소유 도시 우선)
+      const city = await page.evaluate(() => {
+        const sim = window.__worldflow.sim; const r = window.__worldflow.state.renderer; const canvas = document.getElementById('world-canvas'); const cr = canvas.getBoundingClientRect();
+        let best = null;
+        for (const c of sim.cities) {
+          if (!c || c.alive === false) continue;
+          const civ = sim.getCiv(c.ownerId);
+          if (!civ || !civ.alive) continue;
+          if (civ.stability < 45) continue;
+          const p = r.tileToScreen(c.x, c.y); const cx = cr.left + p.x; const cy = cr.top + p.y;
+          if (document.elementFromPoint(cx, cy) !== canvas) continue;
+          if (civ.id === 0) { best = { id: c.id, x: c.x, y: c.y, cx, cy, name: c.name, owner: c.ownerId }; break; }
+          if (!best) best = { id: c.id, x: c.x, y: c.y, cx, cy, name: c.name, owner: c.ownerId };
+        }
+        return best;
+      });
+      assert(city, '재앙 대상 도시를 찾지 못함');
+      const pre = await page.evaluate((id) => { const sim = window.__worldflow.sim; const c = sim.getCity(id); const civ = sim.getCiv(c.ownerId); return { pop: c.pop, stab: civ.stability, calUntil: c.calUntil, prov: sim.providence, events: sim.events.length, year: sim.year, civAlive: civ.alive, civName: civ.name }; }, city.id);
+      await page.click('.tool-btn[data-tool="calamity"]'); await page.waitForTimeout(140);
+      assertEq(await page.evaluate(() => window.__worldflow.state.activeTool), 'calamity', '재앙 도구 활성');
+      await page.mouse.click(city.cx, city.cy);
+      await page.waitForFunction(() => window.__worldflow.state.renderer.effects.some((e) => e.kind === 'meteor' && e.impacted === true), null, { timeout: 2200 });
+      await shot(page, '06-desktop-intervention-effect.png');
+      await page.waitForTimeout(150);
+      const post = await page.evaluate((id) => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCity(id); const civ = sim.getCiv(c.ownerId); return { pop: c.pop, stab: civ.stability, calUntil: c.calUntil, prov: sim.providence, events: sim.events.length, year: sim.year, civAlive: civ.alive, last: sim.events.at(-1), tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, fx: wf.state.renderer.effects.map((e) => e.kind), meteorImpacted: wf.state.renderer.effects.some((e) => e.kind === 'meteor' && e.impacted), particles: wf.state.renderer.particles.length }; }, city.id);
+      const ratio = post.pop / pre.pop;
+      assert(ratio >= 0.695 && ratio <= 0.755, `인구 감소율이 25~30% 범위 밖: ${((1 - ratio) * 100).toFixed(1)}% (${pre.pop.toFixed(1)}→${post.pop.toFixed(1)})`);
+      assertClose(post.stab, Math.max(0, pre.stab - 16), 0.01, '안정 -16(클램프)');
+      assertEq(post.calUntil, pre.year + 10, '10년 수용력 저하(calUntil)');
+      assertClose(post.prov, pre.prov - 26, 1e-6, '섭리 차감(-26)');
+      assertEq(post.events, pre.events + 1, '재앙 이벤트 +1'); assert(post.last.type === 'intervene' && post.last.title.includes('재앙'), '재앙 이벤트 제목/타입');
+      assert(post.tool === null && post.bannerHidden === true, '도구 해제');
+      assert(post.meteorImpacted === true && post.fx.includes('meteor') && post.particles > 20, `운석 이펙트/파티클 이상: ${JSON.stringify({ fx: post.fx, particles: post.particles })}`);
+      const toasts = await toastsInfo(page); const lt = toasts.at(-1);
+      assert(lt && lt.kind === 'success' && lt.title === '재앙' && lt.msg.includes(city.name), `재앙 토스트 이상: ${JSON.stringify(lt)}`);
+      assertClean(qa, 'TOOL-04');
+      return { city: city.name, owner: pre.civName, popBefore: Math.round(pre.pop), popAfter: Math.round(post.pop), popLossPct: +((1 - ratio) * 100).toFixed(1), stability: { before: +pre.stab.toFixed(1), after: +post.stab.toFixed(1) }, calUntil: post.calUntil, ateImpact: true };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-05', '씨앗 — 바다/소유지 무효 사유 토스트(차감 없음), 유효 무주지 클릭 → 새 문명 탄생(섭리 -40)', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      // 테스트 준비: 섭리 95로 충전(도구 5종을 연속 검증하기 위한 셋업; UI 새로고침)
+      await page.evaluate(() => { window.__worldflow.sim.providence = 95; window.__worldflow.refreshAll(); });
+      await page.waitForTimeout(180);
+      await page.click('.tool-btn[data-tool="seed"]'); await page.waitForTimeout(140);
+      const base = await page.evaluate(() => { const sim = window.__worldflow.sim; return { prov: sim.providence, civs: sim.civs.length, active: sim.getActiveCivs().length, events: sim.events.length, year: sim.year }; });
+      // 무효 1: 바다
+      const sea = await clickTile(page, 'sea'); await page.waitForTimeout(200);
+      let st = await page.evaluate(() => { const wf = window.__worldflow; return { tool: wf.state.activeTool, prov: wf.sim.providence, civs: wf.sim.civs.length, bannerHidden: document.getElementById('tool-banner').hidden }; });
+      assert(st.tool === 'seed' && st.bannerHidden === false && st.prov === base.prov && st.civs === base.civs, `바다 무효 클릭 후 상태 이상: ${JSON.stringify(st)}`);
+      let toasts = await toastsInfo(page); let lt = toasts.at(-1);
+      assert(lt && lt.kind === 'error' && lt.title === '씨앗' && lt.msg.includes('바다') && lt.msg.includes('육지'), `바다 무효 토스트 이상: ${JSON.stringify(lt)}`);
+      // 무효 2: 소유지
+      await clickTile(page, 'civ', { civId: 3 }); await page.waitForTimeout(200);
+      st = await page.evaluate(() => { const wf = window.__worldflow; return { tool: wf.state.activeTool, prov: wf.sim.providence, civs: wf.sim.civs.length }; });
+      assert(st.tool === 'seed' && st.prov === base.prov && st.civs === base.civs, `소유지 무효 클릭 후 상태 이상: ${JSON.stringify(st)}`);
+      toasts = await toastsInfo(page); lt = toasts.at(-1);
+      assert(lt && lt.kind === 'error' && lt.msg.includes('이미 문명이 차지한 땅'), `소유지 무효 토스트 이상: ${JSON.stringify(lt)}`);
+      // 유효 무주지: sim.getInterventionValidity('seed')로 탐색 후 실제 클릭
+      const pt = await findTilePoint(page, 'seedValid');
+      assert(pt, '유효한 씨앗 타일을 찾지 못함');
+      const validity = await page.evaluate(({ x, y }) => window.__worldflow.sim.getInterventionValidity('seed', { x, y }), pt);
+      assert(validity.ok === true, `선택 타일 유효성 재확인 실패: ${JSON.stringify(validity)}`);
+      await page.mouse.click(pt.cx, pt.cy); await page.waitForTimeout(420);
+      const post = await page.evaluate(({ x, y }) => { const wf = window.__worldflow; const sim = wf.sim; const nc = sim.civs[sim.civs.length - 1]; const got = sim.getCivAtTile(x, y); const cap = sim.getCity(nc.capitalCityId); return { prov: sim.providence, civs: sim.civs.length, active: sim.getActiveCivs().length, events: sim.events.length, year: sim.year, newCiv: { id: nc.id, name: nc.name, born: nc.bornYear, alive: nc.alive, capitalX: nc.capitalX, capitalY: nc.capitalY, capName: cap?.name || '' }, tileOwner: got && typeof got === 'object' ? got.id : got, tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, fx: wf.state.renderer.effects.map((e) => e.kind), lastEventTitles: sim.events.slice(-2).map((e) => `${e.type}:${e.title}`) }; }, pt);
+      assertEq(post.civs, base.civs + 1, '문명 수 +1'); assertEq(post.active, base.active + 1, '활성 문명 +1');
+      assert(post.newCiv.alive === true && post.newCiv.born === post.year, `새 문명 상태 이상: ${JSON.stringify(post.newCiv)}`);
+      assert(post.tileOwner === post.newCiv.id, '클릭한 타일이 새 문명 소유가 아님');
+      assert(post.newCiv.capitalX === pt.x && post.newCiv.capitalY === pt.y, `새 수도 위치(${post.newCiv.capitalX},${post.newCiv.capitalY}) ≠ 클릭 타일(${pt.x},${pt.y})`);
+      assertClose(post.prov, base.prov - 40, 1e-6, '섭리 차감(-40)');
+      assertEq(post.events, base.events + 2, '이벤트 +2(섭리+탄생)');
+      assert(post.lastEventTitles.some((s) => s.startsWith('intervene:씨앗')) && post.lastEventTitles.some((s) => s.startsWith('found:')), `이벤트 내용 이상: ${post.lastEventTitles}`);
+      assert(post.tool === null && post.bannerHidden === true, '도구 해제 실패'); assert(post.fx.includes('seed'), '씨앗 이펙트 없음');
+      toasts = await toastsInfo(page); lt = toasts.at(-1);
+      assert(lt && lt.kind === 'success' && lt.title === '씨앗' && lt.msg.includes(post.newCiv.name) && lt.msg.includes('태어났습니다'), `씨앗 성공 토스트 이상: ${JSON.stringify(lt)}`);
+      await page.waitForTimeout(260);
+      await page.mouse.move(720, 20);
+      await shot(page, '20-desktop-seed-born.png');
+      assertClean(qa, 'TOOL-05');
+      return { tile: [pt.x, pt.y], invalidToasts: { sea: '바다 사유', owned: '소유지 사유' }, newCiv: post.newCiv, providence: { before: base.prov, after: +post.prov.toFixed(2) }, eventsAdded: post.events - base.events };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-06', '섭리 부족 — 도구 클릭 시 안내 토스트, intervene 미호출/차감 없음, is-poor 표시', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      await page.evaluate(() => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        sim.providence = 10; wf.refreshAll();
+        window.__qaInterveneCalls = 0;
+        const orig = sim.intervene.bind(sim);
+        sim.intervene = (...args) => { window.__qaInterveneCalls += 1; return orig(...args); };
+      });
+      await page.waitForTimeout(260);
+      const ui = await page.evaluate(() => [...document.querySelectorAll('#tool-dock .tool-btn')].map((b) => ({ tool: b.dataset.tool, poorClass: b.classList.contains('is-poor'), poorAttr: b.dataset.poor || '', aria: b.getAttribute('aria-label') || '', disabled: b.disabled, opacity: getComputedStyle(b).opacity })));
+      assert(ui.length === 5 && ui.every((b) => b.poorClass && b.poorAttr === 'true' && b.aria.includes('섭리 부족') && b.disabled === false), `is-poor 표시 이상: ${JSON.stringify(ui)}`);
+      const provText = await page.evaluate(() => ({ cur: document.getElementById('providence-current').textContent, bar: document.getElementById('providence-bar').getAttribute('aria-valuenow') }));
+      assertEq(provText.cur, '10', '헤더 섭리 표시'); assertEq(provText.bar, '10', 'progressbar aria-valuenow');
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(220);
+      const st = await page.evaluate(() => { const wf = window.__worldflow; return { tool: wf.state.activeTool, prov: wf.sim.providence, calls: window.__qaInterveneCalls, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), ann: document.getElementById('sr-announcer').textContent }; });
+      assert(st.tool === null && st.bannerHidden === true && st.pressed === 'false', `섭리 부족 시 도구 활성화됨: ${JSON.stringify(st)}`);
+      assertEq(st.calls, 0, 'intervene 미호출'); assertEq(st.prov, 10, '섭리 차감 없음');
+      const toasts = await toastsInfo(page); const lt = toasts.at(-1);
+      assert(lt && lt.kind === 'warning' && lt.title === '섭리 부족' && lt.msg.includes('축복') && lt.msg.includes('18') && lt.msg.includes('10'), `섭리 부족 토스트 이상: ${JSON.stringify(lt)}`);
+      // 섭리 회복 시 is-poor 해제
+      await page.evaluate(() => { window.__worldflow.sim.providence = 80; window.__worldflow.refreshAll(); }); await page.waitForTimeout(220);
+      const ui2 = await page.evaluate(() => [...document.querySelectorAll('#tool-dock .tool-btn')].map((b) => ({ tool: b.dataset.tool, poorClass: b.classList.contains('is-poor'), poorAttr: b.dataset.poor || '', aria: b.getAttribute('aria-label') || '', opacity: getComputedStyle(b).opacity })));
+      assert(ui2.every((b) => !b.poorClass && b.poorAttr === '' && b.aria === ''), `섭리 회복 후 is-poor 미해제: ${JSON.stringify(ui2)}`);
+      assertClean(qa, 'TOOL-06');
+      return { poorButtons: ui.map((b) => b.tool), opacity: ui[0].opacity, warningToast: lt.msg, interveneCalls: st.calls };
+    } finally { await s.close(); }
+  });
+
+  await test('TOOL-07', '도구 취소 — 재클릭/Esc/취소 버튼/도움말 Esc 우선순위, 섭리 차감 없음', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const prov0 = await page.evaluate(() => window.__worldflow.sim.providence);
+      const state = () => page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: [...document.querySelectorAll('.tool-btn')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.tool), ann: document.getElementById('sr-announcer').textContent, helpHidden: document.getElementById('help-modal').hidden, prov: window.__worldflow.sim.providence }));
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(140);
+      assertEq((await state()).tool, 'bless', '축복 활성');
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(120);
+      let st = await state();
+      assert(st.tool === null && st.bannerHidden === true && st.pressed.length === 0, `재클릭 취소 실패: ${JSON.stringify(st)}`);
+      await page.click('.tool-btn[data-tool="reveal"]'); await page.waitForTimeout(120);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(140);
+      st = await state(); assert(st.tool === null && st.bannerHidden === true, `Esc 취소 실패: ${JSON.stringify(st)}`);
+      await page.click('.tool-btn[data-tool="seed"]'); await page.waitForTimeout(120);
+      await page.click('#btn-tool-cancel'); await page.waitForTimeout(140);
+      st = await state(); assert(st.tool === null && st.bannerHidden === true && st.pressed.length === 0, `취소 버튼 실패: ${JSON.stringify(st)}`);
+      // 도움말 우선순위: 도구 활성 → ? 로 도움말 → Esc 는 도움말만 닫고 도구 유지 → Esc 한 번 더 도구 취소
+      await page.click('.tool-btn[data-tool="peace"]'); await page.waitForTimeout(120);
+      await page.locator('#world-canvas').focus();
+      await page.keyboard.press('?'); await page.waitForTimeout(280);
+      st = await state(); assert(st.helpHidden === false && st.tool === 'peace', `도움말 열림 중 도구 상태 이상: ${JSON.stringify(st)}`);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(320);
+      st = await state(); assert(st.helpHidden === true && st.tool === 'peace' && st.bannerHidden === false, `Esc 1회에 도구까지 취소됨: ${JSON.stringify(st)}`);
+      await page.keyboard.press('Escape'); await page.waitForTimeout(160);
+      st = await state(); assert(st.tool === null && st.bannerHidden === true, `Esc 2회 도구 취소 실패: ${JSON.stringify(st)}`);
+      assertEq(st.prov, prov0, '취소 과정 섭리 변동 없음');
+      assertClean(qa, 'TOOL-07');
+      return { cancelPaths: ['재클릭', 'Esc', '#btn-tool-cancel', '도움말 Esc 후 도구 유지 → 재Esc'], announcer: st.ann };
+    } finally { await s.close(); }
+  });
+
+  /* ── 새 세계 / 도움말 / 차트 / 호버 ─────────────────────────────── */
+
+  await test('WORLD-01', '새 세계 — 로딩 오버레이→새 시드·연도 100·연대기/차트/선택 초기화·자동 재생·URL ?seed= 갱신', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      // 이전 세계 상태 만들기: 문명 선택 + 도구 활성 + 필터 변경
+      await page.locator('#overview-view .rank-btn').first().click(); await page.waitForTimeout(700);
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(140);
+      await page.click('#chronicle-filters .chip[data-filter="disaster"]'); await page.waitForTimeout(140);
+      const old = await page.evaluate(() => { const wf = window.__worldflow; window.__oldSim = wf.sim; window.__oldEvents = wf.sim.events; return { seed: wf.seed, simYear: wf.sim.year, selected: wf.state.selectedCivId, tool: wf.state.activeTool, filter: wf.state.ui.state.filter, events: wf.sim.events.length, href: location.href }; });
+      assert(old.selected != null && old.tool === 'bless' && old.filter === 'disaster', `새 세계 전 상태 준비 실패: ${JSON.stringify(old)}`);
+      await page.click('#btn-new-world');
+      await page.waitForFunction(() => { const wf = window.__worldflow; return wf.state.busy === true && !document.getElementById('map-loading').classList.contains('is-hidden'); }, null, { timeout: 1500 });
+      const during = await page.evaluate(() => ({ busy: window.__worldflow.state.busy, loadingHiddenClass: document.getElementById('map-loading').classList.contains('is-hidden'), loadingText: document.getElementById('map-loading-text').textContent, ariaBusy: document.getElementById('btn-new-world').getAttribute('aria-busy'), btnClass: document.getElementById('btn-new-world').className }));
+      assert(during.busy === true && during.loadingHiddenClass === false && during.loadingText.includes('새로운 세계') && during.ariaBusy === 'true' && during.btnClass.includes('is-busy'), `새 세계 로딩 상태 이상: ${JSON.stringify(during)}`);
+      await waitReady(page);
+      // 로딩 종료 직후 상태
+      const right = await page.evaluate(() => { const wf = window.__worldflow; return { seed: wf.seed, year: wf.sim.year, playing: wf.state.playing, activeTool: wf.state.activeTool, selected: wf.state.selectedCivId, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), ariaBusy: document.getElementById('btn-new-world').getAttribute('aria-busy'), simChanged: wf.sim !== window.__oldSim }; });
+      await page.waitForTimeout(450);
+      const after = await page.evaluate((oldSeed) => {
+        const wf = window.__worldflow; const st = wf.state; const sim = wf.sim;
+        const u = new URL(location.href);
+        const firstChronId = document.querySelector('#chronicle-list .chron-item')?.dataset.eventId || '';
+        const lastEv = sim.events[sim.events.length - 1];
+        return {
+          href: location.href, path: u.pathname, urlSeed: u.searchParams.get('seed'), seed: wf.seed, year: sim.year, playing: st.playing, activeTool: st.activeTool, selected: st.selectedCivId,
+          simChanged: sim !== window.__oldSim, oldEventsDetached: st.ui._eventsRef === sim.events && !sim.events.includes(window.__oldEvents[0]),
+          title: document.getElementById('overview-title').textContent, civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden,
+          filter: st.ui.state.filter, activeChip: document.querySelector('#chronicle-filters .chip.is-active')?.dataset.filter, showingHidden: document.getElementById('chronicle-showing').hidden,
+          bannerHidden: document.getElementById('tool-banner').hidden, pressedTools: document.querySelectorAll('.tool-btn[aria-pressed="true"]').length,
+          chartSimNew: st.chart.sim === sim, chartPoints: st.chart._geom?.N || 0, chartSelected: st.chart.selectedCivId,
+          chronTotal: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, firstChronId, lastEvId: String(lastEv?.id ?? ''),
+          overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '', toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })),
+          cam: { x: st.renderer.cam.x, y: st.renderer.cam.y, z: st.renderer.cam.zoom, fit: st.renderer.fitZoom, label: document.getElementById('zoom-level').textContent },
+          loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+        };
+      }, old.seed);
+      assert(after.simChanged && right.simChanged, '새 시뮬레이션 객체로 교체되지 않음');
+      assert(after.seed !== old.seed && Number.isInteger(after.seed), `새 시드가 이전과 같거나 정수가 아님: ${old.seed} → ${after.seed}`);
+      assertEq(after.path, REPO_PREFIX, '하위 경로 유지'); assertEq(after.urlSeed, String(after.seed), 'URL ?seed= 갱신'); assert(after.href.includes(`?seed=${after.seed}`), 'URL에 새 시드 반영');
+      assert(right.year >= 100 && right.year <= 102 && after.year >= 100 && after.year <= 104, `새 세계 초기 연도가 100 부근이 아님: right=${right.year}, after=${after.year}`);
+      assert(after.playing === true && right.playing === true, '새 세계 자동 재생 아님');
+      assert(after.activeTool === null && after.selected === null && after.pressedTools === 0 && after.bannerHidden === true, '도구/선택 초기화 실패');
+      assert(after.title === '세계 총람' && after.civHidden === true && after.ovHidden === false, '우측 패널 초기화 실패');
+      assert(after.filter === 'all' && after.activeChip === 'all' && after.showingHidden === true, '연대기 필터 초기화 실패');
+      assert(after.oldEventsDetached, '이전 세계 연대기 참조가 남아 있음');
+      assert(after.chartSimNew && after.chartPoints >= 100 && after.chartSelected === null, `차트 초기화 실패: ${JSON.stringify({ chartSimNew: after.chartSimNew, chartPoints: after.chartPoints, chartSelected: after.chartSelected })}`);
+      assert(after.chronTotal > 0 && after.chronDom > 0 && after.firstChronId === after.lastEvId, `연대기 초기화 이상: dom=${after.chronDom}, first=${after.firstChronId}, last=${after.lastEvId}`);
+      assertEq(after.overviewSeed, String(after.seed), '총람 시드 표시');
+      assert(after.toasts.some((t) => t.kind === 'info' && t.text.includes('새로운 세계') && t.text.includes(String(after.seed))), `새 세계 토스트 없음: ${JSON.stringify(after.toasts)}`);
+      assertClose(after.cam.z, after.cam.fit, 1e-6, '새 세계 카메라 줌=fit'); assertClose(after.cam.x, 84, 0.01, '새 세계 카메라 x'); assertClose(after.cam.y, 52, 0.01, '새 세계 카메라 y'); assertEq(after.cam.label, '100%', '새 세계 줌 라벨');
+      // 자동 재생 확인: 0.8초 후 연도 증가
+      const yA = after.year; await page.waitForTimeout(900);
+      const yB = await page.evaluate(() => window.__worldflow.sim.year);
+      assert(yB > yA, `새 세계 자동 재생 안 됨 (${yA}→${yB})`);
+      assertClean(qa, 'WORLD-01');
+      return { oldSeed: old.seed, newSeed: after.seed, url: after.href.replace(`http://127.0.0.1:${PORT}`, ''), duringLoading: during.loadingText, yearRightAfter: right.year, newChronTotal: after.chronTotal, chartPoints: after.chartPoints, autoPlayDelta: yB - yA };
+    } finally { await s.close(); }
+  });
+
+  await test('WORLD-02', '새 세계 연속 클릭(3연타) — busy 가드로 1회만 생성, 콘솔 오류 0', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const seed0 = await page.evaluate(() => window.__worldflow.seed);
+      const b = await page.locator('#btn-new-world').boundingBox();
+      const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      await page.mouse.click(cx, cy);
+      await page.mouse.click(cx, cy);
+      await page.mouse.click(cx, cy);
+      const during = await page.evaluate(() => ({ busy: window.__worldflow.state.busy, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden') }));
+      assert(during.busy === true && during.loadingHidden === false, `연타 중 busy/로딩 상태 이상: ${JSON.stringify(during)}`);
+      await waitReady(page);
+      await page.waitForTimeout(450);
+      const after = await page.evaluate(() => { const wf = window.__worldflow; return { seed: wf.seed, year: wf.sim.year, busy: wf.state.busy, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })), href: location.href, urlSeed: new URL(location.href).searchParams.get('seed') }; });
+      assert(after.seed !== seed0 && after.urlSeed === String(after.seed), `연타 후 시드/URL 이상: ${JSON.stringify({ seed0, ...after })}`);
+      assert(after.busy === false && after.loadingHidden === true && after.year >= 100 && after.year <= 104, `연타 후 최종 상태 이상: ${JSON.stringify(after)}`);
+      const newToasts = after.toasts.filter((t) => t.text.includes('새로운 세계'));
+      assert(newToasts.length === 1, `새 세계 토스트가 1개가 아님(중복 생성 의심): ${JSON.stringify(after.toasts)}`);
+      assert(!after.toasts.some((t) => t.kind === 'error'), `오류 토스트 발생: ${JSON.stringify(after.toasts)}`);
+      assertClean(qa, 'WORLD-02');
+      return { oldSeed: seed0, newSeed: after.seed, newWorldToasts: newToasts.length, during };
+    } finally { await s.close(); }
+  });
+
+  await test('HELP-01', '도움말 모달 — 열기/포커스 트랩/내부 스크롤 5개 도구 접근/Esc/배경 클릭/포커스 복귀', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      await page.click('#btn-help'); await page.waitForTimeout(380);
+      const open = await page.evaluate(() => {
+        const dlg = document.getElementById('help-dialog'); const body = document.getElementById('help-body'); const br = body.getBoundingClientRect(); const dr = dlg.getBoundingClientRect();
+        const tools = [...document.querySelectorAll('#help-tools .help-tool')].map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector('.help-tool-head strong')?.textContent, top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1), fullyVisibleOnOpen: r.top >= br.top - 0.5 && r.bottom <= br.bottom + 0.5, text: el.innerText.replace(/\n+/g, ' | ') }; });
+        return {
+          hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id,
+          role: dlg.getAttribute('role'), ariaModal: dlg.getAttribute('aria-modal'), labelledby: dlg.getAttribute('aria-labelledby'), describedby: dlg.getAttribute('aria-describedby'),
+          title: document.getElementById('help-title').textContent, body: { sh: body.scrollHeight, ch: body.clientHeight, st: body.scrollTop, top: +br.top.toFixed(1), bottom: +br.bottom.toFixed(1) }, dialog: { top: +dr.top.toFixed(1), bottom: +dr.bottom.toFixed(1), left: +dr.left.toFixed(1), right: +dr.right.toFixed(1) }, tools,
+        };
+      });
+      assert(open.hidden === false && open.appInert === true && open.active === 'btn-help-close', `모달 열기/포커스 이상: ${JSON.stringify(open)}`);
+      assert(open.role === 'dialog' && open.ariaModal === 'true' && open.labelledby === 'help-title' && open.describedby === 'help-lead', '모달 ARIA 속성 이상');
+      assertEq(open.tools.length, 5, '도움말 도구 카드 수'); assert(open.tools.every((t) => t.text.length > 10), '도움말 도구 설명 누락');
+      assertEq(open.tools.map((t) => t.name).join(','), '축복,계시,중재,재앙,씨앗', '도움말 도구 순서');
+      const hiddenToolsOnOpen = open.tools.filter((t) => !t.fullyVisibleOnOpen).map((t) => t.name);
+      metrics.helpInitial = { hiddenToolsOnOpen, tools: open.tools, body: open.body };
+      await shot(page, '09-desktop-help.png');
+      // 포커스 트랩: 8회 Tab + 3회 Shift+Tab 모두 dialog 내부
+      const seq = [];
+      for (let i = 0; i < 8; i += 1) { await page.keyboard.press('Tab'); seq.push(await page.evaluate(() => ({ id: document.activeElement.id || document.activeElement.tagName, inside: document.getElementById('help-dialog').contains(document.activeElement) }))); }
+      for (let i = 0; i < 3; i += 1) { await page.keyboard.press('Shift+Tab'); seq.push(await page.evaluate(() => ({ id: document.activeElement.id || document.activeElement.tagName, inside: document.getElementById('help-dialog').contains(document.activeElement), shift: true }))); }
+      assert(seq.every((x) => x.inside), `포커스가 모달 밖으로 이탈: ${JSON.stringify(seq)}`);
+      const ids = seq.map((x) => x.id);
+      assert(ids.includes('btn-help-close') && ids.includes('btn-help-done') && (ids.includes('help-body') || ids.includes('HELP-BODY')), `트랩 순환 요소 이상: ${ids.join(',')}`);
+      assert(!ids.includes('btn-new-world') && !ids.includes('world-canvas') && !ids.includes('btn-play'), `트랩 밖 요소에 포커스: ${ids.join(',')}`);
+      // 내부 스크롤(실제 휠)로 마지막 도구/단축키 접근
+      const br = open.body;
+      await page.mouse.move(720, 450);
+      await page.mouse.wheel(0, 1500); await page.waitForTimeout(350);
+      const scrolled = await page.evaluate(() => {
+        const body = document.getElementById('help-body'); const br = body.getBoundingClientRect(); const tools = [...document.querySelectorAll('#help-tools .help-tool')].map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector('.help-tool-head strong')?.textContent, top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1), visible: r.top >= br.top - 0.5 && r.bottom <= br.bottom + 0.5 }; });
+        const sg = document.querySelector('.shortcut-grid').getBoundingClientRect();
+        return { scrollTop: body.scrollTop, scrollHeight: body.scrollHeight, clientHeight: body.clientHeight, tools, shortcutVisible: sg.top >= br.top - 0.5 && sg.bottom <= br.bottom + 0.5, body: { top: +br.top.toFixed(1), bottom: +br.bottom.toFixed(1) } };
+      });
+      assert(scrolled.scrollTop > 100, `내부 스크롤 미동작: ${scrolled.scrollTop}`); assert(scrolled.tools.every((t) => t.visible), `스크롤 후 도구 카드가 온전히 보이지 않음: ${JSON.stringify(scrolled.tools)}`);
+      metrics.helpScrolled = scrolled;
+      await shot(page, '09b-desktop-help-bottom.png');
+      // Esc 닫기 + 포커스 복귀
+      await page.keyboard.press('Escape'); await page.waitForTimeout(360);
+      const closed = await page.evaluate(() => ({ hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id, isClosing: document.getElementById('help-modal').classList.contains('is-closing') }));
+      assert(closed.hidden === true && closed.appInert === false && closed.active === 'btn-help' && closed.isClosing === false, `Esc 닫기/포커스 복귀 이상: ${JSON.stringify(closed)}`);
+      // ? 키 열기 → 배경 클릭 닫기
+      await page.locator('#world-canvas').focus(); await page.keyboard.press('?'); await page.waitForTimeout(320);
+      assertEq(await page.evaluate(() => document.getElementById('help-modal').hidden), false, '? 키 열기');
+      const dr = await rectOf(page, '#help-dialog');
+      await page.mouse.click(40, 450); await page.waitForTimeout(340);
+      const closed2 = await page.evaluate(() => ({ hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id }));
+      assert(closed2.hidden === true && closed2.appInert === false && closed2.active === 'world-canvas', `배경 클릭 닫기/포커스 복귀 이상: ${JSON.stringify(closed2)}`);
+      // 다시 열고 '관찰 시작하기' 버튼으로 닫기
+      await page.click('#btn-help'); await page.waitForTimeout(300);
+      await page.click('#btn-help-done'); await page.waitForTimeout(340);
+      assertEq(await page.evaluate(() => document.getElementById('help-modal').hidden), true, '관찰 시작하기 닫기');
+      assertClean(qa, 'HELP-01');
+      return { hiddenToolsOnOpen, bodyScrollable: open.body.sh > open.body.ch, scrollTopAfterWheel: scrolled.scrollTop, focusCycle: [...new Set(ids)], focusRestored: closed.active };
+    } finally { await s.close(); }
+  });
+
+  await test('CHART-01', '차트 호버 — 연도/문명/비중 툴팁, 선택 문명 강조, 가장자리 클램프(컨테이너 내부 좌표)', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const before = await page.evaluate(() => document.getElementById('flow-canvas').toDataURL());
+      // 상위 인구 문명 선택(상위 4위 안 → 4행 툴팁)
+      const top = await page.evaluate(() => { const sim = window.__worldflow.sim; const active = sim.getActiveCivs().slice().sort((a, b) => b.pop - a.pop); return { id: active[0].id, name: active[0].name }; });
+      await page.click(`#overview-view .rank-btn[data-civ-id="${top.id}"]`); await page.waitForTimeout(900);
+      const after = await page.evaluate(() => document.getElementById('flow-canvas').toDataURL());
+      assert(before !== after, '선택 문명 강조 후 차트 캔버스 변화 없음');
+      const selInfo = await page.evaluate(() => ({ chartSelected: window.__worldflow.state.chart.selectedCivId, legendSelected: [...document.querySelectorAll('#flow-legend .legend-chip.is-selected .legend-name')].map((e) => e.textContent) }));
+      assertEq(selInfo.chartSelected, top.id, '차트 선택 문명 동기화'); assert(selInfo.legendSelected.includes(top.name), `범례 선택 강조 누락: ${JSON.stringify(selInfo)}`);
+      const fc = await page.locator('#flow-canvas').boundingBox();
+      const hoverAt = async (fx, fy) => {
+        await page.mouse.move(fc.x + fc.width * fx, fc.y + fc.height * fy);
+        await page.waitForTimeout(160);
+        return page.evaluate(() => {
+          const t = document.getElementById('flow-tooltip'); const tr = t.getBoundingClientRect(); const wr = document.getElementById('flow-wrap').getBoundingClientRect();
+          return { hidden: t.hidden, text: t.innerText, html: t.innerHTML, rows: [...t.querySelectorAll('.ft-row')].map((r) => ({ text: r.innerText.replace(/\n+/g, ' | '), selected: r.classList.contains('is-selected') })), rect: { left: +tr.left.toFixed(1), top: +tr.top.toFixed(1), right: +tr.right.toFixed(1), bottom: +tr.bottom.toFixed(1), w: +tr.width.toFixed(1), h: +tr.height.toFixed(1) }, wrap: { left: wr.left, top: wr.top, right: wr.right, bottom: wr.bottom }, inside: tr.left >= wr.left && tr.right <= wr.right && tr.top >= wr.top && tr.bottom <= wr.bottom, inViewport: tr.left >= 0 && tr.top >= 0 && tr.right <= innerWidth && tr.bottom <= innerHeight };
+        });
+      };
+      const center = await hoverAt(0.5, 0.5);
+      assert(center.hidden === false, '차트 툴팁 숨김');
+      assert(center.rows.length === 4, `기본 툴팁 행 수(4) 이상: ${center.rows.length}`);
+      assert(center.text.includes('총인구') && /제 \d+년/.test(center.text), `툴팁 헤더 이상: ${center.text.slice(0, 60)}`);
+      assert(center.rows.every((r) => /\d+%$/.test(r.text) && r.text.length > 4), `툴팁 행(문명/인구/비중) 형식 이상: ${JSON.stringify(center.rows)}`);
+      const selRows = center.rows.filter((r) => r.selected);
+      assertEq(selRows.length, 1, '선택 문명 툴팁 행 강조 수'); assert(selRows[0].text.includes(top.name), `선택 행 문명 불일치: ${JSON.stringify(selRows)}`);
+      assert(center.inside && center.inViewport, `중앙 툴팁이 컨테이너/뷰포트 밖: rect=${JSON.stringify(center.rect)} wrap=${JSON.stringify(center.wrap)}`);
+      await shot(page, '10-desktop-chart-hover.png');
+      const edgeResults = [];
+      for (const [fx, fy] of [[0.015, 0.25], [0.985, 0.25], [0.015, 0.75], [0.985, 0.75]]) {
+        const e = await hoverAt(fx, fy);
+        assert(e.hidden === false && e.inside && e.inViewport, `가장자리 툴팁 이탈 fx=${fx} fy=${fy}: rect=${JSON.stringify(e.rect)} wrap=${JSON.stringify(e.wrap)}`);
+        edgeResults.push({ fx, fy, rect: e.rect, inside: e.inside });
+      }
+      // 차트 밖으로 이동 → 숨김
+      await page.mouse.move(720, 20); await page.waitForTimeout(180);
+      assertEq(await page.evaluate(() => document.getElementById('flow-tooltip').hidden), true, '차트 밖 이동 후 툴팁 숨김');
+      assertClean(qa, 'CHART-01');
+      return { selected: top.name, rows: center.rows, centerRect: center.rect, wrap: center.wrap, edges: edgeResults, canvasChangedOnSelect: before !== after };
+    } finally { await s.close(); }
+  });
+
+  await test('CHART-02', '차트 — 상위 4위 밖 문명 선택 시 5행 툴팁도 컨테이너 안에 유지되어야 함', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const low = await page.evaluate(() => { const sim = window.__worldflow.sim; const active = sim.getActiveCivs().slice().sort((a, b) => a.pop - b.pop); return { id: active[0].id, name: active[0].name, pop: active[0].pop }; });
+      await page.click(`#overview-view .rank-btn[data-civ-id="${low.id}"]`); await page.waitForTimeout(900);
+      const fc = await page.locator('#flow-canvas').boundingBox();
+      await page.mouse.move(fc.x + fc.width * 0.985, fc.y + fc.height * 0.5); await page.waitForTimeout(200);
+      const t = await page.evaluate(() => {
+        const tip = document.getElementById('flow-tooltip'); const tr = tip.getBoundingClientRect(); const wr = document.getElementById('flow-wrap').getBoundingClientRect(); const tl = document.getElementById('timeline').getBoundingClientRect(); const stage = document.getElementById('map-stage').getBoundingClientRect();
+        return { hidden: tip.hidden, rows: tip.querySelectorAll('.ft-row').length, selectedRows: tip.querySelectorAll('.ft-row.is-selected').length, rect: { left: Math.round(tr.left), top: Math.round(tr.top), right: Math.round(tr.right), bottom: Math.round(tr.bottom), width: Math.round(tr.width), height: Math.round(tr.height) }, wrap: { left: Math.round(wr.left), top: Math.round(wr.top), right: Math.round(wr.right), bottom: Math.round(wr.bottom), height: Math.round(wr.height) }, timelineTop: Math.round(tl.top), stage: { top: Math.round(stage.top), bottom: Math.round(stage.bottom) }, insideWrap: tr.left >= wr.left - 0.5 && tr.right <= wr.right + 0.5 && tr.top >= wr.top - 0.5 && tr.bottom <= wr.bottom + 0.5, escapesAboveWrapPx: Math.max(0, Math.round(wr.top - tr.top)), overlapsStage: tr.top < stage.bottom && tr.bottom > stage.top && tr.left < stage.right && tr.right > stage.left, overlapsTimelineHeader: tr.top < wr.top, inViewport: tr.top >= 0 && tr.bottom <= innerHeight && tr.left >= 0 && tr.right <= innerWidth };
+      });
+      assert(t.hidden === false && t.rows === 5 && t.selectedRows === 1, `5행(선택 문명 추가) 툴팁 재현 실패: ${JSON.stringify(t)}`);
+      await shot(page, '10b-desktop-chart-tooltip-5rows.png');
+      metrics.chartTooltipLowCiv = { low, ...t };
+      assert(t.insideWrap, `툴팁(높이 ${t.rect.height}px)이 차트 컨테이너(높이 ${t.wrap.height}px) 위로 ${t.escapesAboveWrapPx}px 이탈해 타임라인 헤더/지도/우측 패널을 덮음 — rect=${JSON.stringify(t.rect)} wrap=${JSON.stringify(t.wrap)}`);
+      assertClean(qa, 'CHART-02');
+      return { lowCiv: low, rows: t.rows, rect: t.rect, wrap: t.wrap, escapesAboveWrapPx: t.escapesAboveWrapPx };
+    } finally { await s.close(); }
+  });
+
+  await test('CHART-03', '차트 사건 마커(장기 데이터) — importance 3 마커·호버 대사건 표시', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const targetYear = snapshotAnalysis?.milestones?.firstMajorChartYear ?? 420;
+      await syncUiAfterTick(page, targetYear); await page.waitForTimeout(500);
+      const info = await page.evaluate(() => { const c = window.__worldflow.state.chart; const sim = window.__worldflow.sim; const majors = (c._majorEvents || []).map((m) => ({ year: m.year, type: m.event?.type, title: m.event?.title })); const geom = c._geom; return { year: sim.year, historyLen: sim.history.length, geom: geom ? { N: geom.N, yearMax: geom.yearMax, yearMin: geom.yearMin, plot: { x: geom.plot.x, y: geom.plot.y, w: geom.plot.w, h: geom.plot.h } } : null, majorCount: majors.length, majors: majors.slice(0, 4), imp3: sim.events.filter((e) => (e.importance || 1) >= 3).length }; });
+      assertEq(info.year, targetYear, '동적 목표 연도 동기화'); assert(info.imp3 >= 4 && info.majorCount >= 3, `사건 마커 부족(year ${targetYear}): major=${info.majorCount}, imp3=${info.imp3}`);
+      assert(info.majors.every((m) => m.year >= 0 && m.year <= targetYear && m.type), '마커 데이터 이상');
+      // 첫 대사건 연도 위치로 호버 → 툴팁에 '대사건' 줄
+      const fc = await page.locator('#flow-canvas').boundingBox();
+      const targetX = fc.x + info.geom.plot.x + ((info.majors[0].year - info.geom.yearMin) / (info.geom.yearMax - info.geom.yearMin)) * info.geom.plot.w;
+      await page.mouse.move(targetX, fc.y + fc.height * 0.55); await page.waitForTimeout(220);
+      const tip = await page.evaluate(() => { const t = document.getElementById('flow-tooltip'); return { hidden: t.hidden, hasEvent: !!t.querySelector('.ft-event'), eventText: t.querySelector('.ft-event')?.innerText || '', textHead: t.innerText.slice(0, 80) }; });
+      assert(tip.hidden === false && tip.hasEvent && tip.eventText.includes('대사건'), `대사건 툴팁 줄 누락: ${JSON.stringify(tip)}`);
+      await shot(page, '22b-desktop-chart-markers.png');
+      assertClean(qa, 'CHART-03');
+      return { year: targetYear, majorCount: info.majorCount, imp3: info.imp3, firstMajors: info.majors.slice(0, 2), tooltipEvent: tip.eventText, historyLen: info.historyLen };
+    } finally { await s.close(); }
+  });
+
+  await test('HOVER-01', '지도 호버 툴팁 — 도시/문명/무주지/바다 정보, 스테이지 내부 좌표, 이탈 시 숨김', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const modes = ['city', 'civ', 'terrain', 'sea'];
+      const out = {};
+      for (const mode of modes) {
+        const pt = await findTilePoint(page, mode, mode === 'civ' ? { avoidCity: true } : {});
+        assert(pt, `${mode} 호버 타일 없음`);
+        await page.mouse.move(pt.cx, pt.cy); await page.waitForTimeout(260);
+        const tip = await page.evaluate(() => { const t = document.getElementById('map-tooltip'); const tr = t.getBoundingClientRect(); const sr = document.getElementById('map-stage').getBoundingClientRect(); return { hidden: t.hidden, text: t.innerText.replace(/\n+/g, ' | '), classNames: [...t.querySelectorAll('*')].map((e) => e.className).filter((c) => typeof c === 'string' && c.startsWith('tt-')).slice(0, 6), rect: { left: Math.round(tr.left), top: Math.round(tr.top), right: Math.round(tr.right), bottom: Math.round(tr.bottom) }, insideStage: tr.left >= sr.left - 0.5 && tr.right <= sr.right + 0.5 && tr.top >= sr.top - 0.5 && tr.bottom <= sr.bottom + 0.5, inViewport: tr.left >= 0 && tr.top >= 0 && tr.right <= innerWidth && tr.bottom <= innerHeight }; });
+        assert(tip.hidden === false, `${mode} 툴팁 숨김`);
+        assert(tip.insideStage && tip.inViewport, `${mode} 툴팁 위치 이탈: rect=${JSON.stringify(tip.rect)}`);
+        if (mode === 'city') assert(tip.text.includes('인구') && tip.text.includes('도시 연혁') && tip.text.includes('지형') && tip.text.includes('건설'), `도시 툴팁 내용 이상: ${tip.text}`);
+        if (mode === 'civ') assert(tip.text.includes('기질') && tip.text.includes('인구') && tip.text.includes('도시') && tip.text.includes('지형'), `문명 툴팁 내용 이상: ${tip.text}`);
+        if (mode === 'terrain') assert(tip.text.includes('무주지') && tip.text.includes('거주 적합도') && tip.text.includes('지형'), `지형 툴팁 내용 이상: ${tip.text}`);
+        if (mode === 'sea') assert(tip.text.includes('바다') && tip.text.includes('연안') || tip.text.includes('대양') || tip.text.includes('심해'), `바다 툴팁 내용 이상: ${tip.text}`);
+        if (mode === 'city') { await shot(page, '21-desktop-hover-tooltip.png'); }
+        out[mode] = { tile: [pt.x, pt.y], text: tip.text.slice(0, 110), rect: tip.rect };
+      }
+      // pointerleave → 숨김
+      await page.mouse.move(720, 20); await page.waitForTimeout(200);
+      assertEq(await page.evaluate(() => document.getElementById('map-tooltip').hidden), true, '스테이지 이탈 후 툴팁 숨김');
+      assertClean(qa, 'HOVER-01');
+      return out;
+    } finally { await s.close(); }
+  });
+
+  /* ── 전황 카드 / 멸망 카드 ──────────────────────────────────────── */
+
+  await test('WAR-01', '전쟁 중 문명 카드 — 전황 배지("전쟁 중 · N개 전선")와 상대·연차·우열 표시', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const setupYear = snapshotAnalysis?.milestones?.multiWar?.year ?? snapshotAnalysis?.milestones?.war?.year ?? 400;
+      await syncUiAfterTick(page, setupYear); await page.waitForTimeout(420);
+      const warInfo = await page.evaluate(() => { const sim = window.__worldflow.sim; const active = sim.getActiveCivs().map((c) => ({ id: c.id, name: c.name, wars: c.wars.length })).sort((a, b) => b.wars - a.wars); return { year: sim.year, pairs: sim.getWarPairs(), ranking: [...document.querySelectorAll('#overview-view .rank-btn')].map((b) => ({ id: b.dataset.civId, war: !!b.querySelector('.rank-war:not([hidden])'), label: b.getAttribute('aria-label') })), active }; });
+      const target = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getActiveCivs().slice().sort((a, b) => b.wars.length - a.wars.length)[0]; return c && c.wars.length > 0 ? { id: c.id, name: c.name, wars: sim.getWarsOf(c.id) } : null; });
+      assert(target, `전쟁 중 문명 없음(year ${warInfo.year}): ${JSON.stringify(warInfo.pairs)}`);
+      const row = warInfo.ranking.find((r) => r.id === String(target.id));
+      assert(row && row.war && row.label.includes('전쟁 중'), `순위 행 전쟁 표시 누락: ${JSON.stringify(row)}`);
+      await page.click(`#overview-view .rank-btn[data-civ-id="${target.id}"]`); await page.waitForTimeout(950);
+      const card = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent, badge: document.querySelector('#civ-view [data-f="badges"]')?.innerText || '', badgeCount: document.querySelectorAll('#civ-view .civ-badge').length, warsHidden: document.querySelector('#civ-view [data-f="warsBlock"]')?.hidden, warsCount: document.querySelector('#civ-view [data-f="warsCount"]')?.textContent || '', wars: [...document.querySelectorAll('#civ-view .civ-war')].map((li) => ({ name: li.querySelector('.civ-war-name')?.textContent, years: li.querySelector('.civ-war-years')?.textContent, state: li.querySelector('.civ-war-state')?.textContent, cls: li.querySelector('.civ-war-state')?.className || '', text: li.innerText.replace(/\n+/g, ' | ') })) }));
+      assertEq(card.sel, target.id, '전쟁 문명 선택'); assertEq(card.title, '문명 관찰', '카드 제목'); assertEq(card.name, target.name, '카드 이름');
+      assert(card.badge.includes('전쟁 중') && card.badge.includes(`${target.wars.length}개 전선`), `전황 배지 이상: ${card.badge}`);
+      assert(card.warsHidden === false && card.wars.length === target.wars.length && card.wars.length >= 1, `전쟁 목록 이상: ${JSON.stringify(card)}`);
+      assert(card.wars.every((w) => ['우세', '열세', '팽팽'].includes(w.state) && /\d+년째/.test(w.years) && w.name.length > 0), `전황 행 내용 이상: ${JSON.stringify(card.wars)}`);
+      if (target.wars.length >= 2) assert(card.wars.some((w) => w.cls.includes('is-winning')) || card.wars.some((w) => w.cls.includes('is-losing')), `우열 클래스 미표시: ${JSON.stringify(card.wars.map((w) => w.cls))}`);
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '27-desktop-war-card.png');
+      assertClean(qa, 'WAR-01');
+      return { year: warInfo.year, target: target.name, badge: card.badge, wars: card.wars.map((w) => `${w.name} ${w.years} ${w.state}`) };
+    } finally { await s.close(); }
+  });
+
+  await test('DEAD-01', '멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·"멸망함"·사유/연도, 사망 문명 연대기 클릭 가능', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const col = snapshotAnalysis?.milestones?.collapse;
+      assert(col && col.civId != null, '스냅샷 분석에서 첫 멸망 문명을 찾지 못함');
+      const target = { id: col.civId, name: col.name, diedYear: col.diedYear, preYear: Math.max(100, col.diedYear - 5), postYear: col.diedYear + 5 };
+      await syncUiAfterTick(page, target.preYear); await page.waitForTimeout(380);
+      const preInfo = await page.evaluate((id) => { const c = window.__worldflow.sim.getCiv(id); return { year: window.__worldflow.sim.year, alive: c.alive, name: c.name, diedYear: c.diedYear }; }, target.id);
+      assert(preInfo.alive === true && preInfo.year === target.preYear, `멸망 직전 상태 아님: ${JSON.stringify(preInfo)}`);
+      const pt = await clickTile(page, 'civ', { civId: target.id });
+      await page.waitForTimeout(420);
+      const aliveCard = await page.evaluate(() => ({ year: window.__worldflow.sim.year, alive: window.__worldflow.sim.getCiv(window.__worldflow.state.selectedCivId)?.alive, sel: window.__worldflow.state.selectedCivId, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, name: document.querySelector('#civ-view .civ-name')?.textContent }));
+      assert(aliveCard.alive === true && aliveCard.sel === target.id && aliveCard.status === '생존' && aliveCard.name === target.name, `멸망 직전 선택 실패: ${JSON.stringify(aliveCard)}`);
+      // 시간 경과(직접 틱) 후 UI 갱신 — 선택 문명이 죽어도 카드가 유지되는지
+      await page.evaluate((postYear) => { const s = window.__worldflow.sim; let g = 0; while (s.year < postYear && g++ < 100) s.tick(1); window.__worldflow.refreshAll(); }, target.postYear);
+      await page.waitForTimeout(450);
+      const dead = await page.evaluate((id) => { const sim = window.__worldflow.sim; const c = sim.getCiv(id); return { year: sim.year, alive: c.alive, diedYear: c.diedYear, cause: c.causeOfDeath, sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, viewHidden: document.getElementById('civ-view').hidden, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, statusClass: document.querySelector('#civ-view .civ-status-badge')?.className, isDeadClass: document.getElementById('civ-view').classList.contains('is-dead'), deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, deathText: document.querySelector('#civ-view [data-f="death"]')?.innerText.replace(/\n+/g, ' | '), life: document.querySelector('#civ-view [data-f="life"]')?.textContent, warsHidden: document.querySelector('#civ-view [data-f="warsBlock"]')?.hidden }; }, target.id);
+      assertEq(dead.alive, false, `제 ${target.diedYear}년 ${target.name} 멸망`); assertEq(dead.year, target.postYear, '후속 연도');
+      assertEq(dead.sel, target.id, '멸망 후에도 선택 유지'); assertEq(dead.title, '문명 관찰', '카드 제목 유지'); assertEq(dead.viewHidden, false, '카드 숨김 아님'); assertEq(dead.name, target.name, '카드 이름');
+      assert(dead.status === '멸망함' && dead.statusClass.includes('is-dead') && dead.isDeadClass, `멸망 배지/스타일 이상: ${JSON.stringify(dead)}`);
+      assert(dead.deathHidden === false && dead.deathText.includes('멸망함'), `멸망 사유/연도 표시 이상: ${dead.deathText}`);
+      assert(dead.life.includes('건국') && dead.life.includes('멸망'), `생몰 연도 표시 이상: ${dead.life}`);
+      if (Number.isFinite(dead.diedYear)) assert(dead.life.includes(String(dead.diedYear)) && dead.deathText.includes(String(dead.diedYear)), `멸망 연도(${dead.diedYear}) 미표시: life=${dead.life}, death=${dead.deathText}`);
+      assert(dead.warsHidden === true, '멸망 문명 전쟁 블록 숨김');
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '28-desktop-dead-civ-card.png');
+      // 연대기 재구축 후 실제 멸망 사건 버튼 클릭 → 사망 문명 카드 열림 + 포커스
+      await syncUiAfterTick(page, target.postYear); await page.waitForTimeout(420);
+      const ev = await page.evaluate((id) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === id); return e ? { id: e.id, year: e.year, title: e.title, x: e.x, y: e.y, inDom: !!document.querySelector(`#chronicle-list .chron-btn[data-event-id="${e.id}"]`) } : null; }, target.id);
+      assert(ev && ev.inDom, `멸망 연대기 항목이 DOM에 없음: ${JSON.stringify(ev)}`);
+      const btn = page.locator(`#chronicle-list .chron-btn[data-event-id="${ev.id}"]`);
+      await btn.scrollIntoViewIfNeeded(); await btn.click(); await page.waitForTimeout(950);
+      const viaChron = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom }));
+      assert(viaChron.sel === target.id && viaChron.title === '문명 관찰' && viaChron.name === target.name && viaChron.status === '멸망함' && viaChron.deathHidden === false, `사망 문명 연대기 클릭 실패: ${JSON.stringify(viaChron)}`);
+      assertClose(viaChron.z / viaChron.fit, 1.55, 0.04, '멸망 사건 포커스 줌');
+      assertClean(qa, 'DEAD-01');
+      return { target, aliveAtPre: aliveCard, diedAt: dead.diedYear, deathCause: dead.cause, status: dead.status, deathLine: dead.deathText, chronicleEvent: ev.title, chronClickCard: viaChron.status };
+    } finally { await s.close(); }
+  });
+}
+
+/* ── 3. 장기 실행 / 성능 / 안정성 ──────────────────────────────────────── */
+
+async function getHeapAndDom(context, page) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('HeapProfiler.collectGarbage');
+  await page.waitForTimeout(150);
+  const dom = await cdp.send('Memory.getDOMCounters');
+  const heap = await cdp.send('Runtime.getHeapUsage');
+  await cdp.detach().catch(() => {});
+  return { heapUsedMB: +(heap.usedSize / 1048576).toFixed(2), heapTotalMB: +(heap.totalSize / 1048576).toFixed(2), domNodes: dom.nodes, documents: dom.documents, jsEventListeners: dom.jsEventListeners };
+}
+async function listenerSet(context, page) {
+  const cdp = await context.newCDPSession(page);
+  const evalObj = async (expression) => (await cdp.send('Runtime.evaluate', { expression })).result.objectId;
+  const summarize = (list) => { const o = {}; for (const l of list || []) o[l.type] = (o[l.type] || 0) + 1; return o; };
+  const win = summarize((await cdp.send('DOMDebugger.getEventListeners', { objectId: await evalObj('window') })).listeners);
+  const doc = summarize((await cdp.send('DOMDebugger.getEventListeners', { objectId: await evalObj('document') })).listeners);
+  const canv = summarize((await cdp.send('DOMDebugger.getEventListeners', { objectId: await evalObj('document.getElementById("world-canvas")') })).listeners);
+  await cdp.detach().catch(() => {});
+  return { window: win, document: doc, canvas: canv };
+}
+
+async function testLongRunAndPerf() {
+  section('3. 장기 실행 / 성능 / 안정성');
+
+  await test('PERF-01', 'FPS 기준선(일시정지/1×/8×) — rAF 간격 샘플, 장기 정지 없음', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const sample = async (label, ms = 2500) => page.evaluate(async (dur) => {
+        const frames = [];
+        let last = performance.now();
+        let on = true;
+        const loop = (now) => { frames.push(now - last); last = now; if (on) requestAnimationFrame(loop); };
+        requestAnimationFrame(loop);
+        await new Promise((r) => setTimeout(r, dur));
+        on = false;
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        const f = frames.slice(1).sort((a, b) => a - b);
+        const sum = f.reduce((a, b) => a + b, 0);
+        return { frames: f.length, avgMs: +(sum / f.length).toFixed(2), fps: +(1000 / (sum / f.length)).toFixed(1), p50: +f[Math.floor(f.length * 0.5)].toFixed(1), p95: +f[Math.floor(f.length * 0.95)].toFixed(1), max: +f[f.length - 1].toFixed(1), over100: f.filter((x) => x > 100).length };
+      }, ms);
+      const paused = await sample('paused');
+      await page.click('#btn-play'); await page.waitForTimeout(150);
+      await page.click('.speed-btn[data-speed="1"]'); await page.waitForTimeout(120);
+      const oneX = await sample('1x');
+      await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(120);
+      const eightX = await sample('8x');
+      for (const [name, m] of [['paused', paused], ['1x', oneX], ['8x', eightX]]) {
+        assert(m.frames > 20 && m.fps >= 8, `${name} FPS 비정상: ${JSON.stringify(m)}`);
+        assert(m.max < 600, `${name} 프레임 600ms 이상 정지: ${m.max}ms`);
+      }
+      assertClean(qa, 'PERF-01');
+      metrics.fps = { paused, oneX, eightX, note: '헤드리스 Chrome + --disable-gpu 소프트웨어 래스터 환경. 일시정지 상태에서도 ~20fps 상한 → GPU 가속 실제 브라우저 수치는 별도 확인 필요' };
+      return metrics.fps;
+    } finally { await s.close(); }
+  });
+
+  let longPage = null;
+  let longState = null;
+  await test('LONG-01', '8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상), 전쟁/점령/시대/새 문명/멸망 이벤트·이펙트·연대기 DOM 상한', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500, timeout: 25000 });
+    const { page, qa, context } = s;
+    longPage = page; longState = s;
+    await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(120);
+    assertEq(await page.evaluate(() => ({ speed: window.__worldflow.state.speed, playing: window.__worldflow.state.playing })).then((x) => `${x.speed}/${x.playing}`), '8/true', '8× 재생 시작');
+    await page.evaluate(() => {
+      window.__qaFrames = [];
+      window.__qaSampling = true;
+      let last = performance.now();
+      const loop = (now) => { window.__qaFrames.push(now - last); last = now; if (window.__qaSampling) requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+    });
+    const runStart = Date.now();
+    const start = await page.evaluate(() => ({ year: window.__worldflow.sim.year, events: window.__worldflow.sim.events.length }));
+    let t20 = null; let firstWar = null; let firstCollapse = null; let warShot = false; let collapseShot = false;
+    let lastSample = null; let breakReason = '';
+    // 22초 표본(15~25초 범위)을 포함하되, 첫 멸망 이펙트와 핵심 이벤트(전쟁·점령·시대·탄생·멸망)가 모두 관찰될 때까지 최대 55초까지 연장한다.
+    while (Date.now() - runStart < 70000) {
+      await page.waitForTimeout(170);
+      const elapsed = (Date.now() - runStart) / 1000;
+      const cur = await page.evaluate(() => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        const types = {}; for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
+        return { year: sim.year, wars: sim.getWarPairs(), dead: sim.civs.filter((c) => !c.alive).map((c) => ({ id: c.id, name: c.name, diedYear: c.diedYear })), active: sim.getActiveCivs().length, events: sim.events.length, types, fx: wf.state.renderer.effects.map((e) => e.kind), chronDom: document.querySelectorAll('#chronicle-list .chron-item').length };
+      });
+      lastSample = cur;
+      if (!firstWar && cur.wars.length > 0) {
+        firstWar = { elapsed: +elapsed.toFixed(2), year: cur.year, wars: cur.wars.map((w) => `${w.a}-${w.b}`) };
+        await page.waitForTimeout(110);
+        await shot(page, '08-desktop-war-or-collapse.png');
+        warShot = true;
+      }
+      if (!firstCollapse && cur.dead.length > 0) {
+        firstCollapse = { elapsed: +elapsed.toFixed(2), year: cur.year, dead: cur.dead };
+        await page.waitForTimeout(170);
+        await shot(page, '08b-desktop-collapse.png');
+        collapseShot = true;
+      }
+      if (!t20 && elapsed >= 22.0) {
+        t20 = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; return { year: sim.year, elapsedInPage: +(performance.now() / 1000).toFixed(1), active: sim.getActiveCivs().length, events: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chartMarkers: (wf.state.chart._majorEvents || []).length, wars: sim.getWarPairs().length }; });
+        t20.elapsedWall = +elapsed.toFixed(2);
+      }
+      const coreOk = ['war', 'conquest', 'era', 'found', 'collapse'].every((t) => (cur.types[t] || 0) > 0);
+      if (elapsed >= 24.5 && collapseShot && coreOk) { breakReason = 'all-observed'; break; }
+      if (elapsed >= 55) { breakReason = '55s-cap'; break; }
+    }
+    // 일시정지 (실제 버튼 클릭)
+    await pauseViaUI(page); await page.waitForTimeout(250);
+    const end = await page.evaluate(() => {
+      window.__qaSampling = false;
+      const wf = window.__worldflow; const sim = wf.sim;
+      const frames = (window.__qaFrames || []).slice(3).sort((a, b) => a - b);
+      const sum = frames.reduce((a, b) => a + b, 0);
+      const types = {};
+      for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
+      const chronItems = [...document.querySelectorAll('#chronicle-list .chron-item')];
+      const topChron = chronItems[0];
+      return {
+        year: sim.year, events: sim.events.length, types, active: sim.getActiveCivs().length, totalCivs: sim.civs.length,
+        dead: sim.civs.filter((c) => !c.alive).map((c) => ({ id: c.id, name: c.name, diedYear: c.diedYear, cause: c.causeOfDeath })),
+        historyLen: sim.history.length, chartYearMax: wf.state.chart._geom?.yearMax || null, chartMarkers: (wf.state.chart._majorEvents || []).length,
+        chronDom: chronItems.length, chronCountText: document.getElementById('chronicle-count').textContent, topChronYear: topChron?.querySelector('.chron-year')?.textContent || '', topChronTitle: topChron?.querySelector('.chron-title')?.textContent || '',
+        fps: frames.length ? { frames: frames.length, fps: +(1000 / (sum / frames.length)).toFixed(1), p50: +frames[Math.floor(frames.length * 0.5)].toFixed(1), p95: +frames[Math.floor(frames.length * 0.95)].toFixed(1), max: +frames[frames.length - 1].toFixed(1), over100: frames.filter((x) => x > 100).length } : null,
+        tool: wf.state.activeTool, selected: wf.state.selectedCivId, playing: wf.state.playing, speed: wf.state.speed, yearText: document.getElementById('year-number').textContent,
+      };
+    });
+    const elapsedTotal = +((Date.now() - runStart) / 1000).toFixed(2);
+    longState.longEnd = end;
+    metrics.longRun = { start, t20, delta20: t20 ? t20.year - start.year : null, yearRate20: t20 ? +((t20.year - start.year) / t20.elapsedWall).toFixed(2) : null, firstWar, firstCollapse, elapsedTotal, breakReason, end };
+    assert(t20, '22초 표본이 기록되지 않음');
+    assert(t20.elapsedWall >= 21.8 && t20.elapsedWall <= 24.5, `22초 표본 시각 이탈: ${t20.elapsedWall}s`);
+    const delta20 = t20.year - start.year;
+    assert(delta20 >= 240, `22초 표본 동안 연도 증가가 240년 미만: +${delta20}년 (${start.year}→${t20.year}, ${(delta20 / t20.elapsedWall).toFixed(1)}년/초)`);
+    assert(delta20 <= 460, `22초 표본 연도 증가가 비정상적으로 큼(폭주 의심): +${delta20}년`);
+    assert(firstWar && warShot, `실시간 8×에서 전쟁 이벤트 미관찰: ${JSON.stringify({ endYear: end.year, types: end.types })}`);
+    assert(firstCollapse && collapseShot, `실시간 8×에서 첫 멸망(이펙트) 미관찰: ${JSON.stringify({ endYear: end.year, elapsedTotal, last: lastSample })}`);
+    assert(end.year > firstCollapse.year, `멸망 후 종료 처리 이상: ${end.year} vs ${firstCollapse.year}`);
+    const missingCore = ['war', 'conquest', 'era', 'found', 'collapse'].filter((t) => !(end.types[t] > 0));
+    const social = ['peace', 'independence', 'golden'].filter((t) => end.types[t] > 0);
+    assert(missingCore.length === 0, `장기 실행 핵심 이벤트 종류 누락(${elapsedTotal}s, 제 ${end.year}년): ${missingCore.join(', ')} / 전체=${JSON.stringify(end.types)}`);
+    assert(social.length >= 2, `장기 실행 사회 이벤트 종류 부족: ${JSON.stringify(end.types)}`);
+    assert(end.totalCivs > 6, `새 문명 탄생 없음(totalCivs=${end.totalCivs})`);
+    assert(end.historyLen === end.year + 1 && end.chartYearMax === end.year, `역사/차트 길이 불일치: history=${end.historyLen}, year=${end.year}, chartMax=${end.chartYearMax}`);
+    assert(end.chartMarkers > 0, '차트 사건 마커 없음');
+    assert(end.chronDom <= 140 && end.chronDom > 0, `연대기 DOM 상한(140) 위반: ${end.chronDom}`);
+    assert(end.chronDom < end.events, `연대기 DOM 상한 작동 확인 불가: DOM=${end.chronDom}, 전체=${end.events}`);
+    assertEq(end.yearText, String(end.year), '헤더 연도 표시 = sim.year');
+    assert(end.tool === null && end.selected === null && end.playing === false, `장기 실행 종료 상태 이상: ${JSON.stringify({ tool: end.tool, selected: end.selected, playing: end.playing })}`);
+    assert(end.fps && end.fps.fps >= 8 && end.fps.max < 1200, `장기 실행 FPS/정지 이상: ${JSON.stringify(end.fps)}`);
+    assertClean(qa, 'LONG-01');
+    return { start, t20, delta20, yearRate20: +(delta20 / t20.elapsedWall).toFixed(2), firstWar, firstCollapse, elapsedTotal, breakReason, endYear: end.year, fps: end.fps, events: end.events, types: end.types, chronDom: end.chronDom, totalCivs: end.totalCivs, dead: end.dead.length };
+  });
+
+  await test('LONG-02', '1,200년 이상(합성 진행) — 1,301년 차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지', async () => {
+    assert(longPage && longState, 'LONG-01 페이지가 없어 후속 진행 불가');
+    const { page, qa, context } = longState;
+    // 종료 시점 1×로 변경(스크린샷 가독성)
+    await page.click('.speed-btn[data-speed="1"]'); await page.waitForTimeout(100);
+    const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; return { year: sim.year, events: sim.events.length }; });
+    const fast = await syncUiAfterTick(page, 1301);
+    await page.waitForTimeout(1000);
+    await page.mouse.move(720, 20); await page.waitForTimeout(100);
+    const heap = await getHeapAndDom(context, page);
+    const info = await page.evaluate(() => {
+      const wf = window.__worldflow; const sim = wf.sim; const c = wf.state.chart;
+      const types = {}; for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
+      return {
+        year: sim.year, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: sim.civs.filter((x) => !x.alive).length, events: sim.events.length, types,
+        historyLen: sim.history.length, chartN: c._geom?.N || 0, chartYearMin: c._geom?.yearMin, chartYearMax: c._geom?.yearMax, chartMarkers: (c._majorEvents || []).length, chartSelected: c.selectedCivId,
+        chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '',
+        chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chronCountText: document.getElementById('chronicle-count').textContent,
+        topChronYear: document.querySelector('#chronicle-list .chron-year')?.textContent || '', topChronTitle: document.querySelector('#chron-title')?.textContent || document.querySelector('#chronicle-list .chron-title')?.textContent || '',
+        overview: { civs: document.querySelector('[data-ov="civs"]')?.textContent, pop: document.querySelector('[data-ov="pop"]')?.textContent, cities: document.querySelector('[data-ov="cities"]')?.textContent, seed: document.querySelector('[data-ov="seed"]')?.textContent, rankRows: document.querySelectorAll('#overview-view .rank-item').length, warNote: document.querySelector('[data-ov="warNote"]')?.textContent },
+        era: document.getElementById('era-name').textContent, yearText: document.getElementById('year-number').textContent, yearLabel: document.getElementById('transport-year').textContent,
+        dev: { nodes: document.getElementsByTagName('*').length, chronItems: document.querySelectorAll('.chron-item').length },
+      };
+    });
+    metrics.lateGame = { preYear: pre.year, info, heap, hover: null, lateFps: null, card: null };
+    assertEq(fast.year, 1301, '합성 진행 목표 연도'); assertEq(info.year, 1301, 'sim.year'); assertEq(info.yearText, '1301', '헤더 연도'); assertEq(info.yearLabel, '제 1301년', '타임라인 연도');
+    assert(info.events > 250 && info.totalCivs > 6 && info.dead > 0 && info.active >= 1 && info.active <= 12, `1,301년 세계 상태 이상: ${JSON.stringify({ events: info.events, totalCivs: info.totalCivs, dead: info.dead, active: info.active })}`);
+    assert(['war', 'conquest', 'era', 'peace', 'independence', 'collapse', 'found', 'golden'].every((t) => (info.types[t] || 0) > 0), `누적 이벤트 종류 누락: ${JSON.stringify(info.types)}`);
+    assertEq(info.historyLen, 1302, '역사 스냅샷 수(0..1301)');
+    assert(info.chartN === 1302 && info.chartYearMax === 1301 && info.chartMarkers > 0, `차트 1,302점/마커 이상: ${JSON.stringify({ chartN: info.chartN, max: info.chartYearMax, markers: info.chartMarkers })}`);
+    assert(info.chartLabel.includes('제 1301년') && info.chartLabel.includes('생존 문명'), `차트 aria-label 미갱신: ${info.chartLabel.slice(0, 80)}`);
+    assertEq(info.chronDom, 70, '재구축 연대기 DOM 수(INITIAL_CHRONICLE=70, ≤140)');
+    assertEq(info.chronCountText, `총 ${info.events.toLocaleString('ko-KR')}건`, '연대기 총 건수 표기');
+    assertEq(info.overview.civs, String(info.active), '총람 생존 문명'); assertEq(info.overview.rankRows, info.active, '총람 순위 행 수'); assertEq(info.overview.seed, '70417', '총람 시드');
+    assert(heap.heapUsedMB < 120, `1,301년 힙 사용량 과다: ${heap.heapUsedMB}MB`);
+    await shot(page, '07-desktop-late-game.png');
+    // 1,301년 차트 호버
+    const fc = await page.locator('#flow-canvas').boundingBox();
+    await page.mouse.move(fc.x + fc.width * 0.72, fc.y + fc.height * 0.5); await page.waitForTimeout(230);
+    const hover = await page.evaluate(() => { const t = document.getElementById('flow-tooltip'); const tr = t.getBoundingClientRect(); const wr = document.getElementById('flow-wrap').getBoundingClientRect(); return { hidden: t.hidden, rows: t.querySelectorAll('.ft-row').length, text: t.innerText.replace(/\n+/g, ' | ').slice(0, 140), hasEventLine: !!t.querySelector('.ft-event'), rect: { top: Math.round(tr.top), bottom: Math.round(tr.bottom), height: Math.round(tr.height) }, wrap: { top: Math.round(wr.top), bottom: Math.round(wr.bottom), height: Math.round(wr.height) }, insideWrap: tr.left >= wr.left && tr.right <= wr.right && tr.top >= wr.top && tr.bottom <= wr.bottom, inViewport: tr.left >= 0 && tr.top >= 0 && tr.right <= innerWidth && tr.bottom <= innerHeight }; });
+    assert(hover.hidden === false && hover.rows >= 1 && /제 \d+년/.test(hover.text) && hover.text.includes('총인구'), `1,301년 차트 툴팁 이상: ${JSON.stringify(hover)}`);
+    assert(hover.inViewport, `1,301년 차트 툴팁이 뷰포트 밖: ${JSON.stringify(hover)}`);
+    assert(hover.insideWrap, `1,301년 차트 툴팁이 flow-wrap 밖으로 이탈(M-01 회귀): rect=${JSON.stringify(hover.rect)} wrap=${JSON.stringify(hover.wrap)}`);
+    await shot(page, '07b-desktop-late-chart-tooltip.png');
+    // 후반부 라벨 밀집(M-03): 배치 계획의 라벨 간/뷰포트 이탈 충돌 여부
+    const lateLabels = await page.evaluate(() => {
+      const r = window.__worldflow.state.renderer;
+      const plan = r._labelPlan;
+      if (!plan) return { available: false };
+      const rects = [
+        ...(plan.cityLabels || []).map((l) => ({ label: l.text, x: l.x, y: l.y, w: l.w, h: l.h })),
+        ...(plan.civNames || []).map((l) => ({ label: (l.chars || []).join(''), x: l.x, y: l.y, w: l.w, h: l.h })),
+      ];
+      const overlaps = [];
+      for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i], b = rects[j];
+        if (!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)) overlaps.push([a.label, b.label]);
+      }
+      const outOfView = rects.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.w > r.viewW + 0.5 || a.y + a.h > r.viewH + 0.5).map((a) => a.label);
+      return { available: true, total: rects.length, cityCount: (plan.cityLabels || []).length, civCount: (plan.civNames || []).length, overlapCount: overlaps.length, overlapSamples: overlaps.slice(0, 5), outOfViewCount: outOfView.length, outOfView: outOfView.slice(0, 5) };
+    });
+    assert(lateLabels.available && lateLabels.total > 0 && lateLabels.overlapCount === 0 && lateLabels.outOfViewCount === 0, `1,301년 지도 라벨 충돌/이탈: ${JSON.stringify(lateLabels)}`);
+    // 1,301년 차트 렌더 후 짧은 rAF 샘플
+    const lateFps = await page.evaluate(async () => { const fs = []; let last = performance.now(); let on = true; const loop = (now) => { fs.push(now - last); last = now; if (on) requestAnimationFrame(loop); }; requestAnimationFrame(loop); await new Promise((r) => setTimeout(r, 2000)); on = false; await new Promise((r) => requestAnimationFrame(() => r())); const f = fs.slice(1).sort((a, b) => a - b); const sum = f.reduce((a, b) => a + b, 0); return { frames: f.length, fps: +(1000 / (sum / f.length)).toFixed(1), p95: +f[Math.floor(f.length * 0.95)].toFixed(1), max: +f[f.length - 1].toFixed(1) }; });
+    assert(lateFps.fps >= 8 && lateFps.max < 600, `1,301년 렌더 FPS 이상: ${JSON.stringify(lateFps)}`);
+    metrics.lateGame.hover = hover; metrics.lateGame.lateFps = lateFps; metrics.lateGame.labels = lateLabels;
+    await page.mouse.move(720, 20);
+    // 1,301년 시점에서 순위 클릭 → 문명 카드도 정상인지
+    const aliveId = await page.evaluate(() => document.querySelector('#overview-view .rank-btn')?.dataset.civId);
+    await page.click(`#overview-view .rank-btn[data-civ-id="${aliveId}"]`); await page.waitForTimeout(900);
+    const card = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent || '', status: document.querySelector('#civ-view .civ-status-badge')?.textContent || '' }));
+    metrics.lateGame.card = card;
+    assert(String(card.sel) === String(aliveId) && card.title === '문명 관찰' && card.status === '생존', `1,301년 문명 카드 상호작용 실패: ${JSON.stringify(card)}`);
+    assertClean(qa, 'LONG-02');
+    metrics.lateGame = { ...metrics.lateGame, preYear: pre.year, info, heap, lateFps, hover, card };
+    return { year: info.year, active: info.active, totalCivs: info.totalCivs, dead: info.dead, events: info.events, historyLen: info.historyLen, chartN: info.chartN, chartMarkers: info.chartMarkers, chronDom: info.chronDom, heapUsedMB: heap.heapUsedMB, domNodes: heap.domNodes, lateFps, hover: { rows: hover.rows, text: hover.text.slice(0, 70) } };
+  });
+
+  await test('PERF-02', '새 세계 5회 연속 생성 — 힙/DOM/리스너 안정, 누수 징후 없음, 오류 0', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
+    try {
+      const { page, qa, context } = s;
+      const baseline = await getHeapAndDom(context, page);
+      const baseListeners = await listenerSet(context, page);
+      const seq = [];
+      for (let i = 1; i <= 5; i += 1) {
+        const prevSeed = await page.evaluate(() => window.__worldflow.seed);
+        await page.click('#btn-new-world');
+        await waitReady(page);
+        await page.waitForTimeout(260);
+        const st = await page.evaluate(() => ({ seed: window.__worldflow.seed, year: window.__worldflow.sim.year, playing: window.__worldflow.state.playing, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), busy: window.__worldflow.state.busy }));
+        assert(st.seed !== prevSeed && st.loadingHidden && !st.busy && st.playing, `새 세계 #${i} 상태 이상: ${JSON.stringify(st)}`);
+        const mem = await getHeapAndDom(context, page);
+        seq.push({ i, seed: st.seed, year: st.year, ...mem });
+      }
+      const afterListeners = await listenerSet(context, page);
+      await page.waitForTimeout(4400);
+      const settled = await getHeapAndDom(context, page);
+      const settledState = await page.evaluate(() => ({ toasts: document.querySelectorAll('.toast').length, seed: window.__worldflow.seed, year: window.__worldflow.sim.year, playing: window.__worldflow.state.playing }));
+      // 리스너: window/document/canvas 각 타입별 개수 동일해야 함
+      const sameListeners = JSON.stringify(baseListeners) === JSON.stringify(afterListeners);
+      assert(sameListeners, `전역/캔버스 리스너 집합 변화: ${JSON.stringify(baseListeners)} → ${JSON.stringify(afterListeners)}`);
+      const heapMax = Math.max(...seq.map((x) => x.heapUsedMB));
+      const heapMin = Math.min(...seq.map((x) => x.heapUsedMB));
+      assert(heapMax - baseline.heapUsedMB < 14, `새 세계 5회 후 힙 증가 과다: ${baseline.heapUsedMB}MB → 최대 ${heapMax}MB`);
+      assert(heapMax - heapMin < 5, `새 세계마다 힙이 누적 증가: ${seq.map((x) => x.heapUsedMB).join('→')}MB`);
+      assert(settled.heapUsedMB <= heapMax + 1.5, `정착 후 힙 증가: max ${heapMax}MB → ${settled.heapUsedMB}MB`);
+      assert(seq.every((x) => x.domNodes > 1800 && x.domNodes < 6500), `DOM 노드 수 이상: ${seq.map((x) => x.domNodes).join(',')}`);
+      assert(settled.domNodes > 1800 && settled.domNodes < 6500, `정착 DOM 노드 수 이상: ${settled.domNodes}`);
+      assert(settledState.toasts === 0 && settledState.playing === true && settledState.year >= 100, `정착 상태 이상: ${JSON.stringify(settledState)}`);
+      assertClean(qa, 'PERF-02');
+      metrics.newWorlds = { baseline, seq, afterListeners, settled, settledState };
+      return { baseline, heapMB: seq.map((x) => x.heapUsedMB), domNodes: seq.map((x) => x.domNodes), settled, listenerSetsStable: sameListeners };
+    } finally { await s.close(); }
+  });
+
+  await test('PERF-03', '탭 숨김/복귀·메인스레드 2초 정지 후 연도 폭주 없음 (visibilitychange + dt 상한)', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(250);
+      const before = await page.evaluate(() => ({ year: window.__worldflow.sim.year, speed: window.__worldflow.state.speed, playing: window.__worldflow.state.playing, acc: window.__worldflow.state.accumulator }));
+      // 2초간 메인 스레드 정지(탭 정지/긴 프레임 재현) — 누적 폭주가 없어야 함(최대 프레임 dt 0.25초 → 4틱 + 여유)
+      const jump = await page.evaluate(() => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        const y0 = sim.year;
+        const t0 = performance.now();
+        while (performance.now() - t0 < 2000) { /* busy wait */ }
+        return { y0 };
+      });
+      await page.waitForTimeout(120);
+      const afterBlock = await page.evaluate(() => ({ year: window.__worldflow.sim.year, acc: window.__worldflow.state.accumulator }));
+      const deltaAfterBlock = afterBlock.year - jump.y0;
+      assert(deltaAfterBlock >= 0 && deltaAfterBlock <= 10, `2초 프레임 정지 후 연도 폭주: +${deltaAfterBlock}년 (8× 명목 2초=32년이면 폭주)`);
+      // visibilitychange 이벤트 시뮬레이션: hidden→visible 전환에서 accumulator/lastTime 리셋, 연도 폭주 없음
+      const vis = await page.evaluate(async () => {
+        const wf = window.__worldflow; const sim = wf.sim;
+        const origHidden = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
+        const origVis = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        const y0 = sim.year;
+        document.dispatchEvent(new Event('visibilitychange'));
+        const accAfterHide = wf.state.accumulator;
+        await new Promise((r) => setTimeout(r, 900));
+        const yHidden = sim.year;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        const accAfterShow = wf.state.accumulator;
+        await new Promise((r) => setTimeout(r, 70));
+        const yAfter70 = sim.year;
+        await new Promise((r) => setTimeout(r, 900));
+        const yAfter1s = sim.year;
+        if (origHidden) Object.defineProperty(document, 'hidden', origHidden);
+        if (origVis) Object.defineProperty(document, 'visibilityState', origVis);
+        return { y0, yHidden, accAfterHide, accAfterShow, yAfter70, yAfter1s, jumpOnShow70ms: yAfter70 - yHidden, jumpInNext900ms: yAfter1s - yAfter70 };
+      });
+      assert(Math.abs(vis.accAfterShow) < 1e-6, `복귀 시 accumulator 미리셋: ${vis.accAfterShow}`);
+      assert(vis.jumpOnShow70ms <= 6, `복귀 직후 연도 폭주: +${vis.jumpOnShow70ms}년`);
+      assert(vis.jumpInNext900ms >= 6 && vis.jumpInNext900ms <= 24, `복귀 후 0.9초 진행량 이상: +${vis.jumpInNext900ms}년`);
+      assertClean(qa, 'PERF-03');
+      return { before, deltaAfterBlock, blocked2sNominal: 32, vis, note: '헤드리스에서는 실제 백그라운드 탭 숨김이 재현되지 않아 2초 메인스레드 정지 + visibilitychange 이벤트로 대체 검증' };
+    } finally { await s.close(); }
+  });
+
+  // LONG-01/02에서 사용한 페이지 정리
+  try { if (longState) await longState.close(); } catch (e) { /* ignore */ }
+}
+
+/* ── 4. 반응형 / 모바일 / 접근성 / 시각 결함 ───────────────────────────── */
+
+async function measureLayout(page, opts = {}) {
+  return page.evaluate(({ includeBanner }) => {
+    const R = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { left: +r.left.toFixed(1), top: +r.top.toFixed(1), right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1), width: +r.width.toFixed(1), height: +r.height.toFixed(1) }; };
+    const visible = (el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05 && r.width > 0 && r.height > 0; };
+    const wf = window.__worldflow, sim = wf.sim, r = wf.state.renderer, canvas = document.getElementById('world-canvas'), cr = canvas.getBoundingClientRect();
+    // 실제로 보이는 도크 자식(힌트/도구 독)만 사용. includeBanner면 활성 도구 배너도 가림 요소로 포함.
+    const dockChildren = [...document.querySelectorAll('.dock-wrap > *')].filter(visible).map((el) => { const q = el.getBoundingClientRect(); return { cls: el.className, left: q.left, top: q.top, right: q.right, bottom: q.bottom }; });
+    const occluders = dockChildren.slice();
+    const bannerEl = document.getElementById('tool-banner');
+    if (includeBanner && bannerEl && visible(bannerEl)) {
+      const q = bannerEl.getBoundingClientRect();
+      occluders.push({ cls: 'tool-banner', left: q.left, top: q.top, right: q.right, bottom: q.bottom });
+    }
+    const inDock = (x, y) => occluders.some((d) => x >= d.left && x <= d.right && y >= d.top && y <= d.bottom);
+    let owned = 0, coveredOwned = 0, land = 0, coveredLand = 0;
+    for (let y = 0; y < 104; y += 1) for (let x = 0; x < 168; x += 1) {
+      const p = r.tileToScreen(x, y); const cx = cr.left + p.x, cy = cr.top + p.y;
+      if (cx < cr.left || cx > cr.right || cy < cr.top || cy > cr.bottom) continue;
+      const own = sim.tileOwner[y * 168 + x];
+      if (wf.state.world.land[y * 168 + x]) { land += 1; if (inDock(cx, cy)) coveredLand += 1; }
+      if (own >= 0) { owned += 1; if (inDock(cx, cy)) coveredOwned += 1; }
+    }
+    const citiesUnderDock = [];
+    sim.cities.forEach((c) => {
+      if (!c || c.alive === false) return;
+      const p = r.tileToScreen(c.x, c.y); const cx = cr.left + p.x, cy = cr.top + p.y;
+      if (cx >= cr.left && cx <= cr.right && cy >= cr.top && cy <= cr.bottom && inDock(cx, cy)) {
+        const civ = sim.getCiv(c.ownerId);
+        citiesUnderDock.push({ name: c.name, owner: civ?.name || '', ownerId: c.ownerId, capital: civ && civ.capitalCityId === c.id, x: Math.round(cx), y: Math.round(cy) });
+      }
+    });
+    // 월드 경계는 카메라 기준으로 정확히 계산한다(비대칭 inset에서 cam.x/cam.y가 월드 중심에서 이동하므로
+    // 과거 "화면 중심 ± W*z/2" 공식은 부정확). _worldToScreen(0,0) = (0 - cam.x)*z + viewW/2.
+    const z = r.cam.zoom || 0;
+    const wl = cr.left + r.viewW / 2 - r.cam.x * z;
+    const wt = cr.top + r.viewH / 2 - r.cam.y * z;
+    const world = { left: +wl.toFixed(1), right: +(wl + r.W * z).toFixed(1), top: +wt.toFixed(1), bottom: +(wt + r.H * z).toFixed(1) };
+    world.width = +(world.right - world.left).toFixed(1); world.height = +(world.bottom - world.top).toFixed(1);
+    const worldOccluderHits = occluders.filter((d) => !(world.right <= d.left || d.right <= world.left || world.bottom <= d.top || d.bottom <= world.top)).map((d) => d.cls);
+    // 상호작용 컨트롤: 뷰포트 내, 최소 24px, 자신의 박스에 라벨이 잘리지 않고, 중심 hit-test 가능
+    const controls = ['#btn-play', '.speed-btn[data-speed="1"]', '.speed-btn[data-speed="8"]', '.tool-btn[data-tool="bless"]', '.tool-btn[data-tool="seed"]', '#btn-zoom-in', '#btn-zoom-out', '#btn-reset-view', '#btn-labels', '#btn-help', '#btn-new-world'];
+    const controlInfo = {};
+    const problems = [];
+    for (const sel of controls) {
+      const el = document.querySelector(sel);
+      if (!el || !visible(el)) { problems.push(`${sel}: not visible`); continue; }
+      const q = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      const insideViewport = q.left >= -0.5 && q.top >= -0.5 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5;
+      const labelClipped = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+      const hitOk = hit && (hit === el || el.contains(hit));
+      controlInfo[sel] = { w: +q.width.toFixed(1), h: +q.height.toFixed(1), insideViewport, hitOk, labelClipped };
+      if (!insideViewport) problems.push(`${sel}: viewport 밖`);
+      if (q.width < 24 || q.height < 24) problems.push(`${sel}: 타깃 ${Math.round(q.width)}×${Math.round(q.height)} < 24`);
+      if (!hitOk) problems.push(`${sel}: 중심이 다른 요소(${hit?.id || hit?.className || hit?.tagName})에 가려짐`);
+      if (labelClipped) problems.push(`${sel}: 라벨 잘림(${el.scrollWidth}>${el.clientWidth} 또는 ${el.scrollHeight}>${el.clientHeight})`);
+    }
+    const mobileTabsVisible = !!document.querySelector('#mobile-tabs') && visible(document.querySelector('#mobile-tabs'));
+    const panels = { chronicle: R('#chronicle-panel'), overview: R('#overview-panel'), mapStage: R('#map-stage'), topbar: R('#topbar'), workspace: R('#workspace'), timeline: R('#timeline'), flow: R('.flow-panel'), transport: R('.transport'), mobileTabs: R('#mobile-tabs'), dock: R('.dock-wrap'), toolDock: R('#tool-dock'), dockHint: R('#dock-hint') };
+
+    // 라벨 충돌 회피 계획 검증(Dev-R 통합 라벨 배치): 배치된 라벨끼리/뷰포트/오버레이 겹침 여부
+    const labels = (() => {
+      try {
+        const plan = r._labelPlan;
+        if (!plan) return { available: false };
+        const rects = [
+          ...(plan.cityLabels || []).map((l) => ({ kind: 'city', label: l.text, x: l.x, y: l.y, w: l.w, h: l.h })),
+          ...(plan.civNames || []).map((l) => ({ kind: 'civ', label: (l.chars || []).join(''), x: l.x, y: l.y, w: l.w, h: l.h })),
+        ];
+        const overlaps = [];
+        for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
+          const a = rects[i], b = rects[j];
+          if (!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)) overlaps.push([a.label, b.label]);
+        }
+        const outOfView = rects.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.w > r.viewW + 0.5 || a.y + a.h > r.viewH + 0.5).map((a) => a.label);
+        const overlays = typeof r._getOverlayRects === 'function' ? r._getOverlayRects() : [];
+        const overlayHits = [];
+        for (const a of rects) for (const o of overlays) {
+          if (!(a.x + a.w <= o.x || o.x + o.w <= a.x || a.y + a.h <= o.y || o.y + o.h <= a.y)) { overlayHits.push(a.label); break; }
+        }
+        return { available: true, total: rects.length, cityCount: (plan.cityLabels || []).length, civCount: (plan.civNames || []).length, overlapCount: overlaps.length, overlapSamples: overlaps.slice(0, 5), outOfViewCount: outOfView.length, outOfView: outOfView.slice(0, 5), overlayHitCount: overlayHits.length, overlayHits: overlayHits.slice(0, 5) };
+      } catch (err) { return { available: false, error: String(err && err.message || err) }; }
+    })();
+
+    // 모바일 차트 범례(L-02): 상위 5개 + "+N" 및 컨테이너 내 실제 표시(clip) 여부
+    const legendEl = document.getElementById('flow-legend');
+    let legend = null;
+    if (legendEl) {
+      const lcs = getComputedStyle(legendEl);
+      const lr = legendEl.getBoundingClientRect();
+      const chips = [...legendEl.querySelectorAll('.legend-chip')].map((el) => {
+        const q = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const vis = cs.display !== 'none' && cs.visibility !== 'hidden' && q.width > 0 && q.height > 0;
+        return { text: el.textContent.trim(), more: el.classList.contains('is-more'), visible: vis, clipped: vis && (q.left < lr.left - 0.5 || q.right > lr.right + 0.5), width: +q.width.toFixed(1) };
+      });
+      legend = { display: lcs.display, visible: lcs.display !== 'none' && lcs.visibility !== 'hidden' && lr.width > 0, container: { left: +lr.left.toFixed(1), right: +lr.right.toFixed(1), width: +lr.width.toFixed(1) }, chips, visibleCount: chips.filter((c) => c.visible).length, clippedCount: chips.filter((c) => c.visible && c.clipped).length, moreText: (chips.find((c) => c.more) || {}).text || '' };
+    }
+
+    return {
+      viewport: [innerWidth, innerHeight], doc: { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, bodySw: document.body.scrollWidth, bodySh: document.body.scrollHeight },
+      rects: panels, mobileTabsVisible, controls: controlInfo, controlProblems: problems, dockChildren, occluders,
+      dockOcclusion: { owned, coveredOwned, ownedPct: owned ? +((coveredOwned / owned) * 100).toFixed(1) : 0, land, coveredLand, landPct: land ? +((coveredLand / land) * 100).toFixed(1) : 0, citiesUnderDock },
+      world, worldOccluderHits, labels, legend,
+      canvas: { left: +cr.left.toFixed(1), top: +cr.top.toFixed(1), right: +cr.right.toFixed(1), bottom: +cr.bottom.toFixed(1), width: +cr.width.toFixed(1), height: +cr.height.toFixed(1) },
+      fitZoom: +r.fitZoom.toFixed(3), fitInsets: r.fitInsets ? { top: r.fitInsets.top, right: r.fitInsets.right, bottom: r.fitInsets.bottom, left: r.fitInsets.left } : null,
+      fitRect: r.fitRect ? { x: +r.fitRect.x.toFixed(1), y: +r.fitRect.y.toFixed(1), w: +r.fitRect.w.toFixed(1), h: +r.fitRect.h.toFixed(1) } : null,
+      zoomLabel: document.getElementById('zoom-level').textContent,
+      flowCanvas: { w: document.getElementById('flow-canvas').clientWidth, h: document.getElementById('flow-canvas').clientHeight },
+      activeCivs: sim.getActiveCivs().length, year: sim.year,
+    };
+  }, { includeBanner: !!opts.includeBanner });
+}
+
+const viewMetrics = {};
+
+async function testLayoutViewport(name, { width, height, mobile, dpr, screenshot, pause = true }) {
+  const s = await openPage({ width, height, mobile, dpr, pause, waitMs: 650 });
+  try {
+    const { page, qa } = s;
+    if (!mobile) await page.mouse.move(Math.round(width / 2), 4);
+    const m = await measureLayout(page);
+    const v = m.viewport;
+    assert(m.doc.sw <= v[0] + 1 && m.doc.bodySw <= v[0] + 1, `가로 문서 넘침: scrollWidth=${m.doc.sw}/${m.doc.bodySw}, innerWidth=${v[0]}`);
+    assert(m.doc.sh <= v[1] + 1 && m.doc.bodySh <= v[1] + 1, `세로 문서 넘침: scrollHeight=${m.doc.sh}/${m.doc.bodySh}, innerHeight=${v[1]}`);
+    const T = m.rects.topbar, W = m.rects.workspace, TL = m.rects.timeline, S = m.rects.mapStage, MT = m.rects.mobileTabs;
+    assert(T && W && TL && S, '핵심 레이아웃 요소 누락');
+    assert(T.top >= -0.5 && T.left >= -0.5 && T.right <= v[0] + 0.5, `topbar 뷰포트 이탈: ${JSON.stringify(T)}`);
+    assert(T.bottom <= W.top + 1.5, `topbar/workspace 수직 겹침: topbar.bottom=${T.bottom}, workspace.top=${W.top}`);
+    assert(W.bottom <= TL.top + 1.5, `workspace/timeline 겹침: workspace.bottom=${W.bottom}, timeline.top=${TL.top}`);
+    assert(TL.bottom <= v[1] + 1, `timeline 뷰포트 이탈: ${TL.bottom} > ${v[1]}`);
+    assert(S.width >= 300 && S.height >= (mobile && width > height ? 150 : 280), `지도 스테이지가 너무 작음: ${S.width}×${S.height}`);
+    assert(m.canvas.width > 250 && m.canvas.height > 150, `캔버스 크기 이상: ${JSON.stringify(m.canvas)}`);
+    assert(m.flowCanvas.w > 200 && m.flowCanvas.h > 40, `차트 캔버스 크기 이상: ${JSON.stringify(m.flowCanvas)}`);
+    // 타임라인 내부 구성 요소
+    for (const [k, rr] of [['transport', m.rects.transport], ['flow', m.rects.flow]]) {
+      assert(rr && rr.top >= TL.top - 1.5 && rr.bottom <= TL.bottom + 1.5 && rr.left >= -1 && rr.right <= v[0] + 1, `${k}가 timeline 밖: ${JSON.stringify(rr)} vs ${JSON.stringify(TL)}`);
+    }
+    assert(m.controlProblems.length === 0, `컨트롤 문제: ${m.controlProblems.join('; ')}`);
+    assert(m.worldOccluderHits.length === 0, `월드 영역이 도크/오버레이와 겹침: ${JSON.stringify({ world: m.world, hits: m.worldOccluderHits, occluders: m.occluders })}`);
+    assert(m.labels && m.labels.available && m.labels.total > 0, `지도 라벨 배치 계획이 없음: ${JSON.stringify(m.labels)}`);
+    assert(m.labels.overlapCount === 0 && m.labels.outOfViewCount === 0 && m.labels.overlayHitCount === 0, `지도 라벨 충돌/이탈/오버레이 겹침: ${JSON.stringify(m.labels)}`);
+    if (mobile) {
+      assert(m.mobileTabsVisible && MT, '모바일 하단 탭 미표시');
+      assert(TL.bottom <= MT.top + 1.5, `timeline/모바일탭 겹침: ${TL.bottom} > ${MT.top}`);
+      assert(MT.bottom <= v[1] + 1, `모바일탭 뷰포트 이탈: ${MT.bottom}`);
+      assert(m.rects.dock.left >= -1 && m.rects.dock.right <= v[0] + 1, '모바일 도크 가로 이탈');
+    } else {
+      assert(!m.mobileTabsVisible, '데스크톱에서 모바일 탭이 보임');
+      const C = m.rects.chronicle, O = m.rects.overview;
+      assert(C && O && C.left >= -0.5 && C.top >= W.top - 1 && C.bottom <= W.bottom + 1 && C.width >= 220, `연대기 패널 레이아웃 이상: ${JSON.stringify(C)}`);
+      assert(O && O.right <= v[0] + 0.5 && O.top >= W.top - 1 && O.bottom <= W.bottom + 1 && O.width >= 250, `총람 패널 레이아웃 이상: ${JSON.stringify(O)}`);
+      assert(C.right <= S.left + 1 && S.right <= O.left + 1, `3열 겹침: C.right=${C.right}, S.left=${S.left}, S.right=${S.right}, O.left=${O.left}`);
+    }
+    if (screenshot) {
+      if (!mobile) await page.mouse.move(Math.round(width / 2), 4);
+      await shot(page, screenshot);
+    }
+    assertClean(qa, `LAYOUT ${name}`);
+    viewMetrics[name] = m;
+    return { viewport: v, doc: m.doc, rects: m.rects, canvas: m.canvas, world: m.world, worldOccluderHits: m.worldOccluderHits, fitInsets: m.fitInsets, fitRect: m.fitRect, fitZoom: m.fitZoom, dockOcclusion: m.dockOcclusion, labels: m.labels, legend: m.legend, activeCivs: m.activeCivs, flowCanvas: m.flowCanvas, controls: Object.fromEntries(Object.entries(m.controls).map(([k, x]) => [k, `${Math.round(x.w)}×${Math.round(x.h)}`])) };
+  } finally { await s.close(); }
+}
+
+async function testResponsiveA11yVisual() {
+  section('4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증');
+
+  await test('A11Y-01', '접근성 구조 — 중복 id 0, 버튼 접근 이름, 캔버스 role/aria/대체텍스트, 랜드마크, 명암비 샘플', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      const r = await page.evaluate(() => {
+        const ids = [...document.querySelectorAll('[id]')].map((e) => e.id);
+        const dup = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+        const interactive = [...document.querySelectorAll('button, a[href], [role="button"]')].filter((e) => e.offsetParent !== null || e === document.activeElement);
+        const unnamed = interactive.filter((e) => !(e.getAttribute('aria-label') || e.innerText.trim() || e.getAttribute('title'))).map((e) => e.outerHTML.slice(0, 100));
+        const cv = document.getElementById('world-canvas'); const sum = document.getElementById('canvas-summary'); const fc = document.getElementById('flow-canvas'); const dlg = document.getElementById('help-dialog');
+        const helpHidden = document.getElementById('help-modal').hidden;
+        // 명암비 샘플 (DOM 근사: 조상 배경색 합성, 불투명 배경 만나면 중단)
+        const parse = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; };
+        const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const blend = (fg, bg) => { const a = fg[3]; return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a), 1]; };
+        const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c && c[3] > 0) layers.push(c); if (c && c[3] >= 0.99) break; } let base = [10, 25, 34, 1]; for (let i = layers.length - 1; i >= 0; i -= 1) base = blend(layers[i], base); return base; };
+        const sels = ['.brand-sub', '.chron-text', '.chron-meta', '.chron-tag', '.key-hints', '.tm-speed', '.flow-sub', '.stat-label', '.sec-note', '.ov-foot', '.rank-era', '.panel-count', '.tool-cost', '.dock-hint', '.dock-hint span'];
+        const contrast = [];
+        for (const sel of sels) {
+          const el = document.querySelector(sel); if (!el) continue;
+          const cs = getComputedStyle(el); const bg = bgOf(el); const fg = blend(parse(cs.color), bg); const l1 = lum(fg), l2 = lum(bg);
+          contrast.push({ sel, fontSize: cs.fontSize, color: cs.color, ratio: +(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05))).toFixed(2) });
+        }
+        // 모달 ARIA는 열지 않고 속성만 확인
+        const modalAttrs = { role: dlg.getAttribute('role'), ariaModal: dlg.getAttribute('aria-modal'), labelledby: dlg.getAttribute('aria-labelledby'), describedby: dlg.getAttribute('aria-describedby') };
+        return {
+          dup, unnamed, interactiveCount: interactive.length,
+          htmlLang: document.documentElement.lang, title: document.title,
+          canvas: { role: cv.getAttribute('role'), tabindex: cv.getAttribute('tabindex'), label: cv.getAttribute('aria-label'), describedby: cv.getAttribute('aria-describedby'), summaryId: sum?.id, summary: sum?.textContent || '', summaryMatches: (cv.getAttribute('aria-describedby') || '').split(/\s+/).every((id) => !!document.getElementById(id) && document.getElementById(id).textContent.trim().length > 10) },
+          flowCanvas: { role: fc.getAttribute('role'), label: fc.getAttribute('aria-label') || '' },
+          modalAttrs, modalTargetsExist: ['help-title', 'help-lead'].every((id) => !!document.getElementById(id) && document.getElementById(id).textContent.trim().length > 0),
+          navLabels: [...document.querySelectorAll('nav, main, header, aside, footer')].map((e) => e.getAttribute('aria-label') || '').filter(Boolean),
+          toolDock: { role: document.getElementById('tool-dock').getAttribute('role'), ariaLabel: document.getElementById('tool-dock').getAttribute('aria-label') || '' },
+          contrast,
+        };
+      });
+      assertEq(r.dup.length, 0, `중복 id: ${r.dup.join(',')}`); assertEq(r.unnamed.length, 0, `접근 이름 없는 컨트롤: ${r.unnamed.join(' / ')}`);
+      assertEq(r.htmlLang, 'ko', 'html lang'); assert(r.title.includes('세계의 흐름'), 'title');
+      assert(r.canvas.role === 'img' && r.canvas.tabindex === '0' && r.canvas.label.length > 10 && r.canvas.describedby === 'canvas-summary' && r.canvas.summaryMatches && r.canvas.summary.includes('생존 문명'), `지도 캔버스 접근성 이상: ${JSON.stringify(r.canvas)}`);
+      assert(r.flowCanvas.role === 'img' && r.flowCanvas.label.includes('문명의 흐름') && r.flowCanvas.label.includes('문명의 흐름') && r.flowCanvas.label.includes('가장 큰 비중'), `차트 캔버스 접근성 이상: ${r.flowCanvas.label}`);
+      assert(r.modalAttrs.role === 'dialog' && r.modalAttrs.ariaModal === 'true' && r.modalAttrs.labelledby === 'help-title' && r.modalAttrs.describedby === 'help-lead' && r.modalTargetsExist, `모달 ARIA 이상: ${JSON.stringify(r.modalAttrs)}`);
+      assert(r.navLabels.length >= 4, `랜드마크 라벨 부족: ${JSON.stringify(r.navLabels)}`);
+      assert(r.toolDock.role === 'toolbar' && r.toolDock.ariaLabel === '섭리 도구', '도구 독 toolbar');
+      assert(r.contrast.length >= 10 && r.contrast.every((c) => c.ratio >= 4.5), `명암비 4.5 미만: ${JSON.stringify(r.contrast.filter((c) => c.ratio < 4.5))}`);
+      assertClean(qa, 'A11Y-01');
+      metrics.contrast = r.contrast;
+      return { interactiveCount: r.interactiveCount, dupIds: r.dup.length, unnamed: r.unnamed.length, canvas: r.canvas, flowCanvasLabel: r.flowCanvas.label.slice(0, 90), modalAttrs: r.modalAttrs, contrastMin: r.contrast.reduce((a, b) => a.ratio <= b.ratio ? a : b, r.contrast[0]), contrast: r.contrast };
+    } finally { await s.close(); }
+  });
+
+  await test('A11Y-02', '키보드 — 스킵 링크 → 캔버스 포커스, Tab 순서, 포커스 링(2px solid), 지도 컨트롤 도달', async () => {
+    // 주의: 어떤 클릭도 하기 전(포커스가 body인) 새 페이지에서 첫 Tab을 눌러야 스킵 링크가 첫 포커스가 된다.
+    const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 650 });
+    try {
+      const { page, qa } = s;
+      // 첫 Tab: 스킵 링크가 화면 안으로 슬라이드
+      await page.keyboard.press('Tab'); await page.waitForTimeout(320);
+      const skip = await page.evaluate(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { cls: e.className, text: e.textContent.trim(), rect: { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }, outline: `${cs.outlineStyle} ${cs.outlineWidth}` }; });
+      assert(skip.cls.includes('skip-link') && skip.text === '지도로 건너뛰기', `첫 Tab 포커스가 스킵 링크가 아님: ${JSON.stringify(skip)}`);
+      assert(skip.rect.top >= 0 && skip.rect.left >= 0, `스킵 링크가 포커스 시 화면 밖: ${JSON.stringify(skip.rect)}`);
+      await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+      const onCanvas = await page.evaluate(() => { const e = document.activeElement; const cs = getComputedStyle(e); return { id: e.id, hash: location.hash, outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, outlineColor: cs.outlineColor }; });
+      assert(onCanvas.id === 'world-canvas' && onCanvas.hash === '#world-canvas', `스킵 링크가 캔버스로 포커스 이동하지 않음: ${JSON.stringify(onCanvas)}`);
+      assert(onCanvas.outlineStyle === 'solid' && parseFloat(onCanvas.outlineWidth) >= 2, `캔버스 포커스 링 미표시: ${JSON.stringify(onCanvas)}`);
+      // Tab 순서: 스킵 링크가 첫 번째, 자연 탭 순서에 지도 컨트롤/도구 독/타임라인 포함
+      const order = await page.evaluate(() => {
+        const tabbables = [...document.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((e) => { const cs = getComputedStyle(e); const r = e.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0 && !e.closest('[hidden]'); });
+        const idx = (sel) => tabbables.findIndex((e) => e.matches(sel));
+        return { count: tabbables.length, first: tabbables[0]?.className || tabbables[0]?.id, firstId: tabbables[0]?.id || '', idxNew: idx('#btn-new-world'), idxHelp: idx('#btn-help'), idxZoomIn: idx('#btn-zoom-in'), idxToolBless: idx('.tool-btn[data-tool="bless"]'), idxPlay: idx('#btn-play'), idxSpeed1: idx('.speed-btn[data-speed="1"]'), chronCount: tabbables.filter((e) => e.matches('.chron-btn')).length };
+      });
+      assert(order.idxNew >= 0 && order.idxHelp > order.idxNew && order.idxZoomIn > order.idxHelp && order.idxToolBless > order.idxZoomIn && order.idxPlay > order.idxToolBless && order.idxSpeed1 > order.idxPlay, `자연 탭 순서 이상: ${JSON.stringify(order)}`);
+      assert(order.chronCount > 10, '연대기 항목이 탭 순서에 없음');
+      // 캔버스에서 Tab → DOM 순서상 다음 포커스 요소(.map-mode의 #btn-labels)로 이동 + 링 유지
+      await page.keyboard.press('Tab'); await page.waitForTimeout(100);
+      const next1 = await page.evaluate(() => { const e = document.activeElement; const cs = getComputedStyle(e); return { id: e.id, outline: `${cs.outlineStyle} ${cs.outlineWidth}` }; });
+      assert(next1.id === 'btn-labels' && next1.outline.startsWith('solid') && parseFloat(next1.outline.split(' ')[1]) >= 2, `캔버스 다음 Tab 포커스/링 이상: ${JSON.stringify(next1)}`);
+      // 다음 버튼들(지도 컨트롤)도 포커스 링 유지
+      const ringSeq = [next1];
+      const expectSeq = ['btn-zoom-in', 'btn-zoom-out', 'btn-reset-view'];
+      for (let i = 0; i < 3; i += 1) { await page.keyboard.press('Tab'); await page.waitForTimeout(60); const x = await page.evaluate(() => { const e = document.activeElement; const cs = getComputedStyle(e); return { id: e.id, outline: `${cs.outlineStyle} ${cs.outlineWidth}` }; }); ringSeq.push(x); assertEq(x.id, expectSeq[i], `Tab 순서 ${i + 1}`); }
+      assert(ringSeq.every((x) => x.outline.startsWith('solid') && parseFloat(x.outline.split(' ')[1]) >= 2), `연속 포커스 링 누락: ${JSON.stringify(ringSeq)}`);
+      // Esc/모달 등은 다른 테스트에서 검증. 단축키 F/L/?/Space/1-4는 각 테스트에서 실제 키로 검증됨.
+      assertClean(qa, 'A11Y-02');
+      return { skipLink: skip, onCanvas, tabOrder: order, ringSeq };
+    } finally { await s.close(); }
+  });
+
+  await test('A11Y-03', 'prefers-reduced-motion — CSS 애니메이션/전환 최소화 + 렌더러 감속 모드', async () => {
+    const s = await openPage({ width: 1440, height: 900, paused: false, pause: true, reducedMotion: 'reduce', waitMs: 600 });
+    try {
+      const { page, qa } = s;
+      const r = await page.evaluate(() => ({ mq: matchMedia('(prefers-reduced-motion: reduce)').matches, rm: window.__worldflow.state.renderer.reducedMotion, dockAnim: getComputedStyle(document.getElementById('tool-dock')).animationDuration, speedTrans: getComputedStyle(document.querySelector('.speed-btn')).transitionDuration, panelAnim: getComputedStyle(document.getElementById('chronicle-panel')).animationDuration }));
+      assert(r.mq === true && r.rm === true, `reduced-motion 감지 실패: ${JSON.stringify(r)}`);
+      const parseMs = (s) => /ms$/.test(s) ? parseFloat(s) : parseFloat(s) * 1000;
+      assert(parseMs(r.dockAnim) <= 1 && parseMs(r.speedTrans) <= 1 && parseMs(r.panelAnim) <= 1, `reduced-motion에서 CSS 애니메이션/전환이 줄지 않음: ${JSON.stringify(r)}`);
+      // 감속 모드에서도 도구 효과는 생성되되 파티클 수가 일반(24/프레임)보다 적음 — 최소한 오류 없이 동작 확인
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(120);
+      await clickTile(page, 'civ', { civId: 1 });
+      await page.waitForTimeout(500);
+      const fx = await page.evaluate(() => ({ kinds: window.__worldflow.state.renderer.effects.map((e) => e.kind), particles: window.__worldflow.state.renderer.particles.length, tool: window.__worldflow.state.activeTool }));
+      assert(fx.kinds.includes('bless') && fx.particles > 0 && fx.tool === null, `감속 모드 섭리 효과 이상: ${JSON.stringify(fx)}`);
+      assertClean(qa, 'A11Y-03');
+      return { css: r, effect: fx, note: 'JS 캔버스 이펙트는 완전 제거 대신 파티클 스폰율을 낮추고 카메라 트윈을 단축(0.25s)함' };
+    } finally { await s.close(); }
+  });
+
+  // ── 레이아웃 매트릭스 ────────────────────────────────────────────────
+  await test('LAYOUT-1440', '레이아웃 1440×900(기준) — 가로 넘침 0, HUD/지도/패널/타임라인 배치, inset 0(월드 축소 없음), 컨트롤 사용 가능', async () => {
+    const d = await testLayoutViewport('1440', { width: 1440, height: 900, mobile: false, dpr: 1, screenshot: null });
+    const fi = d.fitInsets || {};
+    assert(fi.top === 0 && fi.right === 0 && fi.bottom === 0 && fi.left === 0, `1440×900 기준 화면에서 fitInsets가 0이 아님(불필요한 월드 축소/이동): ${JSON.stringify(fi)}`);
+    assert(d.dockOcclusion.citiesUnderDock.length === 0 && d.dockOcclusion.coveredOwned === 0, `1440×900 기준 화면 도크 가림: ${JSON.stringify(d.dockOcclusion)}`);
+    return d;
+  });
+  await test('LAYOUT-1280', '레이아웃 1280×720 — 가로 넘침 0, 컨트롤/타임라인 사용 가능, 밀집도', async () => {
+    return testLayoutViewport('1280', { width: 1280, height: 720, mobile: false, dpr: 1, screenshot: '02-desktop-1280-main.png' });
+  });
+  await test('LAYOUT-1920', '레이아웃 1920×1080 — 가로 넘침 0, 확장 배치, 컨트롤 사용 가능', async () => {
+    return testLayoutViewport('1920', { width: 1920, height: 1080, mobile: false, dpr: 1, screenshot: '03-desktop-1920-main.png' });
+  });
+  await test('LAYOUT-1024', '레이아웃 1024×768(태블릿) — 3열 유지, 가로 넘침 0, 컨트롤 사용 가능', async () => {
+    return testLayoutViewport('1024', { width: 1024, height: 768, mobile: false, dpr: 1, screenshot: '11-tablet-1024.png' });
+  });
+  await test('LAYOUT-390', '레이아웃 390×844(모바일 DPR2) — 가로 넘침 0, 하단 탭/지도/타임라인 배치, 범례 5개+“+N”', async () => {
+    const d = await testLayoutViewport('390', { width: 390, height: 844, mobile: true, dpr: 2, screenshot: '12-mobile-390-main.png' });
+    const lg = d.legend;
+    assert(lg && lg.visible, `390 모바일 차트 범례가 보이지 않음: ${JSON.stringify(lg)}`);
+    const named = lg.chips.filter((c) => c.visible && !c.more);
+    const expectChips = Math.min(5, d.activeCivs);
+    assertEq(named.length, expectChips, '모바일 범례 표시 문명 칩 수(최대 5)');
+    if (d.activeCivs > expectChips) assertEq(lg.moreText, `+${d.activeCivs - expectChips}`, '모바일 범례 초과 표시(+N)');
+    assertEq(lg.clippedCount, 0, `모바일 범례 칩이 컨테이너 밖으로 잘림: ${JSON.stringify(lg)}`);
+    return d;
+  });
+  await test('LAYOUT-360', '레이아웃 360×780(소형 모바일 DPR2) — 가로 넘침 0, 컨트롤/차트/탭 사용 가능, 범례 5개+“+N”', async () => {
+    const d = await testLayoutViewport('360', { width: 360, height: 780, mobile: true, dpr: 2, screenshot: '17-mobile-360-main.png' });
+    const lg = d.legend;
+    assert(lg && lg.visible, `360 모바일 차트 범례가 보이지 않음: ${JSON.stringify(lg)}`);
+    const named = lg.chips.filter((c) => c.visible && !c.more);
+    const expectChips = Math.min(5, d.activeCivs);
+    assertEq(named.length, expectChips, '360 범례 표시 문명 칩 수(최대 5)');
+    if (d.activeCivs > expectChips) assertEq(lg.moreText, `+${d.activeCivs - expectChips}`, '360 범례 초과 표시(+N)');
+    assertEq(lg.clippedCount, 0, `360 범례 칩이 컨테이너 밖으로 잘림: ${JSON.stringify(lg)}`);
+    return d;
+  });
+  await test('LAYOUT-844L', '레이아웃 844×390(가로 모바일 DPR2) — 가로 넘침 0, 기본 컨트롤/타임라인/탭 접근', async () => {
+    return testLayoutViewport('844L', { width: 844, height: 390, mobile: true, dpr: 2, screenshot: '16-landscape-844x390.png' });
+  });
+
+  // ── 발견 결함 재현 테스트 (도크/가로/툴팁/도움말) ────────────────────
+  await test('DOCK-1280', '1280×720 도구 독·활성 배너가 남쪽 영토/도시(수도 포함)를 가리지 않고 월드와 겹치지 않아야 함', async () => {
+    const m = viewMetrics['1280'];
+    assert(m, 'LAYOUT-1280 측정값 없음');
+    const o = m.dockOcclusion;
+    metrics.dock1280 = { base: { ...o, worldOccluderHits: m.worldOccluderHits, fitInsets: m.fitInsets, world: m.world, dock: m.dockChildren } };
+    assert(o.citiesUnderDock.length === 0 && o.ownedPct < 5 && m.worldOccluderHits.length === 0, `1280×720 기본 화면에서 도구 독이 살아있는 도시 ${o.citiesUnderDock.length}곳(${o.citiesUnderDock.map((c) => c.name + (c.capital ? '·수도' : '')).join(', ')})과 영토 타일 ${o.coveredOwned}/${o.owned}(${o.ownedPct}%)을 가리거나 월드와 겹침(${m.worldOccluderHits.join(',')}). 도구 독 rect=${JSON.stringify(viewMetrics['1280'].dockChildren)} world=${JSON.stringify(m.world)}`);
+    // 활성 도구(상단 배너 + 하단 도크) 상태도 같은 기준으로 검증하고 스크린샷으로 남긴다.
+    const s = await openPage({ width: 1280, height: 720, pause: true, waitMs: 500 });
+    let active;
+    try {
+      const { page, qa } = s;
+      await page.click('.tool-btn[data-tool="bless"]');
+      await page.waitForFunction(() => window.__worldflow.state.activeTool === 'bless' && !document.getElementById('tool-banner').hidden, null, { timeout: 1800 });
+      await page.waitForTimeout(420);
+      const am = await measureLayout(page, { includeBanner: true });
+      active = { occlusion: am.dockOcclusion, worldOccluderHits: am.worldOccluderHits, fitInsets: am.fitInsets, world: am.world, occluders: am.occluders, fitZoom: am.fitZoom };
+      await shot(page, '02b-desktop-1280-tool-active.png');
+      assertClean(qa, 'DOCK-1280 active');
+    } finally { await s.close(); }
+    metrics.dock1280.active = active;
+    const ao = active.occlusion;
+    assert(ao.citiesUnderDock.length === 0 && ao.ownedPct < 5 && active.worldOccluderHits.length === 0, `1280×720 도구 활성(배너+도크) 화면에서 도시 ${ao.citiesUnderDock.length}곳(${ao.citiesUnderDock.map((c) => c.name + (c.capital ? '·수도' : '')).join(', ')})·영토 ${ao.coveredOwned}/${ao.owned}(${ao.ownedPct}%)가 가려지거나 월드와 겹침(${active.worldOccluderHits.join(',')}): world=${JSON.stringify(active.world)} occluders=${JSON.stringify(active.occluders)}`);
+    return { occlusion: o, active: { occlusion: ao, worldOccluderHits: active.worldOccluderHits, fitInsets: active.fitInsets } };
+  });
+
+  await test('DOCK-LAND-844', '844×390 가로 모바일 — 도크/배너가 지도 영토·도시를 가리지 않고 도구 선택 후 조준 가능해야 함', async () => {
+    const m = viewMetrics['844L'];
+    assert(m, 'LAYOUT-844L 측정값 없음');
+    const base = m.dockOcclusion;
+    const baseFi = m.fitInsets || {};
+    metrics.dock844L = { base: { ...base, worldOccluderHits: m.worldOccluderHits, fitInsets: m.fitInsets, world: m.world } };
+    // 활성 도구 상태에서 배너+도크가 지도 월드 영역을 얼마나 가리는지 계산
+    const s = await openPage({ width: 844, height: 390, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const tb = await page.locator('.tool-btn[data-tool="bless"]').boundingBox();
+      await page.touchscreen.tap(tb.x + tb.width / 2, tb.y + tb.height / 2); await page.waitForTimeout(300);
+      const worldPass = viewMetrics['844L'].world;
+      const active = await page.evaluate((world) => {
+        const R = (sel) => { const el = document.querySelector(sel); const q = el.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom, width: q.width, height: q.height }; };
+        const banner = R('#tool-banner'); const toolDock = R('#tool-dock'); const hint = getComputedStyle(document.getElementById('dock-hint')).visibility;
+        const occluders = [banner, toolDock];
+        const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+        const worldOccluderHits = occluders.filter((r) => hit(world, r)).map((r, i) => (i === 0 ? 'tool-banner' : 'tool-dock'));
+        const xs = [world.left + 6, world.left + world.width * 0.25, world.left + world.width * 0.5, world.left + world.width * 0.75, world.right - 6];
+        let visiblePts = 0, total = 0; for (const x of xs) for (let y = world.top + 2; y <= world.bottom - 2; y += 2) { total += 1; if (!occluders.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) visiblePts += 1; }
+        // 시야 중앙(x = world center)에서 보이는 '최대 연속' 구간 (배너/도크가 가리지 않는 세로 띠)
+        const cxm = (world.left + world.right) / 2;
+        const midOccl = occluders.filter((r) => cxm >= r.left && cxm <= r.right).map((r) => [Math.max(r.top, world.top), Math.min(r.bottom, world.bottom)]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+        const runs = []; let cy = world.top;
+        for (const [a, b] of midOccl) { if (a > cy) runs.push(a - cy); cy = Math.max(cy, b); if (cy >= world.bottom) break; }
+        if (cy < world.bottom) runs.push(world.bottom - cy);
+        const bestRun = runs.length ? Math.max(...runs) : world.height;
+        return { world, banner, toolDock, dockHintVisibility: hint, worldOccluderHits, visibleFraction: +(visiblePts / total).toFixed(2), centerVisibleRunsPx: runs.map((v) => +v.toFixed(1)), centerVisibleRunPx: +bestRun.toFixed(1), worldHeight: +world.height.toFixed(1), visibleAreaPx2: +(world.width * world.height * visiblePts / total).toFixed(0) };
+      }, worldPass);
+      await shot(page, '25-landscape-844x390-tool-active.png');
+      metrics.dock844L.active = active;
+      assertClean(qa, 'DOCK-LAND-844');
+      assert(base.citiesUnderDock.length === 0 && base.ownedPct < 5 && m.worldOccluderHits.length === 0 && baseFi.top === 0 && baseFi.right === 0 && baseFi.bottom === 0 && baseFi.left === 0 && active.centerVisibleRunPx >= 85 && active.worldOccluderHits.length === 0, `844×390 가로 모바일: 기본 도크가 살아있는 도시 ${base.citiesUnderDock.length}곳(${base.citiesUnderDock.map((c) => c.name + (c.capital ? '·수도' : '')).join(', ')})·영토 ${base.coveredOwned}/${base.owned}타일(${base.ownedPct}%)을 가리거나, fitInsets/${JSON.stringify(baseFi)}/월드겹침(${m.worldOccluderHits.join(',')})이 있음. 도구 활성 시 배너(y ${Math.round(active.banner.top)}~${Math.round(active.banner.bottom)})와 도크(y ${Math.round(active.toolDock.top)}~${Math.round(active.toolDock.bottom)})가 세계 지도(y ${Math.round(active.world.top)}~${Math.round(active.world.bottom)})를 덮어 중앙 단면의 가시 띠가 ${active.centerVisibleRunsPx.join('px, ')}px(최대 연속 ${active.centerVisibleRunPx}px, 월드 높이 ${active.worldHeight}px의 ${Math.round((active.centerVisibleRunPx / active.worldHeight) * 100)}%)에 불과하거나 월드-오버레이 겹침(${active.worldOccluderHits.join(',')}). 지도 월드 가로폭 ${active.world.width}px은 캔버스 ${m.canvas.width}px의 ${Math.round((active.world.width / m.canvas.width) * 100)}%.`);
+      return { base, active };
+    } finally { await s.close(); }
+  });
+
+  await test('SHEET-LAND-844', '844×390 가로 모바일 — 연대기/총람 시트가 실제로 탐색 가능한 높이를 가져야 함', async () => {
+    const s = await openPage({ width: 844, height: 390, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+      await tap('.mtab[data-tab="chronicle"]'); await page.waitForTimeout(380);
+      const chron = await page.evaluate(() => { const panel = document.getElementById('chronicle-panel').getBoundingClientRect(); const sc = document.getElementById('chron-scroll').getBoundingClientRect(); const first = document.querySelector('#chronicle-list .chron-item')?.getBoundingClientRect(); const tabs = document.getElementById('mobile-tabs').getBoundingClientRect(); return { tab: document.body.dataset.mobileTab, panel: { top: Math.round(panel.top), bottom: Math.round(panel.bottom), height: Math.round(panel.height) }, scrollViewportH: +sc.height.toFixed(1), scrollHeight: document.getElementById('chron-scroll').scrollHeight, firstItem: first ? { top: Math.round(first.top), bottom: Math.round(first.bottom), height: Math.round(first.height), clippedByPanel: first.bottom > sc.bottom + 1 } : null, tabsTop: Math.round(tabs.top), gapToTabs: Math.round(tabs.top - panel.bottom) }; });
+      await shot(page, '26-landscape-844x390-chronicle.png');
+      await tap('#chronicle-panel [data-close-panel]'); await page.waitForTimeout(320);
+      await tap('.mtab[data-tab="overview"]'); await page.waitForTimeout(380);
+      const overview = await page.evaluate(() => { const panel = document.getElementById('overview-panel').getBoundingClientRect(); const sc = document.getElementById('panel-scroll').getBoundingClientRect(); return { tab: document.body.dataset.mobileTab, panelHeight: Math.round(panel.height), scrollViewportH: +sc.height.toFixed(1), scrollHeight: document.getElementById('panel-scroll').scrollHeight }; });
+      await shot(page, '26b-landscape-844x390-overview.png');
+      await tap('#overview-panel [data-close-panel]'); await page.waitForTimeout(250);
+      metrics.landscapeSheets = { chron, overview };
+      assertClean(qa, 'SHEET-LAND-844');
+      assert(chron.scrollViewportH >= 120 && overview.scrollViewportH >= 120, `844×390 시트 높이 부족: 연대기 스크롤 뷰포트 ${chron.scrollViewportH}px(패널 ${chron.panel.height}px, 첫 항목 ${chron.firstItem?.height}px가 ${chron.firstItem?.clippedByPanel ? '잘림' : '보임'}), 총람 스크롤 뷰포트 ${overview.scrollViewportH}px. 하단 탭까지 ${chron.gapToTabs}px 빈 공간이 남지만 시트는 workspace 안에 갇혀 있음.`);
+      return { chron, overview };
+    } finally { await s.close(); }
+  });
+
+  await test('HELP-VIS-01', '도움말 모달(1440×900) 첫 화면에서 5개 섭리 도구 카드가 잘리지 않고 모두 보여야 함', async () => {
+    const h = metrics.helpInitial;
+    assert(h, 'HELP-01 측정값 없음');
+    const hidden = h.hiddenToolsOnOpen;
+    assert(hidden.length === 0, `1440×900 도움말 첫 화면에서 도구 카드 ${hidden.length}개(${hidden.join(', ')})가 모달 본문 아래로 접혀 보이지 않음. 본문 스크롤 영역 ${h.body.ch}px / 전체 ${h.body.sh}px — 스크롤해야 5번째 도구(씨앗)에 접근 가능(내부 스크롤 자체는 정상 동작).`);
+    return { hidden };
+  });
+
+  // ── 모바일 실동작 ──────────────────────────────────────────────────
+  await test('MOBILE-01', '모바일 390 — 하단 탭(연대기/총람/지도) 전환·시트 닫기·순위 탭→문명 선택→지도 복귀', async () => {
+    const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+      const panelState = async (which) => page.evaluate((which) => { const el = document.getElementById(which === 'chronicle' ? 'chronicle-panel' : 'overview-panel'); const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { tab: document.body.dataset.mobileTab, vis: cs.visibility, opacity: cs.opacity, pointer: cs.pointerEvents, rect: { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }, pressed: [...document.querySelectorAll('.mtab')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.tab) }; }, which);
+      // 1) 연대기 시트 열기 → 스크린샷 → X로 닫기
+      await tap('.mtab[data-tab="chronicle"]'); await page.waitForTimeout(420);
+      let st = await panelState('chronicle');
+      assert(st.tab === 'chronicle' && st.vis === 'visible' && st.opacity === '1' && st.pressed.join(',') === 'chronicle' && st.rect.left >= 0 && st.rect.right <= 390 && st.rect.bottom <= 844, `연대기 시트 열기 이상: ${JSON.stringify(st)}`);
+      await shot(page, '14-mobile-390-chronicle.png');
+      await tap('#chronicle-panel [data-close-panel]'); await page.waitForTimeout(420);
+      st = await panelState('chronicle');
+      assert(st.tab === 'map' && st.vis === 'hidden' && st.pressed.join(',') === 'map', `연대기 시트 닫기 실패: ${JSON.stringify(st)}`);
+      // 2) 총람 시트(세계 총람) 열기 → 스크린샷 → 순위 탭 → 선택 + 지도 복귀
+      await tap('.mtab[data-tab="overview"]'); await page.waitForTimeout(420);
+      st = await panelState('overview');
+      const overviewShown = await page.evaluate(() => ({ title: document.getElementById('overview-title').textContent, ovHidden: document.getElementById('overview-view').hidden, rankVisible: document.querySelectorAll('#overview-view .rank-btn').length }));
+      assert(st.tab === 'overview' && st.vis === 'visible' && st.pressed.join(',') === 'overview' && st.rect.right <= 390 && overviewShown.title === '세계 총람' && overviewShown.ovHidden === false && overviewShown.rankVisible >= 5, `총람 시트 열기 이상: ${JSON.stringify({ st, overviewShown })}`);
+      await shot(page, '13-mobile-390-overview.png');
+      const rank = await page.evaluate(() => { const b = document.querySelector('#overview-view .rank-btn'); return { id: Number(b.dataset.civId), label: b.getAttribute('aria-label') }; });
+      await tap('#overview-view .rank-btn'); await page.waitForTimeout(950);
+      st = await page.evaluate(() => ({ tab: document.body.dataset.mobileTab, sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, panelVis: getComputedStyle(document.getElementById('overview-panel')).visibility }));
+      assert(st.tab === 'map' && st.sel === rank.id && st.title === '문명 관찰' && st.panelVis === 'hidden', `모바일 순위 탭 후 상태 이상: ${JSON.stringify(st)}`);
+      // 3) 다시 총람 탭 열면 문명 카드 + 액션 버튼 표시, 총람으로 버튼 동작
+      await tap('.mtab[data-tab="overview"]'); await page.waitForTimeout(420);
+      const card = await page.evaluate(() => ({ name: document.querySelector('#civ-view .civ-name')?.textContent || '', actionVisible: !!document.querySelector('#civ-view .civ-actions') && getComputedStyle(document.querySelector('#civ-view .civ-actions')).display !== 'none', scrollable: document.getElementById('panel-scroll').scrollHeight > document.getElementById('panel-scroll').clientHeight }));
+      assert(card.name.length > 0 && card.actionVisible && card.scrollable, `모바일 문명 카드 이상: ${JSON.stringify(card)}`);
+      await page.screenshot({ path: path.join(SHOTS_DIR, '13b-mobile-390-civcard.png') }); if (!screenshots.includes('13b-mobile-390-civcard.png')) screenshots.push('13b-mobile-390-civcard.png');
+      await tap('#civ-view .civ-actions [data-action="deselect"]'); await page.waitForTimeout(420);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, tab: document.body.dataset.mobileTab }));
+      assert(st.sel === null && st.title === '세계 총람' && st.tab === 'overview', `모바일 총람으로 버튼 후 상태 이상: ${JSON.stringify(st)}`);
+      await tap('#overview-panel [data-close-panel]'); await page.waitForTimeout(420);
+      // 4) 연대기 시트에서 첫 사건 실제 탭 → 선택/포커스 + 지도 복귀
+      await tap('.mtab[data-tab="chronicle"]'); await page.waitForTimeout(420);
+      const firstEv = await page.evaluate(() => { const b = document.querySelector('#chronicle-list .chron-btn'); return { id: b.dataset.eventId, text: b.innerText.slice(0, 40) }; });
+      await tap('#chronicle-list .chron-btn'); await page.waitForTimeout(950);
+      st = await page.evaluate(() => ({ tab: document.body.dataset.mobileTab, sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, vis: getComputedStyle(document.getElementById('chronicle-panel')).visibility }));
+      assert(st.tab === 'map' && st.sel != null && st.title === '문명 관찰' && st.vis === 'hidden', `연대기 항목 탭 후 지도 복귀/선택 이상: ${JSON.stringify(st)}`);
+      await page.screenshot({ path: path.join(SHOTS_DIR, '14b-mobile-390-chronicle-focus.png') }); if (!screenshots.includes('14b-mobile-390-chronicle-focus.png')) screenshots.push('14b-mobile-390-chronicle-focus.png');
+      assertClean(qa, 'MOBILE-01');
+      return { firstEvent: firstEv, rank, card };
+    } finally { await s.close(); }
+  });
+
+  await test('MOBILE-02', '모바일 390 — 터치로 도구 선택→지도 탭→섭리 적용(축복): 차감·토스트·도구 해제', async () => {
+    const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const tb = await page.locator('.tool-btn[data-tool="bless"]').boundingBox();
+      await page.touchscreen.tap(tb.x + tb.width / 2, tb.y + tb.height / 2); await page.waitForTimeout(280);
+      let st = await page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), tab: document.body.dataset.mobileTab, bannerRect: (() => { const r = document.getElementById('tool-banner').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })() }));
+      assert(st.tool === 'bless' && st.bannerHidden === false && st.pressed === 'true' && st.tab === 'map', `모바일 도구 선택 실패: ${JSON.stringify(st)}`);
+      await shot(page, '23b-mobile-390-tool-active.png');
+      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, events: sim.events.length, year: sim.year }; });
+      const pt = await tapTile(page, 'civ', { civId: 1 });
+      await page.waitForTimeout(420);
+      const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, last: sim.events.at(-1)?.title || '', toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, msg: t.querySelector('.toast-msg')?.textContent || '' })) }; });
+      assertClose(post.prov, pre.prov - 18, 1e-6, '터치 축복 섭리 -18'); assertClose(post.stab, Math.min(100, pre.stab + 6), 0.01, '터치 축복 안정 +6'); assert(post.blessUntil >= post.year + 30 && post.blessUntil >= pre.blessUntil + 30, '터치 축복 지속'); assertEq(post.events, pre.events + 1, '터치 축복 이벤트 +1');
+      assert(post.tool === null && post.bannerHidden === true, '터치 성공 후 도구 해제'); assert(post.last.includes('축복'), '축복 이벤트'); assert(post.toasts.some((t) => t.kind === 'success' && t.msg.includes('솔바리아')), `터치 축복 토스트 없음: ${JSON.stringify(post.toasts)}`);
+      await page.screenshot({ path: path.join(SHOTS_DIR, '23c-mobile-390-after-bless.png') }); if (!screenshots.includes('23c-mobile-390-after-bless.png')) screenshots.push('23c-mobile-390-after-bless.png');
+      assertClean(qa, 'MOBILE-02');
+      return { bannerRect: st.bannerRect, tile: [pt.x, pt.y], providence: { before: +pre.prov.toFixed(2), after: +post.prov.toFixed(2) }, toasts: post.toasts };
+    } finally { await s.close(); }
+  });
+
+  await test('MOBILE-03', '모바일 390 — 차트 탭 툴팁 표시·내용·뷰포트 내·4.2초 자동 숨김', async () => {
+    const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const fc = await page.locator('#flow-canvas').boundingBox();
+      await page.touchscreen.tap(fc.x + fc.width * 0.5, fc.y + fc.height * 0.5); await page.waitForTimeout(220);
+      const tip = await page.evaluate(() => { const t = document.getElementById('flow-tooltip'); const tr = t.getBoundingClientRect(); const wr = document.getElementById('flow-wrap').getBoundingClientRect(); return { hidden: t.hidden, text: t.innerText.replace(/\n+/g, ' | '), rows: [...t.querySelectorAll('.ft-row')].map((r) => r.innerText.replace(/\n+/g, ' | ')), rect: { left: Math.round(tr.left), top: Math.round(tr.top), right: Math.round(tr.right), bottom: Math.round(tr.bottom), width: Math.round(tr.width), height: Math.round(tr.height) }, wrap: { left: Math.round(wr.left), top: Math.round(wr.top), right: Math.round(wr.right), bottom: Math.round(wr.bottom), height: Math.round(wr.height) }, inViewport: tr.left >= 0 && tr.top >= 0 && tr.right <= innerWidth && tr.bottom <= innerHeight, insideWrap: tr.left >= wr.left && tr.right <= wr.right && tr.top >= wr.top && tr.bottom <= wr.bottom }; });
+      assert(tip.hidden === false && /제 \d+년/.test(tip.text) && tip.text.includes('총인구') && tip.rows.length >= 1 && tip.rows.length <= 2, `모바일 차트 탭 툴팁 내용/행 수(1~2행) 이상: ${JSON.stringify(tip)}`);
+      assert(tip.inViewport, `모바일 차트 툴팁이 뷰포트 밖: ${JSON.stringify(tip.rect)}`);
+      assert(tip.insideWrap, `모바일 차트 툴팁이 flow-wrap 밖: rect=${JSON.stringify(tip.rect)} wrap=${JSON.stringify(tip.wrap)}`);
+      await shot(page, '24-mobile-390-chart-tap.png');
+      metrics.mobileChartTooltip = tip;
+      // 실제 재생 컨트롤과 겹침 여부(별도 결함 테스트용)
+      const overlap = await page.evaluate(() => { const tr = document.getElementById('flow-tooltip').getBoundingClientRect(); const tp = document.querySelector('.transport').getBoundingClientRect(); const fh = document.querySelector('.flow-head').getBoundingClientRect(); const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom); return { overlapsTransport: hit(tr, tp), overlapsFlowHead: hit(tr, fh), tooltip: [Math.round(tr.left), Math.round(tr.top), Math.round(tr.right), Math.round(tr.bottom)], transport: [Math.round(tp.left), Math.round(tp.top), Math.round(tp.right), Math.round(tp.bottom)] }; });
+      metrics.mobileChartTooltip.overlap = overlap;
+      // 4.2초 자동 숨김
+      await page.waitForTimeout(4500);
+      assertEq(await page.evaluate(() => document.getElementById('flow-tooltip').hidden), true, '4.2초 후 툴팁 자동 숨김');
+      assertClean(qa, 'MOBILE-03');
+      return { tip: { text: tip.text.slice(0, 90), rows: tip.rows, rect: tip.rect, wrap: tip.wrap, insideWrap: tip.insideWrap }, overlap };
+    } finally { await s.close(); }
+  });
+
+  await test('CHART-OVERLAP-01', '차트 툴팁이 재생 컨트롤/지도/도구 독을 가리지 않아야 함(모바일 390·가로 844)', async () => {
+    const m390 = metrics.mobileChartTooltip;
+    assert(m390 && m390.overlap, 'MOBILE-03 측정값 없음');
+    // 가로 844에서도 측정
+    const s = await openPage({ width: 844, height: 390, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    let land;
+    try {
+      const { page, qa } = s;
+      const fc = await page.locator('#flow-canvas').boundingBox();
+      await page.touchscreen.tap(fc.x + fc.width * 0.5, fc.y + fc.height * 0.5); await page.waitForTimeout(220);
+      land = await page.evaluate(() => { const tr = document.getElementById('flow-tooltip').getBoundingClientRect(); const wr = document.getElementById('flow-wrap').getBoundingClientRect(); const tips = document.getElementById('flow-tooltip'); const st = document.getElementById('map-stage').getBoundingClientRect(); const td = document.getElementById('tool-dock').getBoundingClientRect(); const fh = document.querySelector('.flow-head').getBoundingClientRect(); const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom); return { hidden: tips.hidden, rows: tips.querySelectorAll('.ft-row').length, rect: [Math.round(tr.left), Math.round(tr.top), Math.round(tr.right), Math.round(tr.bottom)], wrap: [Math.round(wr.left), Math.round(wr.top), Math.round(wr.right), Math.round(wr.bottom)], stage: [Math.round(st.left), Math.round(st.top), Math.round(st.right), Math.round(st.bottom)], toolDock: [Math.round(td.left), Math.round(td.top), Math.round(td.right), Math.round(td.bottom)], insideWrap: tr.left >= wr.left && tr.right <= wr.right && tr.top >= wr.top && tr.bottom <= wr.bottom, overlapsStage: hit(tr, st), overlapsToolDock: hit(tr, td), overlapsFlowHead: hit(tr, fh), inViewport: tr.left >= 0 && tr.top >= 0 && tr.right <= innerWidth && tr.bottom <= innerHeight }; });
+      await page.screenshot({ path: path.join(SHOTS_DIR, '24b-landscape-844x390-chart-tap.png') }); if (!screenshots.includes('24b-landscape-844x390-chart-tap.png')) screenshots.push('24b-landscape-844x390-chart-tap.png');
+      assertClean(qa, 'CHART-OVERLAP-01');
+    } finally { await s.close(); }
+    metrics.chartOverlap = { mobile390: m390.overlap, mobile390Rect: m390.rect, mobile390Wrap: m390.wrap, mobile390InsideWrap: m390.insideWrap, landscape844: land };
+    const issues = [];
+    if (m390.insideWrap !== true) issues.push(`390×844: 툴팁이 flow-wrap 밖 (rect=${JSON.stringify(m390.rect)}, wrap=${JSON.stringify(m390.wrap)})`);
+    if (land.insideWrap !== true) issues.push(`844×390: 툴팁이 flow-wrap 밖 (rect=${JSON.stringify(land.rect)}, wrap=${JSON.stringify(land.wrap)})`);
+    if (m390.overlap.overlapsTransport) issues.push(`390×844: 툴팁(${m390.overlap.tooltip.join(',')})이 재생/속도 컨트롤(${m390.overlap.transport.join(',')})과 흐름 헤더를 덮음(컨테이너 wrap 상단 ${m390.wrap.top} 대비 ${m390.wrap.top - m390.rect.top}px 위로 이탈, 높이 ${m390.rect.height}px > wrap ${m390.wrap.height}px)`);
+    if (land.hidden === false && (land.overlapsStage || land.overlapsToolDock)) issues.push(`844×390: 툴팁(${land.rect.join(',')})이 지도 스테이지(${land.stage.join(',')})와 도구 독(${land.toolDock.join(',')})을 덮음`);
+    if (m390.overlap.overlapsFlowHead || land.overlapsFlowHead) issues.push('흐름 헤더/범례를 가림');
+    const lateHover = metrics.lateGame && metrics.lateGame.hover;
+    if (lateHover && lateHover.insideWrap === false) issues.push(`데스크톱 1440×900 1,301년 호버: 4행+대사건 줄 툴팁(높이 ${lateHover.rect.height}px)이 flow-wrap(높이 ${lateHover.wrap.height}px) 위로 ${Math.max(0, lateHover.wrap.top - lateHover.rect.top)}px 이탈`);
+    assert(issues.length === 0, issues.join(' / '));
+    return { mobile390: m390.overlap, landscape844: land };
+  });
+
+  await test('MOBILE-04', '모바일 390 — 도움말 모달 터치 열기, 내부 스크롤로 5개 도구 접근, 관찰 시작하기로 닫기·포커스 복귀', async () => {
+    const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+      await tap('#btn-help'); await page.waitForTimeout(420);
+      const open = await page.evaluate(() => { const dlg = document.getElementById('help-dialog'); const dr = dlg.getBoundingClientRect(); const body = document.getElementById('help-body'); const br = body.getBoundingClientRect(); return { hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id, dialog: { left: Math.round(dr.left), top: Math.round(dr.top), right: Math.round(dr.right), bottom: Math.round(dr.bottom), width: Math.round(dr.width), height: Math.round(dr.height) }, body: { scrollHeight: body.scrollHeight, clientHeight: body.clientHeight, top: Math.round(br.top), bottom: Math.round(br.bottom) }, tools: [...document.querySelectorAll('#help-tools .help-tool')].map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector('.help-tool-head strong')?.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom) }; }), btnDone: (() => { const r = document.getElementById('btn-help-done').getBoundingClientRect(); return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }; })() }; });
+      assert(open.hidden === false && open.appInert === true && open.active === 'btn-help-close', `모바일 도움말 열기 이상: ${JSON.stringify(open)}`);
+      assert(open.dialog.left >= 0 && open.dialog.right <= 390 && open.dialog.top >= 0 && open.dialog.bottom <= 844, `모바일 도움말이 뷰포트 밖: ${JSON.stringify(open.dialog)}`);
+      assert(open.body.scrollHeight > open.body.clientHeight + 200, '모바일 도움말 내부 스크롤 없음');
+      await shot(page, '15-mobile-390-help.png');
+      // 터치 드래그로 내부 스크롤 (실제 터치 제스처)
+      const cdp = await s.context.newCDPSession(page);
+      const sx = 195, sy = 700, ey = 280;
+      const pt = (y) => ({ x: sx, y, id: 1 });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(sy)] });
+      for (let i = 1; i <= 10; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(sy + (ey - sy) * (i / 10))] }); await page.waitForTimeout(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(500);
+      let scroll = await page.evaluate(() => { const b = document.getElementById('help-body'); return { top: b.scrollTop, sh: b.scrollHeight, ch: b.clientHeight }; });
+      if (scroll.top < 100) {
+        // 터치 드래그가 관성/이벤트 문제로 부족하면 실제 휠 스크롤로 보완(헤드리스 터치 스크롤 제한)
+        await page.mouse.move(195, 500); await page.mouse.wheel(0, 1800); await page.waitForTimeout(400);
+        scroll = await page.evaluate(() => { const b = document.getElementById('help-body'); return { top: b.scrollTop, sh: b.scrollHeight, ch: b.clientHeight }; });
+      }
+      // 맨 아래까지 스크롤해 5개 도구 모두 접근 가능한지 확인 (필요 시 추가 스크롤)
+      await page.evaluate(() => { const b = document.getElementById('help-body'); if (b.scrollTop < b.scrollHeight - b.clientHeight - 2) b.scrollTop = b.scrollHeight - b.clientHeight; }); await page.waitForTimeout(250);
+      const bottom = await page.evaluate(() => { const body = document.getElementById('help-body'); const br = body.getBoundingClientRect(); return { scrollTop: body.scrollTop, tools: [...document.querySelectorAll('#help-tools .help-tool')].map((el) => { const r = el.getBoundingClientRect(); return { name: el.querySelector('.help-tool-head strong')?.textContent, visible: r.top >= br.top - 1 && r.bottom <= br.bottom + 1 }; }), shortcutsVisible: (() => { const r = document.querySelector('.shortcut-grid').getBoundingClientRect(); return r.top >= br.top - 1 && r.bottom <= br.bottom + 1; })(), btnDone: (() => { const r = document.getElementById('btn-help-done').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })() }; });
+      assert(scroll.top > 50, `모바일 도움말 내부 스크롤 미동작: scrollTop=${scroll.top}`);
+      assert(bottom.tools.length === 5 && bottom.tools.every((t) => t.visible !== undefined), '도움말 도구 카드 5개 아님');
+      // 5번째 도구(씨앗)는 하단 스크롤 상태에서 보여야 함. (1~4번째는 위로 지나감 — 접근 가능 여부는 스크롤 전후로 모두 확인)
+      const allAccessible = open.tools.length === 5 && bottom.tools.some((t) => t.name === '씨앗' && t.visible) && bottom.shortcutsVisible;
+      assert(allAccessible, `모바일 도움말 하단에서 씨앗/단축키 접근 불가: ${JSON.stringify(bottom)}`);
+      await page.screenshot({ path: path.join(SHOTS_DIR, '15b-mobile-390-help-bottom.png') }); if (!screenshots.includes('15b-mobile-390-help-bottom.png')) screenshots.push('15b-mobile-390-help-bottom.png');
+      // 관찰 시작하기 버튼 탭으로 닫기
+      assert(bottom.btnDone, '하단 관찰 시작하기 버튼이 뷰포트 밖');
+      await tap('#btn-help-done'); await page.waitForTimeout(420);
+      const closed = await page.evaluate(() => ({ hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id }));
+      assert(closed.hidden === true && closed.appInert === false && closed.active === 'btn-help', `모바일 도움말 닫기/포커스 복귀 이상: ${JSON.stringify(closed)}`);
+      assertClean(qa, 'MOBILE-04');
+      return { dialog: open.dialog, scrollTopAfterDrag: scroll.top, bottomToolsVisible: bottom.tools.filter((t) => t.visible).map((t) => t.name), shortcutsVisible: bottom.shortcutsVisible, btnDone: open.btnDone };
+    } finally { await s.close(); }
+  });
+
+  await test('MOBILE-05', '터치 타깃 크기 점검 — 390/360/844×390 주요 컨트롤 실측(24px 이상, 44px 권장 대비)', async () => {
+    const out = {};
+    for (const [name, w, h, mobile] of [['390', 390, 844, true], ['360', 360, 780, true], ['844L', 844, 390, true]]) {
+      const s = await openPage({ width: w, height: h, mobile, dpr: 2, pause: true, waitMs: 450 });
+      try {
+        const r = await s.page.evaluate(() => {
+          const sels = { play: '#btn-play', speed1: '.speed-btn[data-speed="1"]', tool: '.tool-btn[data-tool="bless"]', zoomIn: '#btn-zoom-in', zoomOut: '#btn-zoom-out', fit: '#btn-reset-view', labels: '#btn-labels', newWorld: '#btn-new-world', help: '#btn-help', mtab: '.mtab[data-tab="chronicle"]', closePanel: null, speed8: '.speed-btn[data-speed="8"]', tabMap: '.mtab[data-tab="map"]' };
+          const o = {};
+          for (const [k, sel] of Object.entries(sels)) { if (!sel) continue; const el = document.querySelector(sel); if (!el) continue; const q = el.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) continue; o[k] = [Math.round(q.width), Math.round(q.height)]; }
+          return o;
+        });
+        out[name] = r;
+        const small = Object.entries(r).filter(([k, [ww, hh]]) => ww < 24 || hh < 24).map(([k]) => k);
+        assert(small.length === 0, `${name} 터치 타깃 24px 미만: ${small.join(',')}`);
+      } finally { await s.close(); }
+    }
+    metrics.touchTargets = out;
+    const under44 = [];
+    for (const [name, obj] of Object.entries(out)) for (const [k, [w, h]] of Object.entries(obj)) if (w < 44 || h < 44) under44.push(`${name}:${k}=${w}×${h}`);
+    return { targets: out, below44: under44, note: 'WCAG 2.2 AA 최소(24px)는 충족. 44px 권장에는 일부(모바일 40~42px, 가로 속도 버튼 36×30·탭 36px 등) 미달 — Low 개선 제안' };
+  });
+
+  await test('MOBILE-06', '모바일 390 — 두 손가락 핀치 줌 + 터치 드래그 팬(CDP 실제 터치 이벤트)', async () => {
+    const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+    try {
+      const { page, qa, context } = s;
+      const cdp = await context.newCDPSession(page);
+      const box = await page.locator('#world-canvas').boundingBox();
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+      const z0 = await page.evaluate(() => ({ z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom }));
+      const pt = (id, x, y) => ({ x: Math.round(x), y: Math.round(y), id });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(1, cx - 30, cy), pt(2, cx + 30, cy)] });
+      for (let i = 1; i <= 8; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(1, cx - 30 - i * 8, cy), pt(2, cx + 30 + i * 8, cy)] }); await page.waitForTimeout(22); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(220);
+      const z1 = await page.evaluate(() => ({ z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom, sel: window.__worldflow.state.selectedCivId }));
+      assert(z1.z > z0.z * 1.5, `핀치 줌 미동작: ${z0.z} → ${z1.z}`);
+      const c0 = await page.evaluate(() => ({ x: window.__worldflow.state.renderer.cam.x, y: window.__worldflow.state.renderer.cam.y }));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(3, cx, cy)] });
+      for (let i = 1; i <= 7; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(3, cx - i * 10, cy - i * 6)] }); await page.waitForTimeout(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(350);
+      const c1 = await page.evaluate(() => ({ x: window.__worldflow.state.renderer.cam.x, y: window.__worldflow.state.renderer.cam.y, sel: window.__worldflow.state.selectedCivId }));
+      assert(Math.hypot(c1.x - c0.x, c1.y - c0.y) > 2, `터치 드래그 팬 미동작: ${JSON.stringify(c0)} → ${JSON.stringify(c1)}`);
+      assertEq(c1.sel, null, '핀치/드래그 후 선택 없음');
+      assertClean(qa, 'MOBILE-06');
+      return { pinch: { fit: +z0.fit.toFixed(2), beforeRel: 1, afterRel: +(z1.z / z1.fit).toFixed(2) }, panDeltaTiles: +Math.hypot(c1.x - c0.x, c1.y - c0.y).toFixed(2) };
+    } finally { await s.close(); }
+  });
+}
+
+/* ── 메인 ──────────────────────────────────────────────────────────────── */
+
+async function main() {
+  fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  fs.mkdirSync(ART_DIR, { recursive: true });
+  console.log('세계의 흐름 — QA-B 브라우저 E2E 검증');
+  console.log(`root=${ROOT}`);
+  console.log(`playwright-core=${PLAYWRIGHT_CORE}`);
+  console.log(`chrome=${CHROME_PATH}`);
+  assert(fs.existsSync(CHROME_PATH), `Chrome 실행 파일 없음: ${CHROME_PATH}`);
+  const srv = await startServer();
+  console.log(`server=${BASE_URL} (port ${srv.port}, prefix ${REPO_PREFIX})`);
+  snapshotAnalysis = await analyzeSnapshot(srv.siteDir);
+  console.log(`snapshot milestones: multiWar=${JSON.stringify(snapshotAnalysis.milestones.multiWar && { year: snapshotAnalysis.milestones.multiWar.year, target: snapshotAnalysis.milestones.multiWar.targetName, wars: snapshotAnalysis.milestones.multiWar.wars })} collapse=${JSON.stringify(snapshotAnalysis.milestones.collapse && { year: snapshotAnalysis.milestones.collapse.year, name: snapshotAnalysis.milestones.collapse.name })} at1301.events=${snapshotAnalysis.at1301 && snapshotAnalysis.at1301.events}`);
+  browser = await chromium.launch({
+    executablePath: CHROME_PATH,
+    headless: true,
+    args: ['--no-sandbox', '--disable-gpu', '--enable-precise-memory-info'],
+  });
+  const chromeVersion = await browser.version();
+  let fatal = null;
+  try {
+    await testStaticAndDeploy();
+    await testDesktopFunctional();
+    await testLongRunAndPerf();
+    await testResponsiveA11yVisual();
+  } catch (err) {
+    fatal = String(err?.stack || err);
+    console.error('\n[FATAL] 테스트 실행 중 예외:', fatal);
+  } finally {
+    try { if (browser) await browser.close(); } catch (e) { /* ignore */ }
+    await stopServer();
+  }
+  const endedAt = new Date();
+  const passed = results.filter((r) => r.status === 'PASS').length;
+  const failed = results.filter((r) => r.status === 'FAIL').length;
+  const finalHashes = hashProduction();
+  const changedDuringRun = SNAPSHOT_FILES.filter((rel) => JSON.stringify(snapshotHashes[rel]) !== JSON.stringify(finalHashes[rel]));
+  const summary = {
+    generatedAt: endedAt.toISOString(),
+    startedAt: startedAt.toISOString(),
+    durationSec: +((endedAt - startedAt) / 1000).toFixed(1),
+    env: {
+      node: process.version, platform: process.platform, chrome: chromeVersion, headless: true, viewportBase: '1440x900',
+      baseUrl: BASE_URL, prefix: REPO_PREFIX, chromePath: CHROME_PATH,
+      snapshotHashes, productionChangedDuringRun: changedDuringRun.length > 0, changedDuringRun,
+      snapshotAnalysis,
+    },
+    totals: { total: results.length, passed, failed, fatal: !!fatal },
+    fatal,
+    metrics,
+    screenshots,
+    results,
+  };
+  fs.writeFileSync(path.join(ART_DIR, 'summary.json'), JSON.stringify(summary, null, 2));
+  console.log('\n════════════════════════════════════════════════');
+  console.log(`총 ${results.length}개 테스트 — 통과 ${passed} / 실패 ${failed}${fatal ? ' / 치명적 예외 1' : ''} (${summary.durationSec}s)`);
+  if (failed) {
+    console.log('실패 목록:');
+    for (const r of results.filter((x) => x.status === 'FAIL')) {
+      console.log(` - ${r.id} ${r.name}`);
+      console.log(`   ${String(r.error || '').split('\n')[0]}`);
+    }
+  }
+  if (fatal) console.log('FATAL:', fatal);
+  console.log(`summary: qa/artifacts/browser/summary.json`);
+  console.log(`screenshots: ${screenshots.length}개 → qa/screenshots/`);
+  process.exitCode = (failed > 0 || fatal) ? 1 : 0;
+}
+
+main().catch(async (err) => {
+  console.error('[QA FATAL]', err);
+  try { if (browser) await browser.close(); } catch (e) { /* ignore */ }
+  await stopServer();
+  process.exit(2);
+});

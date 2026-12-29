@@ -1,0 +1,13 @@
+{
+  "name": "tides-of-civilization",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "세계의 흐름 — 문명의 흥망성쇄를 지켜보는 정적 웹 관찰 게임",
+  "scripts": {
+    "serve": "python -m http.server 8080",
+    "smoke": "node tests/smoke.mjs",
+    "qa:logic": "node qa/logic-qa.mjs",
+    "qa:browser": "node qa/browser-qa.mjs"
+  }
+}

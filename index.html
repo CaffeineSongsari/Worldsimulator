@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>세계의 흐름 — 문명 관찰 연대기</title>
+  <meta name="description" content="문명이 스스로 흥하고 망하는 세계를 지켜보고, 제한된 섭리로 가끔 개입하는 관찰 게임. 문명의 흐름을 스트림그래프로 읽는 문명 관찰 연대기.">
+  <meta name="theme-color" content="#08131b">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- 선택적 웹폰트: 렌더링을 막지 않는 media=print 패턴(오프라인/차단 시에도 preload 경고 없이 폴백 유지) -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap"></noscript>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body data-mobile-tab="map">
+  <noscript>
+    <p class="noscript-note">‘세계의 흐름’은 JavaScript로 움직입니다. 브라우저 설정에서 JavaScript를 켜고 다시 열어 주세요.</p>
+  </noscript>
+  <!-- ───────────────────────── SVG icon sprite ───────────────────────── -->
+  <svg class="svg-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.3v13.4L18.8 12z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.2" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.8" y="5" width="4" height="14" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.2-4.6L4.2 8"/><path d="M4 3.8V8h4.2"/><path d="M4 13a8 8 0 0 0 14.2 4.6l1.6-1.6"/><path d="M20 20.2V16h-4.2"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.8 2.8 0 1 1 4.1 2.5c-.9.5-1.4 1.1-1.4 2.1"/><circle cx="12" cy="17.2" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.4c.9 4.9 3.6 7.6 8.5 8.5-4.9.9-7.6 3.6-8.5 8.5-.9-4.9-3.6-7.6-8.5-8.5 4.9-.9 7.6-3.6 8.5-8.5z"/><path d="M19 16.4l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5.6A1.6 1.6 0 0 1 5.6 4H9"/><path d="M15 4h3.4A1.6 1.6 0 0 1 20 5.6V9"/><path d="M20 15v3.4a1.6 1.6 0 0 1-1.6 1.6H15"/><path d="M9 20H5.6A1.6 1.6 0 0 1 4 18.4V15"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.8 6.2A1.2 1.2 0 0 1 5 5h8.4l6.6 7-6.6 7H5a1.2 1.2 0 0 1-1.2-1.2z"/><circle cx="8.2" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 5.8c5.9 0 9.4 6.2 9.4 6.2a16 16 0 0 1-2.6 3.5"/><path d="M6.2 7.9A16.5 16.5 0 0 0 2.6 12S6.1 18.2 12 18.2c1.3 0 2.5-.3 3.6-.7"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.4 8.6l-2 4.8-4.8 2 2-4.8z"/><circle cx="12" cy="12" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.4l8.6 4.8L12 13 3.4 8.2z"/><path d="M3.4 12.2L12 17l8.6-4.8"/><path d="M3.4 16.1L12 20.9l8.6-4.8"/></symbol>
+      <symbol id="i-chronicle" viewBox="0 0 24 24"><path d="M12 6.4C9.8 4.9 7 4.4 4 5.2V18c3-.8 5.8-.4 8 1.1 2.2-1.5 5-1.9 8-1.1V5.2c-3-.8-5.8-.3-8 1.2z"/><path d="M12 6.4v12.7"/><path d="M7 9.2c1.1-.1 2.1.1 3 .6M7 12.4c1.1-.1 2.1.1 3 .6M14 9.8c.9-.5 1.9-.7 3-.6M14 13c.9-.5 1.9-.7 3-.6"/></symbol>
+      <symbol id="i-flow" viewBox="0 0 24 24"><path d="M3.5 8.8c2.8-3 4.8-3 7.6 0s4.8 3 7.6 0 3.2-2.6 4.3-1.9"/><path d="M3.5 13.6c2.8-2.4 4.8-2.4 7.6 0s4.8 2.4 7.6 0 3.2-2 4.3-1.4"/><path d="M3.5 18.2c2.8-2 4.8-2 7.6 0s4.8 2 7.6 0 3.2-1.6 4.3-1.1"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.2" r="3.3"/><path d="M2.8 19.6c.4-3.4 2.9-5.3 6.2-5.3s5.8 1.9 6.2 5.3"/><path d="M15.6 5.3a3.2 3.2 0 0 1 0 6"/><path d="M17.4 14.5c2 .6 3.4 2.4 3.8 5"/></symbol>
+      <symbol id="i-city" viewBox="0 0 24 24"><path d="M2.8 20.5h18.4"/><path d="M4.2 20.5v-10h4.4v10"/><path d="M8.6 20.5v-16h7.6v16"/><path d="M16.2 20.5v-7.6h3.8v7.6"/><path d="M11.2 7.8h2.4M11.2 11.4h2.4M11.2 15h2.4M6 14h.8M6 17h.8M18 16.2h.6"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V3.8"/><path d="M6 4.8h11.8l-2.8 3.8 2.8 3.8H6"/></symbol>
+      <symbol id="i-swords" viewBox="0 0 24 24"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5L18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2.6L4.6 13.4H11l-1 8 8.4-10.8H12z"/></symbol>
+      <symbol id="i-star-solid" viewBox="0 0 24 24"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3.1-5.5 3.1 1.2-6-4.5-4.2 6.1-.8z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.2"/><path d="M12 2.4v4M12 17.6v4M2.4 12h4M17.6 12h4"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.6" y="6" width="18.8" height="12" rx="2.2"/><path d="M6.2 10h.6M9.4 10h.6M12.6 10h.6M15.8 10h.6M7.4 14h9.2"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.5 4.5L19 6.6"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6L21.4 20H2.6z"/><path d="M12 9.6v4.6"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4"/></symbol>
+      <symbol id="i-bless" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.4v2.6M12 19v2.6M2.4 12H5M19 12h2.6M5.2 5.2l1.9 1.9M16.9 16.9l1.9 1.9M18.8 5.2l-1.9 1.9M7.1 16.9l-1.9 1.9"/></symbol>
+      <symbol id="i-reveal" viewBox="0 0 24 24"><path d="M2.6 12S6.1 5.8 12 5.8 21.4 12 21.4 12 17.9 18.2 12 18.2 2.6 12 2.6 12z"/><path d="M12 9.1l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-peace" viewBox="0 0 24 24"><path d="M4.4 19.6C7.6 13 12.4 8.6 19.4 5.8"/><path d="M8.4 14.4c-2 .2-3.5-.6-4.5-2.4 2-.4 3.6.4 4.5 2.4z"/><path d="M10.8 11.6c-1.7.6-3.2.3-4.5-1 1.7-1 3.2-.7 4.5 1z"/><path d="M13.4 9.4c-.5-1.8-.1-3.3 1.2-4.6 1 1.6.6 3.2-1.2 4.6z"/><path d="M13.2 9.8c1.8-.7 3.4-.6 5 .4-1.5 1.4-3.1 1.3-5-.4z"/><path d="M17 7.4c-.1-1.5.6-2.7 1.9-3.4.6 1.5-.1 2.8-1.9 3.4z"/></symbol>
+      <symbol id="i-calamity" viewBox="0 0 24 24"><circle cx="8" cy="16.2" r="2.9" fill="currentColor" stroke="none"/><path d="M11 13.4L20.2 4.2"/><path d="M13.4 15.4l6.8-4.4"/><path d="M9.4 10.9l3-5.3"/></symbol>
+      <symbol id="i-seed" viewBox="0 0 24 24"><path d="M12 20.5v-7.2"/><path d="M12 13.3c0-3.6-2.4-5.9-6.4-6.1.2 3.9 2.5 6.1 6.4 6.1z"/><path d="M12 11c.2-3.5 2.5-5.6 6.3-5.7-.2 3.7-2.5 5.7-6.3 5.7z"/><path d="M5.4 20.5h13.2"/></symbol>
+      <symbol id="i-tech" viewBox="0 0 24 24"><path d="M9.4 3.4h5.2"/><path d="M10.2 3.4v6.2l-4.8 8.2a1.8 1.8 0 0 0 1.6 2.7h10a1.8 1.8 0 0 0 1.6-2.7l-4.8-8.2V3.4"/><path d="M7.6 15.4h8.8"/></symbol>
+      <symbol id="i-culture" viewBox="0 0 24 24"><path d="M3 20.3h18"/><path d="M4.6 9.8L12 4.4l7.4 5.4"/><path d="M6.2 9.8v8.2M10 9.8v8.2M14 9.8v8.2M17.8 9.8v8.2"/><path d="M4.4 18h15.2"/></symbol>
+      <symbol id="i-stability" viewBox="0 0 24 24"><path d="M12 3.2l7.4 2.8v5.5c0 4.4-3 7.8-7.4 9.3-4.4-1.5-7.4-4.9-7.4-9.3V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.6"/></symbol>
+      <symbol id="i-decline" viewBox="0 0 24 24"><path d="M4 19.5h16.5"/><path d="M5 8.8l4.6 4 3.4-2.4 6 5.6"/><path d="M19 11.5v4.5h-4.5"/></symbol>
+      <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 20.5v-6"/><path d="M12 14.5L6.5 9.6V4.8"/><path d="M12 14.5l5.5-4.9V4.8"/><path d="M4 6.8l2.5-2.5L9 6.8"/><path d="M15 6.8l2.5-2.5L20 6.8"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.6 4 5.6 4 9s-1.4 6.4-4 9c-2.6-2.6-4-5.6-4-9s1.4-6.4 4-9z"/></symbol>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#world-canvas">지도로 건너뛰기</a>
+
+  <div class="app" id="app">
+    <!-- ───────────────────────── Header ───────────────────────── -->
+    <header class="topbar" id="topbar">
+      <div class="brand" aria-label="세계의 흐름 — 문명 관찰 연대기">
+        <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
+          <defs>
+            <radialGradient id="brand-sky" cx="35%" cy="28%" r="85%">
+              <stop offset="0" stop-color="#1c4452"/><stop offset="0.6" stop-color="#0d2633"/><stop offset="1" stop-color="#07141d"/>
+            </radialGradient>
+            <linearGradient id="brand-gold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffe7ad"/><stop offset="1" stop-color="#d99f45"/>
+            </linearGradient>
+            <linearGradient id="brand-wave" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#3f8d94"/><stop offset="1" stop-color="#9adfd7"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#brand-sky)" stroke="url(#brand-gold)" stroke-width="1.1" stroke-opacity=".65"/>
+          <circle cx="24" cy="20.5" r="11" fill="none" stroke="#e8c37a" stroke-opacity=".32" stroke-width="1"/>
+          <circle cx="24" cy="19.5" r="5.6" fill="url(#brand-gold)"/>
+          <circle cx="34.5" cy="13.5" r="1.4" fill="#ffe7ad"/>
+          <circle cx="14" cy="13" r=".9" fill="#9adfd7" fill-opacity=".85"/>
+          <path d="M7 31.5c5.4-3.4 9.6-3.4 15 0s9.4 3.4 19-1" fill="none" stroke="url(#brand-wave)" stroke-width="2.3" stroke-linecap="round"/>
+          <path d="M10 37.2c4.4-2.4 8.2-2.4 12.6 0s8.4 2.4 15.4-.6" fill="none" stroke="#3f8d94" stroke-opacity=".8" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <div class="brand-text">
+          <h1 class="brand-title">세계의 흐름</h1>
+          <p class="brand-sub">문명 관찰 연대기</p>
+        </div>
+      </div>
+
+      <div class="era-cluster" aria-live="off">
+        <div class="year-display" id="year-display" title="현재 연도">
+          <span class="year-pre">제</span><span class="year-num" id="year-number">0</span><span class="year-post">년</span>
+        </div>
+        <span class="era-badge" id="era-badge" title="세계의 시대">
+          <svg class="icon icon-sm" aria-hidden="true"><use href="#i-spark"></use></svg>
+          <span id="era-name">여명기</span>
+        </span>
+        <span class="play-status is-live" id="play-status" role="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="play-status-text">관찰 중</span>
+        </span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="providence" id="providence-gauge" title="섭리 — 문명에 개입할 수 있는 힘. 시간이 흐르면 회복됩니다.">
+          <span class="prov-ico" aria-hidden="true"><svg class="icon"><use href="#i-spark"></use></svg></span>
+          <div class="prov-body">
+            <div class="prov-line">
+              <span class="prov-label">섭리</span>
+              <span class="prov-value" aria-label="섭리 자원">
+                <strong id="providence-current">0</strong><span class="prov-max">/ <span id="providence-max">100</span></span>
+              </span>
+            </div>
+            <div class="prov-bar" role="progressbar" aria-label="섭리" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="providence-bar">
+              <span class="prov-fill" id="providence-fill"></span>
+            </div>
+          </div>
+          <span class="prov-regen" id="providence-regen">
+            <span class="regen-dot" aria-hidden="true"></span><span id="providence-regen-text">회복 중</span>
+          </span>
+        </div>
+        <button class="btn btn-ghost" id="btn-new-world" type="button" title="새로운 세계를 빚습니다 (새 시드)" aria-label="새 세계 만들기">
+          <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+          <span class="btn-label">새 세계</span>
+        </button>
+        <button class="btn btn-ghost" id="btn-help" type="button" title="도움말 (?)" aria-label="도움말 열기">
+          <svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg>
+          <span class="btn-label">도움말</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ───────────────────────── Workspace ───────────────────────── -->
+    <main class="workspace" id="workspace">
+      <!-- 좌: 연대기 -->
+      <aside class="panel chronicle-panel" id="chronicle-panel" aria-label="연대기">
+        <header class="panel-head">
+          <div class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-chronicle"></use></svg>
+            <h2>연대기</h2>
+            <span class="panel-count" id="chronicle-count" title="기록된 사건 수">총 0건</span>
+          </div>
+          <button class="panel-close" type="button" data-close-panel aria-label="연대기 닫기" title="지도로 돌아가기">
+            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </header>
+        <div class="filter-row">
+          <div class="filter-chips" id="chronicle-filters" role="group" aria-label="연대기 분류 필터">
+            <button type="button" class="chip is-active" data-filter="all" aria-pressed="true">전체</button>
+            <button type="button" class="chip" data-filter="war" aria-pressed="false">전쟁</button>
+            <button type="button" class="chip" data-filter="golden" aria-pressed="false">번영</button>
+            <button type="button" class="chip" data-filter="disaster" aria-pressed="false">재앙</button>
+            <button type="button" class="chip" data-filter="decline" aria-pressed="false">흥망</button>
+            <button type="button" class="chip" data-filter="peace" aria-pressed="false">평화</button>
+            <button type="button" class="chip" data-filter="intervene" aria-pressed="false">섭리</button>
+          </div>
+          <div class="filter-meta"><span id="chronicle-showing" hidden></span></div>
+        </div>
+        <div class="chron-scroll" id="chron-scroll">
+          <ul class="chron-list" id="chronicle-list" aria-label="사건 목록"></ul>
+          <div class="empty-state" id="chronicle-empty" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-chronicle"></use></svg>
+            <p id="chronicle-empty-text">아직 이 분류의 기록이 없습니다.</p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 중앙: 지도 스테이지 -->
+      <section class="map-stage" id="map-stage" aria-label="세계 지도">
+        <canvas id="world-canvas" role="img" tabindex="0" aria-label="문명들의 영토와 지형을 보여 주는 세계 지도" aria-describedby="canvas-summary"></canvas>
+        <p class="sr-only" id="canvas-summary">세계 지도를 불러오는 중입니다.</p>
+
+        <!-- 지도 위 장식 프레임 -->
+        <div class="map-vignette" aria-hidden="true"></div>
+
+        <!-- 좌상단: 지도 모드 / 라벨 토글 / 줌 배지 -->
+        <div class="map-overlay map-mode">
+          <span class="mode-pill" title="현재 지도 모드">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-compass"></use></svg>
+            <span id="map-mode-label">정치 지도</span>
+          </span>
+          <button class="map-chip-btn" id="btn-labels" type="button" aria-pressed="true" title="문명·도시 이름 라벨 표시 (L)">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-tag"></use></svg>
+            <span>라벨</span>
+          </button>
+          <span class="zoom-level" id="zoom-level" aria-live="off" title="확대 비율 (전체 지도 = 100%)">100%</span>
+        </div>
+
+        <!-- 우상단: 지도 컨트롤 -->
+        <div class="map-overlay map-controls" role="group" aria-label="지도 확대와 시점">
+          <button class="map-ctrl-btn" id="btn-zoom-in" type="button" aria-label="확대" title="확대 (+)">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+          </button>
+          <button class="map-ctrl-btn" id="btn-zoom-out" type="button" aria-label="축소" title="축소 (−)">
+            <svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg>
+          </button>
+          <button class="map-ctrl-btn" id="btn-reset-view" type="button" aria-label="전체 지도 보기" title="전체 지도 (F)">
+            <svg class="icon" aria-hidden="true"><use href="#i-fit"></use></svg>
+          </button>
+        </div>
+
+        <!-- 활성 도구 힌트 배너 -->
+        <div class="tool-banner" id="tool-banner" hidden>
+          <span class="tool-banner-ico" id="tool-banner-icon" aria-hidden="true"></span>
+          <div class="tool-banner-text">
+            <strong id="tool-banner-title">축복</strong>
+            <span id="tool-banner-hint">축복을 내릴 문명의 영토를 지도에서 선택하세요.</span>
+          </div>
+          <button class="tool-banner-cancel" id="btn-tool-cancel" type="button" title="도구 취소 (Esc)">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-close"></use></svg><span>취소</span><kbd>Esc</kbd>
+          </button>
+        </div>
+
+        <!-- 호버 툴팁 -->
+        <div class="map-tooltip" id="map-tooltip" role="tooltip" hidden></div>
+
+        <!-- 토스트 -->
+        <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+        <!-- 하단 중앙: 섭리 도구 독 -->
+        <div class="dock-wrap">
+          <p class="dock-hint" id="dock-hint">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-info"></use></svg>
+            <span>지도를 클릭해 문명을 관찰하고, 섭리로 개입하세요</span>
+          </p>
+          <div class="tool-dock" id="tool-dock" role="toolbar" aria-label="섭리 도구"></div>
+        </div>
+
+        <!-- 로딩 오버레이 -->
+        <div class="map-loading" id="map-loading" role="status" aria-live="polite">
+          <div class="loading-emblem" aria-hidden="true">
+            <span class="ring ring-a"></span><span class="ring ring-b"></span>
+            <svg class="icon" aria-hidden="true"><use href="#i-compass"></use></svg>
+          </div>
+          <p class="loading-title" id="map-loading-text">세계를 빚는 중…</p>
+          <p class="loading-sub">대륙과 강, 첫 문명의 씨앗을 심고 있습니다</p>
+        </div>
+
+        <!-- 치명적 오류 오버레이 -->
+        <div class="fatal-error" id="fatal-error" hidden role="alert">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <p class="fatal-title">세계를 불러오지 못했습니다</p>
+          <p class="fatal-msg" id="fatal-message">잠시 후 다시 시도해 주세요.</p>
+          <button class="btn btn-gold" id="btn-fatal-retry" type="button">다시 불러오기</button>
+        </div>
+      </section>
+
+      <!-- 우: 세계 총람 / 문명 카드 -->
+      <aside class="panel overview-panel" id="overview-panel" aria-label="세계 총람과 문명 정보">
+        <header class="panel-head">
+          <div class="panel-title">
+            <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
+            <h2 id="overview-title">세계 총람</h2>
+          </div>
+          <button class="panel-close" type="button" data-close-panel aria-label="총람 닫기" title="지도로 돌아가기">
+            <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+          </button>
+        </header>
+        <div class="panel-scroll" id="panel-scroll">
+          <div class="view overview-view" id="overview-view"></div>
+          <div class="view civ-view" id="civ-view" hidden></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- ───────────────────────── Timeline / Flow ───────────────────────── -->
+    <footer class="timeline" id="timeline" aria-label="시간 조절과 문명의 흐름">
+      <section class="transport" aria-label="시간 조절">
+        <div class="transport-main">
+          <button class="play-btn" id="btn-play" type="button" aria-label="일시정지" aria-pressed="true" title="일시정지 (Space)">
+            <svg class="icon icon-pause" aria-hidden="true"><use href="#i-pause"></use></svg>
+            <svg class="icon icon-play" aria-hidden="true"><use href="#i-play"></use></svg>
+          </button>
+          <div class="transport-info">
+            <div class="speed-group" id="speed-group" role="group" aria-label="재생 속도">
+              <button type="button" class="speed-btn" data-speed="1" aria-pressed="true" title="1배속 — 초당 2년 (1)">1×</button>
+              <button type="button" class="speed-btn" data-speed="2" aria-pressed="false" title="2배속 — 초당 4년 (2)">2×</button>
+              <button type="button" class="speed-btn" data-speed="4" aria-pressed="false" title="4배속 — 초당 8년 (3)">4×</button>
+              <button type="button" class="speed-btn" data-speed="8" aria-pressed="false" title="8배속 — 초당 16년 (4)">8×</button>
+            </div>
+            <div class="transport-meta">
+              <span class="tm-year" id="transport-year">제 0년</span>
+              <span class="tm-sep" aria-hidden="true">·</span>
+              <span class="tm-speed" id="transport-speed-label">1배속 · 초당 2년</span>
+            </div>
+          </div>
+        </div>
+        <div class="key-hints" aria-label="키보드 단축키 안내">
+          <span><kbd>Space</kbd> 일시정지</span>
+          <span><kbd>1</kbd>–<kbd>4</kbd> 속도</span>
+          <span><kbd>F</kbd> 전체지도</span>
+          <span><kbd>Esc</kbd> 취소</span>
+          <span><kbd>?</kbd> 도움말</span>
+        </div>
+      </section>
+
+      <section class="flow-panel" id="flow-panel" aria-label="문명의 흐름 스트림그래프">
+        <header class="flow-head">
+          <div class="flow-title">
+            <svg class="icon icon-sm" aria-hidden="true"><use href="#i-flow"></use></svg>
+            <h2>문명의 흐름</h2>
+            <span class="flow-sub">띠의 두께는 세계 인구에서 차지하는 비중</span>
+          </div>
+          <div class="flow-legend" id="flow-legend" aria-label="주요 문명 범례"></div>
+        </header>
+        <div class="flow-canvas-wrap" id="flow-wrap">
+          <canvas id="flow-canvas" role="img" aria-label="문명의 흐름 스트림그래프 — 아직 기록이 없습니다."></canvas>
+          <div class="flow-tooltip" id="flow-tooltip" role="tooltip" hidden></div>
+          <div class="flow-empty" id="flow-empty" hidden>역사가 기록되고 있습니다…</div>
+        </div>
+      </section>
+    </footer>
+
+    <!-- ───────────────────────── Mobile tabs ───────────────────────── -->
+    <nav class="mobile-tabs" id="mobile-tabs" aria-label="패널 전환">
+      <button type="button" class="mtab" data-tab="chronicle" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-chronicle"></use></svg>
+        <span>연대기</span>
+        <span class="mtab-badge" id="mtab-chronicle-count">0</span>
+      </button>
+      <button type="button" class="mtab is-active" data-tab="map" aria-pressed="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-compass"></use></svg>
+        <span>지도</span>
+      </button>
+      <button type="button" class="mtab" data-tab="overview" aria-pressed="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
+        <span>총람</span>
+        <span class="mtab-badge" id="mtab-overview-count">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ───────────────────────── Help modal ───────────────────────── -->
+  <div class="modal-backdrop" id="help-modal" hidden>
+    <div class="modal" id="help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" aria-describedby="help-lead" tabindex="-1">
+      <header class="modal-head">
+        <div class="modal-head-text">
+          <span class="modal-kicker">관찰자 안내서</span>
+          <h2 id="help-title">세계의 흐름을 읽는 법</h2>
+        </div>
+        <button class="modal-close" id="btn-help-close" type="button" aria-label="도움말 닫기" title="닫기 (Esc)">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
+        </button>
+      </header>
+      <div class="modal-body" id="help-body">
+        <section class="help-section help-intro">
+          <p class="help-lead" id="help-lead">
+            당신은 세계의 흐름을 지켜보는 <strong>관찰자</strong>입니다. 문명들은 스스로 도시를 세우고, 교역하고, 전쟁하며, 시대를 열고, 때로는 무너져 내립니다.
+            당신은 그들을 통치하지 않습니다. 시간이 흐르며 쌓이는 <strong>섭리</strong>로 가끔 세계에 손을 댈 수 있을 뿐입니다.
+          </p>
+        </section>
+
+        <section class="help-section help-guide">
+          <h3><svg class="icon icon-sm" aria-hidden="true"><use href="#i-compass"></use></svg>지도와 연대기 다루기</h3>
+          <div class="help-grid">
+            <div class="help-card">
+              <strong>지도 살펴보기</strong>
+              <p>드래그(터치)로 이동, 휠·핀치·<em>+ − 전체보기</em>로 확대·축소합니다. <kbd>F</kbd>는 전체 지도.</p>
+            </div>
+            <div class="help-card">
+              <strong>문명 관찰하기</strong>
+              <p>영토나 도시를 클릭하면 문명 카드가 열립니다. 빈 땅·바다 클릭 시 선택이 풀리고 <em>세계 총람</em>으로 돌아갑니다.</p>
+            </div>
+            <div class="help-card">
+              <strong>연대기 따라가기</strong>
+              <p>최신 사건이 위에 쌓입니다. 칩으로 분류를 좁히고, 사건을 클릭하면 그 장소로 지도가 이동합니다.</p>
+            </div>
+            <div class="help-card">
+              <strong>문명의 흐름 읽기</strong>
+              <p>띠 하나가 문명 하나입니다. 두께는 인구 비중, 띠가 끊기면 멸망입니다. 차트를 올리거나 탭하면 그 해의 인구·비중을 봅니다.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="help-section help-tools-section">
+          <h3><svg class="icon icon-sm" aria-hidden="true"><use href="#i-spark"></use></svg>섭리 도구 다섯 가지</h3>
+          <p class="help-note">도구를 고른 뒤 지도에서 대상을 클릭하면 섭리를 소모해 효과가 납니다. 실패한 개입에는 소모되지 않고, <kbd>Esc</kbd>로 언제든 취소할 수 있습니다. 섭리는 해가 지날수록 회복됩니다.</p>
+          <div class="help-tools" id="help-tools"></div>
+        </section>
+
+        <section class="help-section help-shortcuts">
+          <h3><svg class="icon icon-sm" aria-hidden="true"><use href="#i-keyboard"></use></svg>단축키</h3>
+          <div class="shortcut-grid">
+            <div><kbd>Space</kbd><span>일시정지 / 다시 재생</span></div>
+            <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd><span>속도 1× · 2× · 4× · 8×</span></div>
+            <div><kbd>Esc</kbd><span>활성 도구 취소 · 도움말 닫기</span></div>
+            <div><kbd>+</kbd> <kbd>−</kbd><span>지도 확대 · 축소</span></div>
+            <div><kbd>F</kbd><span>전체 지도 보기</span></div>
+            <div><kbd>L</kbd><span>지도 라벨 켜기 / 끄기</span></div>
+            <div><kbd>H</kbd> 또는 <kbd>?</kbd><span>이 안내서 열기</span></div>
+            <div><kbd>Shift</kbd> + 클릭<span>문명의 수도로 시선 이동</span></div>
+          </div>
+        </section>
+      </div>
+      <footer class="modal-foot">
+        <span class="modal-foot-note"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-info"></use></svg>세계는 당신이 없어도 계속 흐릅니다. 편히 지켜보세요.</span>
+        <button class="btn btn-gold" id="btn-help-done" type="button">관찰 시작하기</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="sr-only" id="sr-announcer" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
