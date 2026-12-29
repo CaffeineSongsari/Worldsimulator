@@ -37,14 +37,17 @@ npm run serve
 
 ### GitHub Pages에 배포
 
-이 저장소에는 GitHub Actions 배포 워크플로(`.github/workflows/pages.yml`)와 `.nojekyll`이 포함되어 있습니다.
+이 저장소에는 GitHub Actions 배포 워크플로와 `.nojekyll`이 포함되어 있습니다.
 
-1. 저장소를 GitHub에 만들고 `main` 브랜치로 푸시합니다.
+- `.github/workflows/static.yml` — 기본 브랜치(`master`) 푸시 및 수동 실행용. 런타임 파일(`index.html`, `css/`, `js/`, `assets/`, `.nojekyll`)만 `_site/`로 모아 배포하므로 QA 스크린샷·테스트·문서는 배포물에 포함되지 않습니다.
+- `.github/workflows/pages.yml` — `main` 브랜치/수동 실행용 동일 구성의 대체 워크플로.
+
+1. 저장소를 GitHub에 만들고 기본 브랜치(`master`)로 푸시합니다.
 2. 저장소 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 선택합니다.
-3. `main`에 푸시되면(또는 Actions 탭에서 워크플로를 수동 실행하면) 정적 페이지가 배포됩니다.
+3. 푸시되면(또는 Actions 탭에서 워크플로를 수동 실행하면) 정적 페이지가 배포됩니다.
 4. `https://<아이디>.github.io/<저장소>/` 에서 접속합니다.
 
-`Source`를 **Deploy from a branch**로 두고 `main` / `/ (root)`를 선택해도 됩니다. 모든 경로가 상대경로라 하위 디렉터리 배포에서도 그대로 동작합니다.
+`Source`를 **Deploy from a branch**로 두고 `master` / `/ (root)`를 선택해도 됩니다. 모든 경로가 상대경로라 하위 디렉터리 배포에서도 그대로 동작합니다.
 
 ### 시드 지정
 
