@@ -184,9 +184,9 @@
 
         <!-- 좌상단: 지도 모드 / 라벨 토글 / 줌 배지 -->
         <div class="map-overlay map-mode">
-          <span class="mode-pill" title="현재 지도 모드">
+          <span class="mode-pill" id="map-mode-pill" title="정치 지도 — 가까이 확대하면 도시의 건물과 사람들이 보입니다">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-compass"></use></svg>
-            <span id="map-mode-label">정치 지도</span>
+            <span id="map-mode-label" aria-live="polite" aria-atomic="true">정치 지도</span>
           </span>
           <button class="map-chip-btn" id="btn-labels" type="button" aria-pressed="true" title="문명·도시 이름 라벨 표시 (L)">
             <svg class="icon icon-sm" aria-hidden="true"><use href="#i-tag"></use></svg>
@@ -197,7 +197,7 @@
 
         <!-- 우상단: 지도 컨트롤 -->
         <div class="map-overlay map-controls" role="group" aria-label="지도 확대와 시점">
-          <button class="map-ctrl-btn" id="btn-zoom-in" type="button" aria-label="확대" title="확대 (+)">
+          <button class="map-ctrl-btn" id="btn-zoom-in" type="button" aria-label="확대" title="확대 (+) — 가까이 확대하면 도시의 건물과 사람들이 보입니다">
             <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
           </button>
           <button class="map-ctrl-btn" id="btn-zoom-out" type="button" aria-label="축소" title="축소 (−)">
@@ -354,8 +354,8 @@
       <div class="modal-body" id="help-body">
         <section class="help-section help-intro">
           <p class="help-lead" id="help-lead">
-            당신은 세계의 흐름을 지켜보는 <strong>관찰자</strong>입니다. 문명들은 스스로 도시를 세우고, 교역하고, 전쟁하며, 시대를 열고, 때로는 무너져 내립니다.
-            당신은 그들을 통치하지 않습니다. 시간이 흐르며 쌓이는 <strong>섭리</strong>로 가끔 세계에 손을 댈 수 있을 뿐입니다.
+            당신은 세계의 흐름을 지켜보는 <strong>관찰자</strong>입니다. 문명들은 스스로 도시를 세우고, 교역하고, 전쟁하며, 시대를 열고, 때로는 스스로 무너져 내립니다.
+            그러나 국가가 무너져도 도시와 백성은 후계 국가나 이웃 나라로 이어집니다. 당신은 그들을 통치하지 않습니다. 시간이 흐르며 쌓이는 <strong>섭리</strong>로 가끔 세계에 손을 댈 수 있을 뿐입니다.
           </p>
         </section>
 
@@ -364,7 +364,7 @@
           <div class="help-grid">
             <div class="help-card">
               <strong>지도 살펴보기</strong>
-              <p>드래그(터치)로 이동, 휠·핀치·<em>+ − 전체보기</em>로 확대·축소합니다. <kbd>F</kbd>는 전체 지도.</p>
+              <p>드래그(터치)로 이동, 휠·핀치·<em>+ − 전체보기</em>로 확대·축소합니다. 가까이 확대하면 도시의 건물과 사람들이 보입니다. <kbd>F</kbd>는 전체 지도.</p>
             </div>
             <div class="help-card">
               <strong>문명 관찰하기</strong>

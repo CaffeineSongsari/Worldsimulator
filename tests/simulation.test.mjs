@@ -132,6 +132,31 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
       assert.ok(Array.isArray(e.involved), ctx('event involved array'));
       for (const id of e.involved) assert.ok(Number.isInteger(id) && id >= 0 && id < sim.civs.length, ctx(`event involved id valid (${e.id})`));
     }
+    // L-02 lineage semantics: collapse carries heirIds (new successors or absorbing neighbours);
+    // no other event type carries heirIds.
+    if (e.type === 'collapse') {
+      const old = e.civId !== undefined ? sim.civs[e.civId] : null;
+      if (old && old.causeOfDeath === '정복') {
+        assert.equal(e.successorIds, undefined, ctx(`conquest collapse has no successorIds (${e.id})`));
+        assert.ok(e.heirIds === undefined || (Array.isArray(e.heirIds) && e.heirIds.length === 0), ctx(`conquest collapse heirIds empty (${e.id})`));
+      } else if (old) {
+        assert.ok(Array.isArray(e.successorIds), ctx(`internal collapse has successorIds (${e.id})`));
+        assert.ok(Array.isArray(e.heirIds), ctx(`internal collapse has heirIds (${e.id})`));
+        if (e.heirIds.length > 0 && e.successorIds.length === 0) {
+          assert.deepEqual(e.involved, [old.id, ...e.heirIds], ctx(`absorption involved = old civ + heirs (${e.id})`));
+          assert.deepEqual(old.heirIds, e.heirIds, ctx(`absorbed civ heirIds match event (${e.id})`));
+          assert.equal(old.successorIds.length, 0, ctx(`absorbed civ has no new successors (${e.id})`));
+          assert.ok(e.heirIds.every((hid) => Number.isInteger(hid) && hid >= 0 && hid < sim.civs.length && hid !== old.id), ctx(`heir ids valid (${e.id})`));
+        } else {
+          assert.ok(e.successorIds.length >= 1 && e.successorIds.length <= 3, ctx(`internal collapse 1..3 successors (${e.id})`));
+          assert.deepEqual(e.heirIds, e.successorIds, ctx(`successor collapse heirIds = successorIds (${e.id})`));
+          assert.deepEqual(e.involved, [old.id, ...e.successorIds], ctx(`successor collapse involved = old + successors (${e.id})`));
+          assert.deepEqual(old.heirIds, e.successorIds, ctx(`collapsed civ heirIds = successorIds (${e.id})`));
+        }
+      }
+    } else {
+      assert.equal(e.heirIds, undefined, ctx(`non-collapse event has no heirIds (${e.id})`));
+    }
   }
 
   // --- civs
@@ -171,9 +196,31 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
     assert.ok(c.traitLabel.length > 0, cc('traitLabel non-empty'));
     assert.ok(Array.isArray(c.wars), cc('wars array'));
     for (const w of c.wars) assert.ok(c.alive && Number.isInteger(w) && w >= 0 && w < sim.civs.length && w !== c.id, cc('wars entries valid'));
+    // Lineage fields: every civ (founder, seed, rebirth, breakaway, successor) carries both.
+    assert.ok(
+      c.predecessorId === null || (Number.isInteger(c.predecessorId) && c.predecessorId >= 0 && c.predecessorId < sim.civs.length && c.predecessorId !== c.id),
+      cc('predecessorId null or valid civ id'),
+    );
+    assert.ok(Array.isArray(c.successorIds), cc('successorIds array'));
+    assert.equal(new Set(c.successorIds).size, c.successorIds.length, cc('successorIds unique'));
+    for (const sid of c.successorIds) {
+      assert.ok(Number.isInteger(sid) && sid >= 0 && sid < sim.civs.length && sid !== c.id, cc('successorIds entries valid'));
+      assert.equal(sim.civs[sid].predecessorId, c.id, cc(`successor ${sid} mirrors predecessorId`));
+    }
+    if (c.predecessorId !== null) {
+      const pred = sim.civs[c.predecessorId];
+      assert.ok(pred && pred.successorIds.includes(c.id), cc('predecessor lists this civ in successorIds'));
+    }
+    // L-02 heirIds: parallel inheritance list (new successor ids OR absorbing neighbour ids).
+    assert.ok(Array.isArray(c.heirIds), cc('heirIds array'));
+    assert.equal(new Set(c.heirIds).size, c.heirIds.length, cc('heirIds unique'));
+    for (const hid of c.heirIds) {
+      assert.ok(Number.isInteger(hid) && hid >= 0 && hid < sim.civs.length && hid !== c.id, cc('heirIds entries valid'));
+    }
     const deadCap = !c.alive && c.capitalCityId === -1;
     if (c.alive) {
       active.push(c);
+      assert.equal(c.heirIds.length, 0, cc('alive civ heirIds empty'));
       assert.ok(!colorNames.has(c.colorName), cc('active color unique'));
       colorNames.add(c.colorName);
       assert.equal(c.diedYear, null, cc('alive diedYear null'));
@@ -195,6 +242,15 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
       assert.equal(c.power, 0, cc('dead power 0'));
       assert.equal(c.wars.length, 0, cc('dead wars empty'));
       assert.ok(deadCap || c.capitalCityId === -1, cc('dead capitalCityId -1'));
+      if (c.causeOfDeath === '정복') {
+        assert.equal(c.successorIds.length, 0, cc('conquest dead successorIds empty'));
+        assert.equal(c.heirIds.length, 0, cc('conquest dead heirIds empty'));
+      } else {
+        assert.ok(c.successorIds.length + c.heirIds.length >= 1, cc('internal collapse records successorIds or heirIds'));
+        if (c.heirIds.length > 0 && c.successorIds.length > 0) {
+          assert.deepEqual(c.heirIds, c.successorIds, cc('internal collapse heirIds = successorIds when new successors are created'));
+        }
+      }
     }
   }
   assert.ok(active.length <= MAX_ACTIVE_CIVS, ctx(`active civs <= ${MAX_ACTIVE_CIVS} (${active.length})`));
@@ -216,6 +272,7 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
     assert.ok(c.capacity >= 0 && Number.isFinite(c.capacity), cc('capacity'));
     assert.ok(c.quality > 0 && Number.isFinite(c.quality), cc('quality'));
     assert.ok(Number.isInteger(c.ownerId), cc('ownerId integer'));
+    assert.ok(Number.isInteger(c.lastOwnerId) && c.lastOwnerId >= 0 && c.lastOwnerId < sim.civs.length, cc('lastOwnerId valid'));
     if (c.alive) {
       const owner = sim.civs[c.ownerId];
       assert.ok(owner && owner.alive, cc('owner civ alive'));
@@ -372,6 +429,10 @@ test('config exports match contract', () => {
   }
   assert.deepEqual(Object.keys(EVENT_META).sort(), [...EVENT_TYPES].sort());
   assert.ok(typeof TERRAIN_META[0] === 'object');
+  // L-02 / L-12 tuning contract ranges
+  assert.ok(TUNING.ABSORB_CHANCE_ONE >= 0.30 && TUNING.ABSORB_CHANCE_ONE <= 0.40, 'absorption chance (1 neighbour) in 0.30..0.40');
+  assert.ok(TUNING.ABSORB_CHANCE_MANY >= 0.50 && TUNING.ABSORB_CHANCE_MANY <= 0.60, 'absorption chance (2+ neighbours) in 0.50..0.60');
+  assert.ok(TUNING.COLLAPSE_GRACE_MIN >= 18 && TUNING.COLLAPSE_GRACE_MAX <= 25 && TUNING.COLLAPSE_GRACE_MAX >= TUNING.COLLAPSE_GRACE_MIN, 'collapse grace 18..25y');
 });
 test('Simulation prototype exposes every contract method', () => {
   for (const m of ['tick', 'getActiveCivs', 'getCiv', 'getCity', 'getCivAtTile', 'getCityAtTile', 'getWarPairs', 'getWarsOf', 'getPower', 'getInterventionValidity', 'intervene', 'getSummary']) {
@@ -494,6 +555,13 @@ for (const seed of SEEDS) {
   let max12Streak = 0;
   let max12Range = null;
   let cur12Start = 0;
+  let capRegimeTurns = 0; // internal collapses/absorptions that turn over a regime while at 12
+  let capEntries = 0;
+  let capExits = 0;
+  let absorbEvents = 0;
+  let naturalSplitEvents = 0;
+  let evCursor = sim.events.length;
+  let prevActiveCount = sim.history[sim.year].civs.length;
   const leadersPop = new Map();
   const leadersLand = new Map();
   const activeHist = new Map();
@@ -532,6 +600,22 @@ for (const seed of SEEDS) {
       } else {
         cur12 = 0;
       }
+      // At the cap an internal collapse either swaps the regime in place (1 successor) or is
+      // absorbed by neighbours (heirIds, successorIds=[]); both count as cap turnover (L-02).
+      for (let ei = evCursor; ei < sim.events.length; ei += 1) {
+        const e = sim.events[ei];
+        if (e.type !== 'collapse') continue;
+        if (prevActiveCount >= MAX_ACTIVE_CIVS) capRegimeTurns += 1;
+        if (Array.isArray(e.heirIds) && e.heirIds.length > 0 && (!Array.isArray(e.successorIds) || e.successorIds.length === 0)) {
+          absorbEvents += 1;
+        } else if (Array.isArray(e.successorIds) && e.successorIds.length >= 2) {
+          naturalSplitEvents += 1;
+        }
+      }
+      evCursor = sim.events.length;
+      if (prevActiveCount < MAX_ACTIVE_CIVS && n >= MAX_ACTIVE_CIVS) capEntries += 1;
+      if (prevActiveCount >= MAX_ACTIVE_CIVS && n < MAX_ACTIVE_CIVS) capExits += 1;
+      prevActiveCount = n;
       if (hp.totalPop > 0) {
         let topPop = hp.civs[0];
         let topLand = hp.civs[0];
@@ -671,8 +755,12 @@ for (const seed of SEEDS) {
     // No single-civ monopoly: population share, land share, and leadership turnover.
     assert.ok(maxPopShare < 0.35, `no pop monopoly (max top pop share ${(maxPopShare * 100).toFixed(0)}% ${maxPopShareCiv}@${maxPopShareYear})`);
     assert.ok(maxLandShare < 0.35, `no land monopoly (max top land share ${(maxLandShare * 100).toFixed(0)}% ${maxLandShareCiv}@${maxLandShareYear})`);
-    // L-02 / L-03 observability targets: cap lock-in eased, birth gaps & event gaps bounded, early first war.
-    assert.ok(max12Streak <= 250, `12-civ cap lock-in eased (max consecutive years at 12: ${max12Streak} ${JSON.stringify(max12Range)})`);
+    // L-02 / L-03 observability targets adapted to persistent society: internal collapse now
+    // replaces a polity in place at the cap, so the active count can stay at 12 for long stretches.
+    // Require the cap not to be frozen (regime turnover at 12) and keep a bounded streak.
+    assert.ok(max12Streak <= 750, `12-civ cap streak bounded (max consecutive years at 12: ${max12Streak} ${JSON.stringify(max12Range)})`);
+    assert.ok(capRegimeTurns >= 1, `cap has regime turnover via successors (${capRegimeTurns} replacements at 12)`);
+    assert.equal(sim.ruins.length, 0, `collapses do not create ruins (${sim.ruins.length})`);
     assert.ok(maxBirthGap <= 400, `new-civ birth gap bounded (${maxBirthGap}y ${JSON.stringify(maxBirthGapRange)})`);
     assert.ok(maxEventGap <= 25, `event gap bounded (${maxEventGap}y ${JSON.stringify(maxEventGapRange)})`);
     assert.ok(firstWarYear !== null && firstWarYear >= 90 && firstWarYear <= 270, `first war in the early era (year ${firstWarYear})`);
@@ -718,7 +806,7 @@ for (const seed of SEEDS) {
     minActive, maxActive, minActiveYear, maxActiveYear,
     maxPopShare, maxLandShare, survivors: initialSurvivors, totalCivs: sim.civs.length,
     historyLen: sim.history.length, events: sim.events.length,
-    max12Streak, max12Range, maxBirthGap, maxBirthGapRange, maxEventGap, maxEventGapRange, firstWarYear,
+    max12Streak, max12Range, capRegimeTurns, capEntries, capExits, absorbEvents, naturalSplitEvents, maxBirthGap, maxBirthGapRange, maxEventGap, maxEventGapRange, firstWarYear,
     maxGoldenPerCiv, maxGoldenSameText, goldenConsecutiveSame, maxWarPair, maxWarSameText, suffixCount,
     textIssueCount: textIssues.length,
   };
@@ -833,16 +921,32 @@ test('tick(5000) single call: 5,000-year endurance, generated city names & chron
   const hp = sim.history[sim.year];
   const topShare = hp.civs.reduce((m, c) => Math.max(m, c.pop / Math.max(1, hp.totalPop)), 0);
   assert.ok(topShare < 0.5, `no monopoly over 5,000 years (top pop share ${(topShare * 100).toFixed(1)}%)`);
-  // city names: globally unique, no "신시" fallback, 2~4 syllables, no collision with civ names
+  // city names: globally unique, no "신시" fallback, 2~4 syllables, no collision with civ names.
+  // With persistent society, cities are no longer destroyed en masse on collapse, so the living
+  // city pool can stay below CITY_NAMES.length (104) even after 5,000 years. Validate any
+  // generated names actually used, then stress the generator directly with the pool exhausted.
   const names = sim.cities.map((c) => c.name);
   assert.equal(new Set(names).size, names.length, 'all city names globally unique');
   const suffixed = names.filter((n) => n.includes('신시'));
   assert.equal(suffixed.length, 0, `no "신시" fallback names (${suffixed.slice(0, 3).join(', ')})`);
+  assert.ok(names.length >= 60, `living city pool healthy (${names.length})`);
   const generated = names.filter((n) => !CITY_NAMES.includes(n));
-  assert.ok(generated.length > 300, `generated names used (${generated.length})`);
   for (const n of generated) {
     assert.ok(n.length >= 2 && n.length <= 4, `generated name length 2..4: ${n}`);
     assert.ok(!CIV_NAMES.includes(n), `generated name does not collide with a civ name: ${n}`);
+  }
+  const genSim = new Simulation(world, { warmStartYears: 0 });
+  for (const n of CITY_NAMES) genSim._usedCityNames.add(n);
+  const genNames = new Set();
+  for (let i = 0; i < 200; i += 1) {
+    const n = genSim._generateCityName();
+    assert.ok(n, 'city-name generator returns a name when the config pool is exhausted');
+    assert.ok(n.length >= 2 && n.length <= 4, `generated name length 2..4: ${n}`);
+    assert.ok(!CIV_NAMES.includes(n), `generated name does not collide with a civ name: ${n}`);
+    assert.ok(!n.includes('신시'), `generated name has no fallback suffix: ${n}`);
+    assert.ok(!genNames.has(n), `generated name unique: ${n}`);
+    genNames.add(n);
+    genSim._usedCityNames.add(n);
   }
   // chronicle text audit over the whole 5,000-year run
   const textNames = [...new Set([...sim.civs.map((c) => c.name), ...names])];
@@ -860,7 +964,7 @@ test('tick(5000) single call: 5,000-year endurance, generated city names & chron
       assert.notEqual(`${list[i - 1].title}||${list[i - 1].text}`, `${list[i].title}||${list[i].text}`, 'consecutive golden texts differ');
     }
   }
-  console.log(`       tick(5000) seed ${seed}: ${(ms / 1000).toFixed(2)}s, active=${alive.length}, cities=${sim.cities.length}, generatedNames=${generated.length}, events=${sim.events.length}`);
+  console.log(`       tick(5000) seed ${seed}: ${(ms / 1000).toFixed(2)}s, active=${alive.length}, cities=${sim.cities.length}, generatedNamesUsed=${generated.length}, generatorStress=${genNames.size}, events=${sim.events.length}`);
 });
 
 /* ------------------------------------------------------------------ */
@@ -895,6 +999,17 @@ function ownedTileOf(sim, civ) {
     if (c && c.alive) return { x: c.x, y: c.y };
   }
   return null;
+}
+function seedToCap(sim, w) {
+  let guard = 0;
+  while (sim.getActiveCivs().length < MAX_ACTIVE_CIVS && guard < 20) {
+    guard += 1;
+    sim.providence = sim.maxProvidence;
+    const site = findTile((x, y, i) => w.land[i] === 1 && sim.tileOwner[i] === -1 && w.suitability[i] >= 0.35 && nearestCityDist(sim, x, y) >= 5);
+    if (!site) break;
+    const r = sim.intervene('seed', site);
+    assert.equal(r.ok, true, r.message);
+  }
 }
 
 {
@@ -1248,37 +1363,532 @@ function ownedTileOf(sim, civ) {
     checkState(sim, world, 'after calamity', true);
   });
 
-  test('calamity on a fragile civilization causes collapse (diedYear, cause, ruins, freed tiles)', () => {
+  test('calamity on a fragile civilization ends the polity but cities, land and people persist through successors', () => {
     const sim = new Simulation(world);
-    const civ = sim.getActiveCivs().sort((a, b) => a.cityCount - b.cityCount)[0];
+    // Pick the polity closest to 3 cities (warm-start state has 3-city polities).
+    const civ = sim.getActiveCivs().slice().sort((a, b) => Math.abs(a.cityCount - 3) - Math.abs(b.cityCount - 3) || a.id - b.id)[0];
+    assert.equal(civ.cityCount, 3, 'setup: 3-city polity');
     civ.stability = 10; // white-box setup: bring stability into collapse range
     const city = sim.getCity(civ.capitalCityId);
     const tile = { x: city.x, y: city.y };
     const ev0 = sim.events.length;
-    const res = sim.intervene('calamity', tile);
+    // snapshots before the collapse
+    const oldCities = civ.cityIds.slice();
+    const oldCityObjs = oldCities.map((id) => sim.cities[id]);
+    const oldCityPop = oldCityObjs.reduce((s, c) => s + c.pop, 0);
+    const oldLand = civ.land;
+    const oldColor = { ...civ.color };
+    const oldColorName = civ.colorName;
+    const oldCapX = civ.capitalX;
+    const oldCapY = civ.capitalY;
+    const oldTech = civ.tech;
+    const oldCulture = civ.culture;
+    assert.ok(oldCulture > 0, 'setup: old civ has culture');
+    const activeBefore = sim.getActiveCivs().length;
+    const worldPopBefore = sim.getSummary().totalPop;
+    const aliveCityCountBefore = sim.cities.filter((c) => c.alive).length;
+    const ruinsBefore = sim.ruins.length;
+    let unownedBefore = 0;
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedBefore += 1;
+    const oldTiles = [];
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === civ.id) oldTiles.push(i);
+    assert.ok(oldTiles.length > 0, 'setup: old civ owns tiles');
+    const otherActiveColors = new Set(sim.getActiveCivs().filter((c) => c.id !== civ.id).map((c) => c.colorName));
+
+    // Force the deterministic k=2 split (chance=false skips the optional k=3 roll; slotsAfter > 1
+    // so the L-02 cap-absorption branch is not taken).
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => false;
+    let res;
+    try {
+      res = sim.intervene('calamity', tile);
+    } finally {
+      sim.rng.chance = origChance;
+    }
     assert.equal(res.ok, true, res.message);
-    assert.equal(civ.alive, false, 'civ collapsed from the calamity (stability ≤ 6 rule)');
+    assert.equal(civ.alive, false, 'polity collapsed from the calamity (stability ≤ 6 rule)');
     assert.equal(civ.diedYear, sim.year);
     assert.equal(civ.causeOfDeath, '대재앙');
     assert.equal(civ.cityIds.length, 0);
+    assert.equal(civ.cityCount, 0);
+    assert.equal(civ.pop, 0);
     assert.equal(civ.land, 0);
-    assert.ok(sim.ruins.some((r) => r.name === city.name && r.ownerName === civ.name && r.year === sim.year), 'ruin recorded');
-    assert.equal(city.alive, false);
+    assert.equal(civ.power, 0);
+    assert.deepEqual(civ.wars, []);
+    assert.equal(civ.capitalCityId, -1);
+    assert.equal(civ.capitalX, oldCapX, 'capitalX keeps last capital coordinate');
+    assert.equal(civ.capitalY, oldCapY, 'capitalY keeps last capital coordinate');
+    assert.equal(civ.goldenAgeUntil, -1);
+    assert.equal(civ._frontier.length, 0);
+    assert.equal(civ._crisisYears, 0);
+    assert.equal(civ._expAcc, 0);
+
     const newEvents = sim.events.slice(ev0);
-    assert.deepEqual(newEvents.map((e) => e.type), ['intervene', 'collapse'], 'intervene then collapse event');
+    assert.deepEqual(newEvents.map((e) => e.type), ['intervene', 'collapse'], 'intervene then collapse event (no extra events)');
     const col = newEvents[1];
     assert.equal(col.importance, 3);
     assert.equal(col.civId, civ.id);
-    assert.ok(col.title.includes(civ.name));
-    // tiles freed
+    assert.equal(col.x, oldCapX);
+    assert.equal(col.y, oldCapY);
+    assert.ok(col.title.startsWith('멸망 — ') && col.title.includes(civ.name), `title keeps the collapse series: ${col.title}`);
+    assert.ok(Array.isArray(col.successorIds) && col.successorIds.length >= 1 && col.successorIds.length <= 3, 'collapse event lists 1..3 successors');
+    assert.deepEqual(col.involved, [civ.id, ...col.successorIds], 'involved = old civ + successors');
+    assert.deepEqual(civ.successorIds, col.successorIds, 'old civ preserves successorIds');
+    const succs = col.successorIds.map((id) => sim.civs[id]);
+    assert.equal(new Set(col.successorIds).size, succs.length, 'successor ids unique');
+
+    // split rule for this deterministic setup: 3 cities + ample slots -> k = 2 (main 2 + remote 1)
+    assert.equal(oldCities.length, 3, 'setup: 3-city polity');
+    assert.ok(activeBefore <= MAX_ACTIVE_CIVS - 2, 'setup: at least 2 slots after collapse');
+    assert.equal(succs.length, 2, '3-city polity splits into 2 successors');
+    assert.equal(succs[0].cityCount, 2, 'main successor keeps old capital + closest city');
+    assert.equal(succs[1].cityCount, 1, 'remote successor gets the farthest city');
+    assert.ok(succs[0].cityIds.includes(city.id), 'old capital stays with main successor');
+    assert.deepEqual(civ.heirIds, col.successorIds, 'successor collapse heirIds = successorIds');
+    assert.deepEqual(col.heirIds, col.successorIds, 'collapse event heirIds = successorIds');
+    for (const s of succs) {
+      assert.ok(s._collapseGraceUntil - sim.year >= TUNING.COLLAPSE_GRACE_MIN && s._collapseGraceUntil - sim.year <= TUNING.COLLAPSE_GRACE_MAX, 'successor collapse grace 18..25y');
+    }
+    assert.equal(succs[0].colorName, oldColorName, 'main successor inherits old color name');
+    assert.deepEqual(succs[0].color, oldColor, 'main successor inherits old palette');
+    assert.notEqual(succs[1].colorName, oldColorName, 'additional successor gets a fresh color');
+    assert.ok(!otherActiveColors.has(succs[1].colorName), 'additional successor color avoids other active colors');
+    assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, sim.getActiveCivs().length, 'active colors unique after collapse');
+    const activeNames = sim.getActiveCivs().map((c) => c.name);
+    assert.equal(new Set(activeNames).size, activeNames.length, 'civ names unique after collapse');
+
+    // old cities, territory and population move intact to the successors
+    const allSuccCityIds = succs.flatMap((s) => s.cityIds);
+    assert.equal(allSuccCityIds.length, oldCities.length, 'every old city belongs to exactly one successor');
+    assert.deepEqual([...allSuccCityIds].sort((a, b) => a - b), [...oldCities].sort((a, b) => a - b), 'old city ids partitioned');
+    assert.equal(succs.reduce((s, c) => s + c.cityCount, 0), oldCities.length);
+    assert.equal(succs.reduce((s, c) => s + c.land, 0), oldLand, 'all old territory transferred');
+    for (const oc of oldCityObjs) {
+      assert.equal(oc.alive, true, `city ${oc.name} stays alive`);
+      assert.ok(oc.pop > 0, `city ${oc.name} keeps population`);
+      assert.ok(oc.tiles >= 1, `city ${oc.name} keeps tiles`);
+      assert.ok(succs.some((s) => s.id === oc.ownerId), `city ${oc.name} owned by a successor`);
+      assert.equal(oc.lastOwnerId, civ.id, 'lastOwnerId records old polity');
+    }
+    for (const idx of oldTiles) {
+      assert.ok(col.successorIds.includes(sim.tileOwner[idx]), `old tile ${idx} transferred to a successor`);
+    }
     for (let i = 0; i < sim.tileOwner.length; i += 1) assert.notEqual(sim.tileOwner[i], civ.id, 'collapsed civ owns no tiles');
-    assert.equal(sim.getActiveCivs().includes(civ), false);
-    assert.equal(sim.getCivAtTile(city.x, city.y) === civ, false);
-    // never revives
+    let unownedAfter = 0;
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedAfter += 1;
+    assert.equal(unownedAfter, unownedBefore, 'no tile released to unowned land');
+    assert.equal(sim.cities.filter((c) => c.alive).length, aliveCityCountBefore, 'no city died');
+    assert.equal(sim.ruins.length, ruinsBefore, 'non-conquest collapse does not add ruins');
+
+    // successor inheritance parameters (section 3 contract)
+    for (const s of succs) {
+      assert.equal(s.alive, true);
+      assert.equal(s.bornYear, sim.year);
+      assert.equal(s.predecessorId, civ.id);
+      assert.ok(s.capitalCityId >= 0);
+      const cap = sim.cities[s.capitalCityId];
+      assert.equal(cap.ownerId, s.id);
+      for (const cid of s.cityIds) {
+        const c = sim.cities[cid];
+        assert.ok(c.pop <= cap.pop + 1e-9, 'successor capital is the most populous city in its group');
+      }
+      assert.ok(s.stability >= 58 - 1e-9 && s.stability <= 68 + 1e-9, `successor stability 58..68 (${s.stability})`);
+      assert.ok(s._graceUntil - sim.year >= 15 && s._graceUntil - sim.year <= 20, 'successor grace 15..20y');
+      assert.ok(s.tech / oldTech >= 0.74 - 1e-9 && s.tech / oldTech <= 0.84 + 1e-9, `successor tech ratio 0.74..0.84 (${(s.tech / oldTech).toFixed(3)})`);
+      assert.ok(s.culture / oldCulture >= 0.48 - 1e-9 && s.culture / oldCulture <= 0.60 + 1e-9, `successor culture ratio 0.48..0.60 (${(s.culture / oldCulture).toFixed(3)})`);
+    }
+    const succPop = succs.reduce((s, c) => s + c.pop, 0);
+    assert.ok(succPop >= oldCityPop * 0.55, `successor population preserves most of the old population (${(succPop / oldCityPop).toFixed(3)}x)`);
+    assert.ok(succPop <= oldCityPop * 0.95, `successor population reflects calamity + popFactor (${(succPop / oldCityPop).toFixed(3)}x)`);
+    const worldPopAfter = sim.getSummary().totalPop;
+    assert.ok(worldPopAfter >= worldPopBefore - oldCityPop * 0.45, `world population preserved (${worldPopBefore} → ${worldPopAfter})`);
+    assert.ok(worldPopAfter <= worldPopBefore + 1, 'world population does not grow from a collapse');
+
+    // event text: state fell, land & people carried on through successors; josa clean
+    assert.ok(/사라지지|떠나지/.test(col.text), `collapse text says people/land did not vanish: ${col.text}`);
+    assert.ok(/이어받|이어졌/.test(col.text), `collapse text says successors inherited: ${col.text}`);
+    assert.ok(!/폐허만 남았다|황야가 도읍을 삼켰다|뿔뿔이 흩어지고/.test(col.text), 'old disappearance wording removed');
+    assert.ok(col.text.includes(civ.name));
+    for (const s of succs) assert.ok(col.text.includes(s.name), 'collapse text names each successor');
+    const textNames = [...new Set([civ.name, ...succs.map((s) => s.name), ...oldCityObjs.map((c) => c.name), city.name])];
+    assert.deepEqual(checkEventText(newEvents, textNames), [], 'collapse/intervene text clean');
+
+    // cascade message keeps old wording and adds successor inheritance
+    assert.ok(res.message.includes(city.name));
+    assert.ok(res.message.includes(civ.name));
+    assert.ok(res.message.includes('무너졌'));
+    for (const s of succs) assert.ok(res.message.includes(s.name), `cascade message names successor ${s.name}`);
+    assert.ok(res.message.includes('이어졌습니다'), 'cascade message mentions inheritance');
+
+    // old capital tile is still owned by the main successor, not unowned
+    assert.equal(sim.getCivAtTile(city.x, city.y), succs[0], 'old capital tile belongs to main successor');
+    checkState(sim, world, 'after calamity collapse', true, false);
+
+    // never revives; lineage survives subsequent ticks
     sim.tick(50);
     assert.equal(civ.alive, false);
     assert.equal(sim.getActiveCivs().includes(civ), false);
-    checkState(sim, world, 'after calamity collapse', true);
+    assert.deepEqual(civ.successorIds, col.successorIds, 'successorIds preserved in history');
+    checkState(sim, world, 'after calamity collapse +50y', true);
+  });
+
+  test('natural internal collapse preserves cities, territory, population, history and splits by distance', () => {
+    const seed = 70417;
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    let found = null;
+    for (let y = 0; y < 1200 && !found; y += 1) {
+      const activeBefore = sim.getActiveCivs().length;
+      const snap = new Map();
+      for (const c of sim.getActiveCivs()) {
+        snap.set(c.id, {
+          cityIds: c.cityIds.slice(),
+          land: c.land,
+          pop: c.pop,
+          color: { ...c.color },
+          colorName: c.colorName,
+          capitalCityId: c.capitalCityId,
+          capitalX: c.capitalX,
+          capitalY: c.capitalY,
+          tech: c.tech,
+          culture: c.culture,
+          successorIds: c.successorIds.slice(),
+          predecessorId: c.predecessorId,
+        });
+      }
+      const aliveCityIdsBefore = new Set(sim.cities.filter((c) => c.alive).map((c) => c.id));
+      const worldPopBefore = sim.getSummary().totalPop;
+      const ruinsBefore = sim.ruins.length;
+      let unownedBefore = 0;
+      for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedBefore += 1;
+      sim.tick(1);
+      const collapses = sim.events.filter((e) => e.year === sim.year && e.type === 'collapse' && Array.isArray(e.successorIds) && e.successorIds.length > 0);
+      if (!collapses.length) continue;
+      // Keep the continuity snapshot clean: skip years where a conquest also moved cities.
+      if (sim.events.some((e) => e.year === sim.year && e.type === 'conquest')) continue;
+      const ev = collapses[0];
+      const pre = snap.get(ev.civId);
+      assert.ok(pre, 'collapsing civ existed before the tick');
+      const old = sim.civs[ev.civId];
+      const succs = ev.successorIds.map((id) => sim.civs[id]);
+      const n = pre.cityIds.length;
+      const slotsAfter = MAX_ACTIVE_CIVS - (activeBefore - 1);
+      const k = succs.length;
+      found = { year: sim.year, oldName: old.name, succNames: succs.map((s) => s.name), k };
+
+      // old polity retired, successors alive and linked
+      assert.equal(old.alive, false);
+      assert.equal(old.diedYear, sim.year);
+      assert.equal(old.causeOfDeath, '내란과 쇠퇴');
+      assert.equal(old.cityIds.length, 0);
+      assert.equal(old.cityCount, 0);
+      assert.equal(old.pop, 0);
+      assert.equal(old.land, 0);
+      assert.equal(old.power, 0);
+      assert.equal(old.capitalCityId, -1);
+      assert.equal(old.capitalX, pre.capitalX);
+      assert.equal(old.capitalY, pre.capitalY);
+      assert.equal(old.goldenAgeUntil, -1);
+      assert.equal(old._frontier.length, 0);
+      assert.equal(old._crisisYears, 0);
+      assert.equal(old._expAcc, 0);
+      assert.deepEqual(old.successorIds, ev.successorIds);
+      assert.equal(ev.involved.length, 1 + k);
+      assert.deepEqual(ev.involved, [old.id, ...ev.successorIds]);
+      assert.equal(ev.importance, 3);
+      assert.equal(ev.civId, old.id);
+      assert.equal(ev.x, pre.capitalX);
+      assert.equal(ev.y, pre.capitalY);
+      assert.ok(ev.title.startsWith('멸망 — ') && ev.title.includes(old.name));
+
+      // successor count rule
+      assert.ok(k >= 1 && k <= 3);
+      assert.ok(k <= Math.min(slotsAfter, n, 3), `k <= min(slotsAfter=${slotsAfter}, cities=${n}, 3)`);
+      if (n <= 2 || slotsAfter === 1) assert.equal(k, 1, '1~2 cities or 1 slot -> single successor');
+      else assert.ok(k >= 2, '3+ cities with slots -> split');
+      if (n < 4 || slotsAfter < 3) assert.notEqual(k, 3, '3 successors only possible with 4+ cities and 3+ slots');
+      assert.ok(sim.getActiveCivs().length <= MAX_ACTIVE_CIVS, 'active count <= 12 after collapse');
+
+      // split geometry: old capital in main; main has capital + closest cities; remotes are single farthest cities
+      assert.ok(succs[0].cityIds.includes(pre.capitalCityId), 'old capital belongs to main successor');
+      assert.ok(succs[0].cityCount >= n - (k - 1), 'main keeps capital and closest cities');
+      for (let j = 1; j < k; j += 1) assert.equal(succs[j].cityCount, 1, 'each remote successor gets one farthest city');
+      const mainRest = succs[0].cityIds.filter((cid) => cid !== pre.capitalCityId).map((cid) => sim.cities[cid]);
+      const anchor = sim.cities[pre.capitalCityId];
+      const remoteCities = succs.slice(1).map((s) => sim.cities[s.cityIds[0]]);
+      for (const rc of remoteCities) {
+        const dR = Math.hypot(rc.x - anchor.x, rc.y - anchor.y);
+        for (const mc of mainRest) {
+          const dM = Math.hypot(mc.x - anchor.x, mc.y - anchor.y);
+          assert.ok(dR >= dM - 1e-9, 'remote city is at least as far from old capital as main-group cities');
+        }
+      }
+      for (const s of succs) {
+        assert.equal(s.alive, true);
+        assert.equal(s.bornYear, sim.year);
+        assert.equal(s.predecessorId, old.id);
+        assert.ok(s.cityCount >= 1);
+        const cap = sim.cities[s.capitalCityId];
+        assert.equal(cap.ownerId, s.id);
+        for (const cid of s.cityIds) assert.ok(sim.cities[cid].pop <= cap.pop + 1e-9, 'group capital is most populous');
+      }
+
+      // color continuity and uniqueness, unique names
+      assert.equal(succs[0].colorName, pre.colorName, 'main successor inherits old color name');
+      assert.deepEqual(succs[0].color, pre.color, 'main successor inherits old palette');
+      for (let j = 1; j < k; j += 1) assert.notEqual(succs[j].colorName, pre.colorName, 'extra successors get fresh colors');
+      assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, sim.getActiveCivs().length, 'active colors unique');
+      const namesNow = sim.getActiveCivs().map((c) => c.name);
+      assert.equal(new Set(namesNow).size, namesNow.length, 'civ names unique');
+      for (const s of succs) assert.equal(s.name, s.name.trim());
+
+      // cities / territory / population continuity
+      for (const cid of pre.cityIds) {
+        const c = sim.cities[cid];
+        assert.equal(c.alive, true, `old city ${c.name} stays alive`);
+        assert.ok(ev.successorIds.includes(c.ownerId), `old city ${c.name} owned by a successor`);
+        assert.ok(c.pop > 0, `old city ${c.name} keeps population`);
+        assert.ok(c.tiles >= 1, `old city ${c.name} keeps tiles`);
+      }
+      for (const cid of aliveCityIdsBefore) assert.equal(sim.cities[cid].alive, true, 'no living city died');
+      const succLand = succs.reduce((s, c) => s + c.land, 0);
+      assert.ok(succLand >= pre.land, `all old territory transferred (${succLand} >= ${pre.land})`);
+      for (let i = 0; i < sim.tileOwner.length; i += 1) assert.notEqual(sim.tileOwner[i], old.id, 'old civ owns no tiles');
+      let unownedAfter = 0;
+      for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedAfter += 1;
+      assert.ok(unownedAfter <= unownedBefore, 'no tile released to unowned land');
+      assert.equal(sim.ruins.length, ruinsBefore, 'natural collapse does not add ruins');
+      const succPop = succs.reduce((s, c) => s + c.pop, 0);
+      assert.ok(succPop >= pre.pop * 0.78 && succPop <= pre.pop * 1.05, `successor pop keeps old population (${pre.pop} → ${succPop})`);
+      const worldPopAfter = sim.getSummary().totalPop;
+      assert.ok(worldPopAfter >= worldPopBefore * 0.85, `world pop preserved (${worldPopBefore} → ${worldPopAfter})`);
+
+      // history snapshot: old civ last appears in the previous year; successors appear this year
+      const hpPrev = sim.history[sim.year - 1];
+      const hpNow = sim.history[sim.year];
+      assert.ok(hpPrev.civs.some((hc) => hc.id === old.id), 'old civ was alive in previous history snapshot');
+      assert.equal(hpNow.civs.some((hc) => hc.id === old.id), false, 'old civ gone from current history snapshot');
+      for (const sid of ev.successorIds) assert.ok(hpNow.civs.some((hc) => hc.id === sid), 'successor present in current history snapshot');
+      assert.ok(hpNow.civs.length <= MAX_ACTIVE_CIVS);
+      assert.ok(hpNow.totalPop >= hpPrev.totalPop * 0.85, 'history totalPop preserved across collapse');
+
+      // event wording + josa
+      assert.ok(/사라지지|떠나지/.test(ev.text), `collapse text says land/people persisted: ${ev.text}`);
+      assert.ok(/이어받|이어졌/.test(ev.text), `collapse text mentions inheritance: ${ev.text}`);
+      assert.ok(!/폐허만 남았다|황야가 도읍을 삼켰다|뿔뿔이 흩어지고/.test(ev.text));
+      for (const s of succs) assert.ok(ev.text.includes(s.name));
+      const textNames = [...new Set([old.name, ...succs.map((s) => s.name), ...sim.cities.map((c) => c.name)])];
+      assert.deepEqual(checkEventText([ev], textNames), [], 'natural collapse text clean');
+
+      checkState(sim, w, 'after natural internal collapse', true);
+    }
+    assert.ok(found, 'found a natural internal collapse within 1200 years');
+    console.log(`       natural collapse @${found.year}: ${found.oldName} → [${found.succNames.join(', ')}] (k=${found.k})`);
+  });
+
+  test('conquest collapse regression: no successor, conqueror named, old cities already transferred', () => {
+    const seed = 12345;
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    let ev = null;
+    for (let y = 0; y < 1200 && !ev; y += 1) {
+      sim.tick(1);
+      ev = sim.events.find((e) => e.year === sim.year && e.type === 'collapse' && sim.civs[e.civId].causeOfDeath === '정복');
+    }
+    assert.ok(ev, 'found a conquest collapse within 1200 years');
+    const old = sim.civs[ev.civId];
+    assert.equal(old.alive, false);
+    assert.equal(old.causeOfDeath, '정복');
+    assert.equal(old.cityIds.length, 0);
+    assert.equal(old.cityCount, 0);
+    assert.equal(old.pop, 0);
+    assert.equal(old.land, 0);
+    assert.equal(old.power, 0);
+    assert.equal(old.capitalCityId, -1);
+    assert.deepEqual(old.wars, []);
+    assert.deepEqual(old.successorIds, [], 'conquest has no successor');
+    assert.deepEqual(old.heirIds, [], 'conquest has no heirs');
+    assert.equal(ev.successorIds, undefined, 'conquest collapse event has no successorIds');
+    assert.deepEqual(ev.heirIds, [], 'conquest collapse event has empty heirIds');
+    assert.equal(ev.involved.length, 2, 'involved = old civ + conqueror');
+    assert.equal(ev.involved[0], old.id);
+    const killer = sim.civs[ev.involved[1]];
+    assert.equal(killer.alive, true);
+    assert.ok(ev.title.startsWith('멸망 — ') && ev.title.includes(old.name) && ev.title.includes(killer.name), `conquest title names conqueror: ${ev.title}`);
+    assert.ok(ev.text.includes(killer.name), 'conquest text names conqueror');
+    assert.ok(ev.text.includes(old.name));
+    assert.equal(sim.civs.some((c) => c.predecessorId === old.id), false, 'no successor civ was created');
+    for (let i = 0; i < sim.tileOwner.length; i += 1) assert.notEqual(sim.tileOwner[i], old.id, 'conquered civ owns no tiles');
+    checkState(sim, w, 'after conquest collapse', true);
+  });
+
+  test('independence split regression: parent survives, fresh color, predecessorId null, default ratios', () => {
+    const seed = 70417;
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    let ev = null;
+    let parentBefore = null;
+    for (let y = 0; y < 1200 && !ev; y += 1) {
+      const snap = new Map(sim.getActiveCivs().map((c) => [c.id, {
+        cityIds: c.cityIds.slice(),
+        successorIds: c.successorIds.slice(),
+        predecessorId: c.predecessorId,
+      }]));
+      sim.tick(1);
+      ev = sim.events.find((e) => e.year === sim.year && e.type === 'independence');
+      if (ev) parentBefore = snap.get(ev.civId);
+    }
+    assert.ok(ev, 'found an independence event within 1200 years');
+    assert.ok(parentBefore, 'parent existed before split');
+    const parent = sim.civs[ev.civId];
+    assert.equal(parent.alive, true, 'parent survives a breakaway');
+    assert.ok(parent.cityCount >= 1, 'parent keeps its remaining cities');
+    const newIds = ev.involved.slice(1);
+    assert.ok(newIds.length >= 1);
+    assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, sim.getActiveCivs().length, 'active colors unique after split');
+    for (const nid of newIds) {
+      const nc = sim.civs[nid];
+      assert.equal(nc.alive, true);
+      assert.equal(nc.bornYear, sim.year);
+      assert.equal(nc.predecessorId, null, 'independence is not legacy succession');
+      assert.deepEqual(nc.successorIds, []);
+      assert.deepEqual(nc.heirIds, [], 'independence civ starts with empty heirIds');
+      assert.notEqual(nc.colorName, parent.colorName, 'breakaway picks a fresh color');
+      assert.equal(parent.successorIds.includes(nid), false, 'parent.successorIds untouched by independence');
+      assert.ok(nc.cityCount >= 1);
+      for (const cid of nc.cityIds) {
+        const c = sim.cities[cid];
+        assert.equal(c.alive, true);
+        assert.equal(c.ownerId, nc.id);
+        assert.equal(c.lastOwnerId, parent.id);
+        assert.equal(parent.cityIds.includes(cid), false);
+      }
+      const techRatio = nc.tech / parent.tech;
+      assert.ok(techRatio >= 0.58 - 1e-9 && techRatio <= 0.68 + 1e-9, `default tech ratio 0.58..0.68 (${techRatio.toFixed(3)})`);
+      assert.ok(Math.abs(nc.culture - parent.culture * 0.35) < 1e-9, 'default culture ratio 0.35');
+      assert.ok(nc.stability >= 55 - 1e-9 && nc.stability <= 65 + 1e-9, `default stability 55..65 (${nc.stability})`);
+      assert.equal(nc._graceUntil, sim.year + TUNING.GRACE_YEARS, 'default grace period');
+    }
+    assert.deepEqual(parent.successorIds, parentBefore.successorIds, 'parent successorIds unchanged');
+    assert.equal(parent.predecessorId, parentBefore.predecessorId);
+    assert.ok(parent.cityIds.length < parentBefore.cityIds.length, 'parent lost cities to breakaway');
+    checkState(sim, w, 'after independence', true);
+  });
+
+  test('_createSuccessorCiv options: color override, ratios, stabilityBase, graceYears, popFactor clamp, legacy links', () => {
+    const sim = new Simulation(world);
+    const parent = sim.getActiveCivs().slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    assert.ok(parent.cityCount >= 2, 'setup: parent has a non-capital city');
+    const target = sim.cities[parent.cityIds.find((id) => id !== parent.capitalCityId)];
+    assert.ok(target);
+    const prePop = target.pop;
+    const pal = CIV_PALETTE.find((p) => !sim.getActiveCivs().some((c) => c.colorName === p.name));
+    assert.ok(pal, 'unused palette color available');
+    const activeBefore = sim.getActiveCivs().length;
+    const parentCityCountBefore = parent.cityCount;
+    const nc = sim._createSuccessorCiv(parent, [target], {
+      color: { main: pal.main, bright: pal.bright, dark: pal.dark, name: pal.name },
+      legacy: true,
+      techRatio: 0.5,
+      cultureRatio: 0.25,
+      stabilityBase: 60,
+      graceYears: 20,
+      popFactor: 0.5,
+    });
+    assert.equal(nc.id, sim.civs.length - 1);
+    assert.equal(nc.colorName, pal.name);
+    assert.deepEqual(nc.color, { main: pal.main, bright: pal.bright, dark: pal.dark });
+    assert.equal(nc.predecessorId, parent.id);
+    assert.deepEqual(nc.successorIds, []);
+    assert.deepEqual(nc.heirIds, [], 'successor starts with empty heirIds');
+    assert.ok(parent.successorIds.includes(nc.id), 'parent records legacy successor');
+    assert.equal(nc.bornYear, sim.year);
+    assert.ok(Math.abs(nc.tech - Math.max(1, parent.tech * 0.5)) < 1e-9);
+    assert.ok(Math.abs(nc.culture - parent.culture * 0.25) < 1e-9);
+    assert.ok(nc.stability >= 60 - 1e-9 && nc.stability <= 70 + 1e-9, `stabilityBase 60..70 (${nc.stability})`);
+    assert.equal(nc._graceUntil, sim.year + 20);
+    assert.equal(nc.era, getEraForTech(nc.tech));
+    // city transfer + popFactor + capacity clamp
+    assert.equal(target.ownerId, nc.id);
+    assert.equal(target.lastOwnerId, parent.id);
+    assert.equal(parent.cityIds.includes(target.id), false);
+    assert.equal(parent.cityIds.length, parentCityCountBefore - 1);
+    assert.equal(nc.cityIds.includes(target.id), true);
+    assert.equal(nc.capitalCityId, target.id);
+    assert.equal(nc.capitalX, target.x);
+    assert.equal(nc.capitalY, target.y);
+    const expectedPop = Math.max(1, prePop * 0.5);
+    assert.ok(target.pop > 0);
+    assert.ok(target.pop <= target.capacity + 1e-9, 'pop clamped to capacity');
+    assert.ok(Math.abs(target.pop - Math.min(expectedPop, target.capacity)) < 1e-6, `popFactor applied then clamped (${target.pop} vs ${Math.min(expectedPop, target.capacity)})`);
+    assert.equal(target.isCapital, true);
+    for (let i = 0; i < sim.tileOwner.length; i += 1) {
+      if (sim.cityTile[i] === target.id) assert.equal(sim.tileOwner[i], nc.id, 'tile transferred to new owner');
+    }
+    sim._recalcCiv(parent);
+    assert.equal(parent.cityCount, parentCityCountBefore - 1);
+    assert.equal(sim.getActiveCivs().length, activeBefore + 1);
+    checkState(sim, world, 'after _createSuccessorCiv options', true, false);
+  });
+
+  test('3-way collapse split (4+ cities, 3+ slots): main keeps capital + closest cities, two farthest cities become separate successors', () => {
+    const sim = new Simulation(world);
+    const civ = sim.getActiveCivs().slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    // white-box setup: make sure the chosen polity has 4+ cities at home and 3+ slots exist
+    let guard = 0;
+    while (civ.cityCount < 4 && guard < 10) {
+      guard += 1;
+      const site = findTile((x, y, i) => world.land[i] === 1 && sim.tileOwner[i] === -1 && world.suitability[i] >= 0.5 && nearestCityDist(sim, x, y) >= 5);
+      assert.ok(site, 'found free fertile site for extra test city');
+      sim._foundCity(civ, site.x, site.y, 300, {});
+      sim._recalcCiv(civ);
+    }
+    assert.ok(civ.cityCount >= 4, `setup: civ has 4+ cities (${civ.cityCount})`);
+    const activeBefore = sim.getActiveCivs().length;
+    assert.ok(MAX_ACTIVE_CIVS - (activeBefore - 1) >= 3, 'setup: 3+ slots after collapse');
+    const oldCities = civ.cityIds.slice();
+    const oldCapId = civ.capitalCityId;
+    const oldColor = { ...civ.color };
+    const oldColorName = civ.colorName;
+    const oldLand = civ.land;
+    const n = oldCities.length;
+    // white-box: force the probabilistic k=3 roll (only rng.chance(0.5) in the collapse path)
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => true;
+    try {
+      sim._collapseCiv(civ, '내란과 쇠퇴');
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(civ.alive, false);
+    assert.equal(civ.successorIds.length, 3, '4+ cities with 3+ slots splits into 3 successors');
+    assert.deepEqual(civ.heirIds, civ.successorIds, '3-way split heirIds = successorIds');
+    const colEv = sim.events[sim.events.length - 1];
+    assert.equal(colEv.type, 'collapse');
+    assert.deepEqual(colEv.successorIds, civ.successorIds);
+    assert.deepEqual(colEv.heirIds, civ.successorIds);
+    const succs = civ.successorIds.map((id) => sim.civs[id]);
+    assert.equal(succs[0].cityCount, n - 2, 'main successor keeps capital + closest n-2 cities');
+    assert.equal(succs[1].cityCount, 1, 'first remote successor gets one farthest city');
+    assert.equal(succs[2].cityCount, 1, 'second remote successor gets one farthest city');
+    assert.ok(succs[0].cityIds.includes(oldCapId), 'old capital stays with main successor');
+    assert.equal(succs[0].colorName, oldColorName);
+    assert.deepEqual(succs[0].color, oldColor);
+    assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, sim.getActiveCivs().length, 'active colors unique');
+    assert.equal(succs.reduce((s, c) => s + c.land, 0), oldLand, 'all territory partitioned');
+    assert.deepEqual(
+      succs.flatMap((s) => s.cityIds).sort((a, b) => a - b),
+      oldCities.slice().sort((a, b) => a - b),
+      'all old cities partitioned across 3 successors',
+    );
+    for (const s of succs) {
+      assert.equal(s.alive, true);
+      assert.equal(s.predecessorId, civ.id);
+      assert.ok(s.stability >= 58 - 1e-9 && s.stability <= 68 + 1e-9);
+      assert.ok(s.cityCount >= 1);
+    }
+    assert.ok(sim.getActiveCivs().length <= MAX_ACTIVE_CIVS, 'active count <= 12 after 3-way split');
+    checkState(sim, world, 'after 3-way collapse split', true, false);
   });
 
   test('calamity (L-01): owned tile never falls back to another civ\'s city; owner\'s own city wins', () => {
@@ -1369,6 +1979,8 @@ function ownedTileOf(sim, civ) {
     assert.equal(nc.id, civCount0);
     assert.equal(nc.alive, true);
     assert.equal(nc.bornYear, sim.year);
+    assert.deepEqual(nc.heirIds, [], 'seeded civ starts with empty heirIds');
+    assert.deepEqual(nc.successorIds, []);
     assert.equal(sim.cities.length, cityCount0 + 1);
     const city = sim.cities[cityCount0];
     assert.equal(city.x, valid.x);
@@ -1494,19 +2106,389 @@ function ownedTileOf(sim, civ) {
     checkState(sim, world, '12 active after ticks', true);
   });
 
-  test('calamity → collapsed civ can be replaced; seed works after collapse', () => {
-    // (covered by seed + collapse tests; here verify seed on freed land is possible)
+  test('calamity collapse keeps old land owned by successors; seed still works on unowned fertile land', () => {
     const sim = new Simulation(world);
     const civ = sim.getActiveCivs()[0];
     const city = sim.getCity(civ.capitalCityId);
     civ.stability = 5;
     const r = sim.intervene('calamity', { x: city.x, y: city.y });
-    assert.equal(r.ok, true);
+    assert.equal(r.ok, true, r.message);
     assert.equal(civ.alive, false);
+    assert.ok(civ.successorIds.length >= 1, 'successor inherited the land');
+    const oldCapIdx = city.y * world.width + city.x;
+    assert.ok(civ.successorIds.includes(sim.tileOwner[oldCapIdx]), 'old capital tile is owned by a successor');
+    const oldTileValidity = sim.getInterventionValidity('seed', { x: city.x, y: city.y });
+    assert.equal(oldTileValidity.ok, false, 'old capital land is not unowned after collapse');
+    assert.ok(oldTileValidity.reason.includes('이미 문명이 차지한 땅'), `reason mentions occupied land (${oldTileValidity.reason})`);
+    // unowned fertile land elsewhere still accepts a seed
+    const site = findTile((x, y, i) => world.land[i] === 1 && sim.tileOwner[i] === -1 && world.suitability[i] >= 0.35 && nearestCityDist(sim, x, y) >= 5);
+    assert.ok(site, 'found unowned fertile land');
     sim.providence = sim.maxProvidence;
-    const freed = { x: city.x, y: city.y };
-    const v = sim.getInterventionValidity('seed', freed);
-    assert.equal(v.ok, true, `freed capital land can host a new civ (${v.reason})`);
+    const activeBefore = sim.getActiveCivs().length;
+    const seeded = sim.intervene('seed', site);
+    assert.equal(seeded.ok, true, seeded.message);
+    assert.equal(sim.getActiveCivs().length, activeBefore + 1);
+    checkState(sim, world, 'after collapse + seed', true, false);
+  });
+
+  test('collapse at MAX_ACTIVE_CIVS (12) without absorption: one successor, active stays 12, heirIds mirrors successorIds, old color/land/pop preserved, collapse grace', () => {
+    const sim = new Simulation(world);
+    seedToCap(sim, world);
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS, 'setup: 12 active civs');
+    const civ = sim.getActiveCivs().slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    assert.ok(civ.cityCount >= 3, `setup: chosen civ has >=3 cities (${civ.cityCount})`);
+    const city = sim.getCity(civ.capitalCityId);
+    const oldCities = civ.cityIds.slice();
+    const oldLand = civ.land;
+    const oldColor = { ...civ.color };
+    const oldColorName = civ.colorName;
+    const oldCapX = civ.capitalX;
+    const oldCapY = civ.capitalY;
+    const oldPop = civ.pop;
+    const ruinsBefore = sim.ruins.length;
+    sim.providence = sim.maxProvidence;
+    civ.stability = 5;
+    const ev0 = sim.events.length;
+    // chance=false disables the L-02 absorption roll -> legacy single-successor path at the cap.
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => false;
+    let res;
+    try {
+      res = sim.intervene('calamity', { x: city.x, y: city.y });
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(res.ok, true, res.message);
+    assert.equal(civ.alive, false);
+    assert.equal(civ.causeOfDeath, '대재앙');
+    assert.equal(civ.successorIds.length, 1, 'at the cap without absorption only one successor is created');
+    assert.deepEqual(civ.heirIds, civ.successorIds, 'no absorption: heirIds mirrors successorIds');
+    const succ = sim.civs[civ.successorIds[0]];
+    assert.equal(succ.alive, true);
+    assert.equal(succ.predecessorId, civ.id);
+    assert.deepEqual(succ.heirIds, [], 'new successor itself starts with heirIds=[]');
+    assert.equal(succ.colorName, oldColorName, 'successor inherits old color name');
+    assert.deepEqual(succ.color, oldColor, 'successor inherits old palette');
+    assert.equal(succ.cityCount, oldCities.length, 'all old cities move to the single successor');
+    assert.equal(succ.land, oldLand, 'all old territory moves to the single successor');
+    assert.ok(succ.pop > 0 && succ.pop >= oldPop * 0.5 && succ.pop <= oldPop, `successor keeps population (${oldPop} → ${succ.pop})`);
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS, 'active count remains 12 after collapse');
+    assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, MAX_ACTIVE_CIVS, '12 distinct active colors');
+    for (const ocid of oldCities) {
+      const oc = sim.cities[ocid];
+      assert.equal(oc.alive, true);
+      assert.equal(oc.ownerId, succ.id);
+      assert.ok(oc.pop > 0);
+      assert.equal(oc.lastOwnerId, civ.id);
+    }
+    assert.equal(sim.ruins.length, ruinsBefore, 'non-conquest collapse does not create ruins');
+    const col = sim.events.slice(ev0)[1];
+    assert.equal(col.type, 'collapse');
+    assert.deepEqual(col.successorIds, [succ.id]);
+    assert.deepEqual(col.heirIds, [succ.id]);
+    assert.deepEqual(col.involved, [civ.id, succ.id]);
+    assert.equal(col.x, oldCapX);
+    assert.equal(col.y, oldCapY);
+    assert.ok(/사라지지|떠나지/.test(col.text));
+    assert.ok(col.text.includes(succ.name));
+    assert.ok(succ._graceUntil - sim.year >= 15 && succ._graceUntil - sim.year <= 20, 'war grace stays 15..20y');
+    const cgrace = succ._collapseGraceUntil - sim.year;
+    assert.ok(cgrace >= TUNING.COLLAPSE_GRACE_MIN && cgrace <= TUNING.COLLAPSE_GRACE_MAX, `collapse grace 18..25y (${cgrace})`);
+    // L-12: inside the collapse grace an internal collapse is impossible even at stability 0.
+    succ.stability = 0;
+    for (let i = 0; i < 10; i += 1) assert.equal(sim._checkCollapse(succ), false, 'collapse grace blocks internal collapse');
+    assert.equal(succ.alive, true);
+    assert.equal(succ._crisisYears, 0);
+    succ.stability = 62;
+    checkState(sim, world, 'collapse at 12 cap (single successor)', true, false);
+    sim.tick(20);
+    checkState(sim, world, 'collapse at 12 cap +20y', true);
+  });
+
+  test('collapse at MAX_ACTIVE_CIVS (12) with border neighbours: absorption splits cities, active 12→11, heirIds=neighbours, successorIds=[], seed tool unblocked', () => {
+    const sim = new Simulation(world);
+    seedToCap(sim, world);
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS, 'setup: 12 active civs');
+    const worldPop = sim.getSummary().totalPop;
+    const candidates = sim.getActiveCivs().filter((c) => {
+      if (c.cityCount < 2) return false;
+      const bn = sim._findBorderNeighbors(c);
+      if (bn.length === 0 || c.cityCount < bn.length) return false;
+      if (c.pop / worldPop > 0.25) return false;
+      return bn.every((nid) => {
+        const n = sim.civs[nid];
+        return n && n.alive && n.cityCount >= 1 && n.pop / worldPop < 0.2;
+      });
+    });
+    assert.ok(candidates.length > 0, 'setup: found a cap polity bordering smaller neighbours');
+    const civ = candidates.slice().sort((a, b) => a.id - b.id)[0];
+    const borderIds = sim._findBorderNeighbors(civ);
+    assert.ok(borderIds.length >= 1);
+    const civsBefore = sim.civs.length;
+    const activeBefore = sim.getActiveCivs().length;
+    const oldCities = civ.cityIds.slice();
+    const oldCityObjs = oldCities.map((id) => sim.cities[id]);
+    const prePopById = new Map(oldCityObjs.map((c) => [c.id, c.pop]));
+    const oldLand = civ.land;
+    const oldPop = civ.pop;
+    const oldCapX = civ.capitalX;
+    const oldCapY = civ.capitalY;
+    const oldColorName = civ.colorName;
+    const oldTiles = [];
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === civ.id) oldTiles.push(i);
+    let unownedBefore = 0;
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedBefore += 1;
+    const ruinsBefore = sim.ruins.length;
+    const aliveCitiesBefore = sim.cities.filter((c) => c.alive).length;
+    const neighborSnap = new Map(borderIds.map((nid) => {
+      const n = sim.civs[nid];
+      return [nid, {
+        cityIds: n.cityIds.slice(), cityCount: n.cityCount, pop: n.pop, land: n.land,
+        capitalCityId: n.capitalCityId, capitalX: n.capitalX, capitalY: n.capitalY,
+        predecessorId: n.predecessorId, successorIds: n.successorIds.slice(), heirIds: n.heirIds.slice(),
+      }];
+    }));
+    const site = findTile((x, y, i) => world.land[i] === 1 && sim.tileOwner[i] === -1 && world.suitability[i] >= 0.35 && nearestCityDist(sim, x, y) >= 5);
+    assert.ok(site, 'setup: unowned fertile tile exists before absorption');
+    assert.equal(sim.getInterventionValidity('seed', site).ok, false, 'seed is blocked at 12 active civs before collapse');
+    const city = sim.getCity(civ.capitalCityId);
+    sim.providence = sim.maxProvidence;
+    civ.stability = 5;
+    const ev0 = sim.events.length;
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => true; // force the L-02 absorption roll
+    let res;
+    try {
+      res = sim.intervene('calamity', { x: city.x, y: city.y });
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(res.ok, true, res.message);
+    assert.equal(civ.alive, false);
+    assert.equal(civ.causeOfDeath, '대재앙');
+    assert.deepEqual(civ.successorIds, [], 'absorption creates no new successor');
+    assert.equal(sim.civs.length, civsBefore, 'absorption creates no new civ');
+    const newEvents = sim.events.slice(ev0);
+    assert.deepEqual(newEvents.map((e) => e.type), ['intervene', 'collapse'], 'intervene then collapse event');
+    const col = newEvents[1];
+    assert.equal(col.importance, 3);
+    assert.equal(col.civId, civ.id);
+    assert.equal(col.x, oldCapX);
+    assert.equal(col.y, oldCapY);
+    assert.deepEqual(col.successorIds, [], 'absorption collapse event has successorIds=[]');
+    assert.ok(Array.isArray(col.heirIds) && col.heirIds.length >= 1, 'absorption collapse event has heirIds');
+    assert.deepEqual(col.heirIds, civ.heirIds, 'old civ preserves absorbed heirIds');
+    assert.deepEqual(col.involved, [civ.id, ...col.heirIds], 'involved = old civ + absorbed neighbours');
+    assert.ok(col.heirIds.every((id) => borderIds.includes(id)), 'heirs are bordering neighbours');
+    assert.equal(new Set(col.heirIds).size, col.heirIds.length, 'heirs unique');
+    for (const hid of col.heirIds) assert.equal(sim.civs[hid].alive, true, 'heir alive');
+    assert.equal(sim.getActiveCivs().length, activeBefore - 1, 'active count drops 12 -> 11');
+    assert.equal(sim.getActiveCivs().includes(civ), false);
+    assert.equal(new Set(sim.getActiveCivs().map((c) => c.colorName)).size, activeBefore - 1, 'active colors stay unique');
+    for (const hid of col.heirIds) assert.ok(sim.civs[hid].colorName !== oldColorName, 'heir keeps its own color');
+    // city / tile / ruin continuity
+    for (let i = 0; i < sim.tileOwner.length; i += 1) assert.notEqual(sim.tileOwner[i], civ.id, 'old civ owns no tile');
+    for (const idx of oldTiles) assert.ok(col.heirIds.includes(sim.tileOwner[idx]), 'every old tile transferred to an heir');
+    let unownedAfter = 0;
+    for (let i = 0; i < sim.tileOwner.length; i += 1) if (sim.tileOwner[i] === -1) unownedAfter += 1;
+    assert.equal(unownedAfter, unownedBefore, 'no tile released to unowned land');
+    assert.equal(sim.ruins.length, ruinsBefore, 'absorption does not create ruins');
+    assert.equal(sim.cities.filter((c) => c.alive).length, aliveCitiesBefore, 'no city died');
+    const absorbedCounts = new Map(col.heirIds.map((id) => [id, 0]));
+    for (const oc of oldCityObjs) {
+      assert.equal(oc.alive, true, `old city ${oc.name} stays alive`);
+      assert.ok(oc.pop > 0, `old city ${oc.name} keeps population`);
+      assert.ok(oc.tiles >= 1, `old city ${oc.name} keeps tiles`);
+      assert.ok(col.heirIds.includes(oc.ownerId), `old city ${oc.name} owned by an heir`);
+      assert.equal(oc.lastOwnerId, civ.id, 'lastOwnerId records old polity');
+      assert.equal(oc.isCapital, false, 'absorbed city is not an heir capital');
+      assert.ok(oc.capacity > 0);
+      const pre = prePopById.get(oc.id);
+      // The calamity-struck target city first loses 25~30% and then gets the 0.86..0.92 popFactor;
+      // other old cities get popFactor only (unless clamped to the heir's capacity).
+      const ratio = oc.pop / pre;
+      const lo = oc.id === city.id ? 0.86 * 0.70 : 0.86;
+      const hi = oc.id === city.id ? 0.92 * 0.75 : 0.92;
+      if (Math.abs(oc.pop - oc.capacity) > 1e-6) {
+        assert.ok(ratio >= lo - 1e-9 && ratio <= hi + 1e-9, `absorbed city pop ratio in ${lo.toFixed(3)}..${hi.toFixed(3)} (${ratio.toFixed(3)})`);
+      } else {
+        assert.ok(oc.pop <= pre * hi + 1e-6, 'capacity-clamped pop stays <= upper bound * pre');
+      }
+      absorbedCounts.set(oc.ownerId, absorbedCounts.get(oc.ownerId) + 1);
+    }
+    if (oldCities.length >= borderIds.length) {
+      for (const nid of borderIds) assert.ok(col.heirIds.includes(nid), 'every bordering neighbour receives at least one city');
+    }
+    for (const hid of col.heirIds) assert.ok(absorbedCounts.get(hid) >= 1, 'each heir receives at least one city');
+    // neighbour aggregates, capitals, lineage fields, grace
+    let heirGainLand = 0;
+    let heirGainPop = 0;
+    for (const nid of col.heirIds) {
+      const n = sim.civs[nid];
+      const pre = neighborSnap.get(nid);
+      assert.equal(n.predecessorId, pre.predecessorId, 'heir predecessorId untouched');
+      assert.deepEqual(n.successorIds, pre.successorIds, 'heir successorIds untouched');
+      assert.deepEqual(n.heirIds, [], 'alive heir heirIds stays empty');
+      assert.equal(n.capitalCityId, pre.capitalCityId, 'heir capital city unchanged');
+      assert.equal(n.capitalX, pre.capitalX);
+      assert.equal(n.capitalY, pre.capitalY);
+      const cap = sim.cities[n.capitalCityId];
+      assert.equal(cap.alive, true);
+      assert.equal(cap.isCapital, true);
+      assert.equal(cap.ownerId, n.id);
+      assert.equal(n.cityCount, pre.cityCount + absorbedCounts.get(nid), 'heir cityCount updated');
+      assert.equal(n.cityIds.length, n.cityCount);
+      for (const cid of pre.cityIds) assert.ok(n.cityIds.includes(cid), 'heir keeps its old cities');
+      for (const oc of oldCityObjs) if (oc.ownerId === nid) assert.ok(n.cityIds.includes(oc.id), 'heir lists absorbed city');
+      assert.ok(n.land > pre.land, 'heir land grew');
+      assert.ok(n.pop >= pre.pop - 1e-9, 'heir pop includes absorbed cities');
+      assert.ok(
+        n._collapseGraceUntil - sim.year >= TUNING.COLLAPSE_GRACE_MIN && n._collapseGraceUntil - sim.year <= TUNING.COLLAPSE_GRACE_MAX,
+        'absorbing heir gets 18..25y collapse grace',
+      );
+      heirGainLand += n.land - pre.land;
+      heirGainPop += n.pop - pre.pop;
+    }
+    assert.equal(heirGainLand, oldLand, 'old territory transferred exactly to heirs');
+    assert.ok(heirGainPop >= oldPop * 0.5 && heirGainPop <= oldPop + 1, `absorbed population preserved (${oldPop} → ${heirGainPop})`);
+    for (const nid of borderIds) {
+      if (col.heirIds.includes(nid)) continue;
+      const n = sim.civs[nid];
+      const pre = neighborSnap.get(nid);
+      assert.equal(n.cityCount, pre.cityCount, 'non-heir neighbour untouched');
+      assert.equal(n.pop, pre.pop);
+      assert.equal(n.land, pre.land);
+      assert.equal(n._collapseGraceUntil, -1, 'non-heir neighbour gets no grace');
+    }
+    // event text, josa and cascade message
+    assert.equal(col.type, 'collapse');
+    assert.ok(col.title.startsWith('멸망 — ') && col.title.includes(civ.name), `absorption title keeps collapse series: ${col.title}`);
+    assert.ok(/재앙/.test(col.title + col.text), 'calamity cause distinguished in absorption wording');
+    assert.ok(/사라지지|떠나지/.test(col.text), `absorption text says people/land persisted: ${col.text}`);
+    assert.ok(/이어받|이어졌/.test(col.text), `absorption text says neighbours inherited: ${col.text}`);
+    assert.ok(!/폐허만 남았다|황야가 도읍을 삼켰다|뿔뿔이 흩어지고/.test(col.text));
+    for (const hid of col.heirIds) assert.ok(col.text.includes(sim.civs[hid].name), 'absorption text names each heir');
+    assert.ok(oldCityObjs.some((oc) => col.text.includes(oc.name)), 'absorption text names absorbed cities');
+    const textNames = [...new Set([civ.name, ...oldCityObjs.map((c) => c.name), ...col.heirIds.map((id) => sim.civs[id].name)])];
+    assert.deepEqual(checkEventText(newEvents, textNames), [], 'absorption event text clean');
+    assert.ok(res.message.includes(city.name));
+    assert.ok(res.message.includes(civ.name));
+    assert.ok(res.message.includes('무너졌'));
+    assert.ok(res.message.includes('이어졌습니다'), 'cascade message mentions inheritance');
+    for (const hid of col.heirIds) assert.ok(res.message.includes(sim.civs[hid].name), 'cascade message names each heir');
+    assert.deepEqual(josaMismatches(res.message, textNames), [], 'cascade message josa clean');
+    // 12 → 11 frees a slot: the seed tool becomes valid again on empty fertile land.
+    const vSeed = sim.getInterventionValidity('seed', site);
+    assert.equal(vSeed.ok, true, `seed valid after absorption frees a slot (${vSeed.reason})`);
+    checkState(sim, world, 'after cap absorption', true, false);
+    sim.tick(1);
+    checkState(sim, world, 'after cap absorption +1y', true);
+  });
+
+  test('slot freed by absorption: hold defers independence, then a new civ can refill to 12 without exceeding the cap', () => {
+    const sim = new Simulation(world);
+    seedToCap(sim, world);
+    const worldPop = sim.getSummary().totalPop;
+    const civ = sim.getActiveCivs().filter((c) => {
+      const bn = sim._findBorderNeighbors(c);
+      return c.cityCount >= 2 && bn.length > 0 && c.cityCount >= bn.length && c.pop / worldPop <= 0.25 && bn.every((nid) => sim.civs[nid].pop / worldPop < 0.2);
+    }).sort((a, b) => a.id - b.id)[0];
+    assert.ok(civ, 'setup: absorbable bordered polity at cap');
+    const city = sim.getCity(civ.capitalCityId);
+    sim.providence = sim.maxProvidence;
+    civ.stability = 5;
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => true;
+    try {
+      sim.intervene('calamity', { x: city.x, y: city.y });
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(civ.alive, false);
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS - 1, 'setup: absorption leaves 11 active civs');
+    assert.ok(sim.year < sim._slotHoldUntil, 'setup: slot hold is active right after absorption');
+    const parent = sim.getActiveCivs().filter((c) => c.cityCount >= 2).sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    assert.ok(parent, 'setup: an active civ with >=2 cities exists');
+    const activeBefore = sim.getActiveCivs().length;
+    const civsBefore = sim.civs.length;
+    parent.stability = 0;
+    const origNext = sim.rng.next.bind(sim.rng);
+    sim.rng.next = () => 0;
+    try {
+      assert.equal(sim._checkIndependence(parent, 2, 20), false, 'slot hold defers independence right after absorption');
+      assert.equal(sim.getActiveCivs().length, activeBefore, 'no civ born during hold');
+      // Expire the hold (white-box): the next independence roll succeeds and fills the freed slot.
+      sim._slotHoldUntil = sim.year;
+      assert.equal(sim._checkIndependence(parent, 2, 20), true, 'independence succeeds after hold expires');
+    } finally {
+      sim.rng.next = origNext;
+    }
+    assert.equal(sim.civs.length, civsBefore + 1, 'one new breakaway civ created');
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS, 'active count returns to 12 (never above cap)');
+    const newborn = sim.civs[sim.civs.length - 1];
+    assert.equal(newborn.alive, true);
+    assert.equal(newborn.predecessorId, null, 'independence is not legacy succession');
+    assert.deepEqual(newborn.successorIds, []);
+    assert.deepEqual(newborn.heirIds, [], 'new civ has empty heirIds');
+    assert.equal(parent.alive, true, 'parent survives breakaway');
+    checkState(sim, world, 'after absorption + slot refill', true, false);
+  });
+
+  test('absorption guard: hegemonic neighbours abort absorption cleanly and fall back to one successor', () => {
+    const sim = new Simulation(world);
+    seedToCap(sim, world);
+    const candidates = sim.getActiveCivs().filter((c) => {
+      const bn = sim._findBorderNeighbors(c);
+      return c.cityCount >= 2 && bn.length > 0 && c.cityCount >= bn.length;
+    });
+    assert.ok(candidates.length > 0, 'setup: found a bordered cap polity');
+    const civ = candidates.slice().sort((a, b) => a.id - b.id)[0];
+    const borderIds = sim._findBorderNeighbors(civ);
+    const neighborCountsBefore = new Map(borderIds.map((nid) => [nid, sim.civs[nid].cityCount]));
+    // White-box: make every bordering neighbour hegemonic so any absorption share would exceed 32%.
+    for (const nid of borderIds) {
+      const n = sim.civs[nid];
+      sim.cities[n.capitalCityId].pop = 60000;
+      sim._recalcCiv(n);
+    }
+    const oldCities = civ.cityIds.slice();
+    const oldLand = civ.land;
+    const city = sim.getCity(civ.capitalCityId);
+    sim.providence = sim.maxProvidence;
+    civ.stability = 5;
+    const ev0 = sim.events.length;
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => true;
+    let res;
+    try {
+      res = sim.intervene('calamity', { x: city.x, y: city.y });
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(res.ok, true, res.message);
+    assert.equal(civ.alive, false);
+    assert.equal(civ.successorIds.length, 1, 'absorption aborted -> single successor fallback');
+    assert.deepEqual(civ.heirIds, civ.successorIds, 'fallback heirIds mirror successorIds');
+    const succ = sim.civs[civ.successorIds[0]];
+    assert.equal(succ.alive, true);
+    assert.equal(succ.cityCount, oldCities.length, 'fallback successor inherits all old cities');
+    assert.equal(succ.land, oldLand, 'fallback successor inherits all old territory');
+    for (const ocid of oldCities) {
+      const oc = sim.cities[ocid];
+      assert.equal(oc.alive, true);
+      assert.equal(oc.ownerId, succ.id);
+      assert.equal(oc.lastOwnerId, civ.id);
+    }
+    // Aborted absorption must not have mutated neighbours or tiles.
+    for (const nid of borderIds) assert.equal(sim.civs[nid].cityCount, neighborCountsBefore.get(nid), 'neighbour city list untouched by aborted absorption');
+    for (let i = 0; i < sim.tileOwner.length; i += 1) assert.notEqual(sim.tileOwner[i], civ.id, 'old civ owns no tile after fallback');
+    assert.equal(sim.getActiveCivs().length, MAX_ACTIVE_CIVS, 'fallback keeps active count at 12');
+    const col = sim.events.slice(ev0)[1];
+    assert.equal(col.type, 'collapse');
+    assert.deepEqual(col.successorIds, [succ.id]);
+    assert.deepEqual(col.heirIds, [succ.id]);
+    assert.deepEqual(col.involved, [civ.id, succ.id]);
+    checkState(sim, world, 'after absorption guard fallback', true, false);
   });
 
   test('insufficient providence → reason mentions 섭리 and cost is not deducted; regen refills and clamps', () => {
@@ -1568,7 +2550,174 @@ function ownedTileOf(sim, civ) {
     assert.equal(sim.events[eLen], res.event);
     assert.deepEqual(res.effects, { type: 'bless', x: tile.x, y: tile.y, civId: civ.id, radius: 5 });
   });
+
+  test('L-12 collapse grace: internal collapse blocked for 18..25y after succession/absorption, conquest collapse still works', () => {
+    // (1) successor created by an internal collapse gets collapse grace and cannot collapse inside it
+    const sim = new Simulation(world);
+    const parent = sim.getActiveCivs().slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    const city = sim.getCity(parent.capitalCityId);
+    sim.providence = sim.maxProvidence;
+    parent.stability = 5;
+    const origChance = sim.rng.chance.bind(sim.rng);
+    sim.rng.chance = () => false; // deterministic k=2 split (no k=3 roll; not at cap)
+    try {
+      sim.intervene('calamity', { x: city.x, y: city.y });
+    } finally {
+      sim.rng.chance = origChance;
+    }
+    assert.equal(parent.alive, false);
+    assert.ok(parent.successorIds.length >= 1);
+    assert.deepEqual(parent.heirIds, parent.successorIds);
+    const succ = sim.civs[parent.successorIds[0]];
+    const grace = succ._collapseGraceUntil - sim.year;
+    assert.ok(grace >= TUNING.COLLAPSE_GRACE_MIN && grace <= TUNING.COLLAPSE_GRACE_MAX, `successor collapse grace 18..25y (${grace})`);
+    succ.stability = 0;
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(sim._checkCollapse(succ), false, 'collapse grace blocks internal collapse even at stability 0');
+    }
+    assert.equal(succ.alive, true);
+    assert.equal(succ._crisisYears, 0, 'crisis counter does not accumulate during grace');
+    // Once the grace has expired, a stability-0 polity can collapse again.
+    succ.stability = 0;
+    succ._collapseGraceUntil = sim.year;
+    let collapsed = false;
+    for (let i = 0; i < 80 && !collapsed; i += 1) collapsed = sim._checkCollapse(succ);
+    assert.equal(collapsed, true, 'internal collapse is possible again after grace expires');
+    assert.equal(succ.alive, false);
+
+    // (2) conquest collapse is NOT blocked by collapse grace
+    const sim2 = new Simulation(world);
+    const acts = sim2.getActiveCivs();
+    const parent2 = acts.slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    const nonCapId = parent2.cityIds.find((cid) => cid !== parent2.capitalCityId);
+    assert.ok(nonCapId !== undefined && parent2.cityCount >= 2, 'setup: parent has a non-capital city');
+    const target = sim2.cities[nonCapId];
+    const succ2 = sim2._createSuccessorCiv(parent2, [target], { legacy: true, collapseGraceYears: 20 });
+    sim2._recalcCiv(parent2);
+    assert.ok(succ2._collapseGraceUntil > sim2.year, 'setup: heir is inside collapse grace');
+    assert.equal(succ2.cityCount, 1);
+    const attacker = acts.find((c) => c.id !== parent2.id && c.id !== succ2.id);
+    assert.ok(attacker, 'setup: third civ available as conqueror');
+    sim2._conquerCity(attacker, succ2, target, { conquests: 0, endBy: sim2.year + 10 });
+    assert.equal(succ2.alive, false, 'conquest collapse still resolves inside collapse grace');
+    assert.equal(succ2.causeOfDeath, '정복');
+    assert.deepEqual(succ2.successorIds, []);
+    assert.deepEqual(succ2.heirIds, []);
+    checkState(sim2, world, 'after grace conquest', true, false);
+  });
 }
+
+/* ------------------------------------------------------------------ */
+/* Section 4b: L-02 / L-12 natural 12-seed regression                  */
+/* ------------------------------------------------------------------ */
+
+console.log('\n[4b] L-02 / L-12 natural regression (12 seeds × 1,200y)');
+test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural k=2/3 splits return, 12-cap share ≤55%, no monopoly', () => {
+  const seeds = [70417, 12345, 987654, 424242, 2026, 31337, 777, 55555, 88888, 10101, 4242, 9001];
+  const YEARS = 1200;
+  let totalYears = 0;
+  let yearsAt12 = 0;
+  let max12Streak = 0;
+  let absorbed = 0;
+  let multiHeir = 0;
+  let naturalK23 = 0;
+  let k1Successors = 0;
+  let maxPopShare = 0;
+  let maxLandShare = 0;
+  let maxEventGap = 0;
+  let endedBelowCap = 0;
+  let seedUsableSeeds = 0;
+  const textIssuesAll = [];
+  const examples = { absorption: null, k2: null };
+  for (const seed of seeds) {
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    let cur12 = 0;
+    let lastEventYear = WARM_START_YEARS;
+    let evCursor = sim.events.length;
+    for (let y = 0; y < YEARS; y += 1) {
+      sim.tick(1);
+      const year = sim.year;
+      const n = sim.getActiveCivs().length;
+      assert.ok(n <= MAX_ACTIVE_CIVS, `seed ${seed} @${year}: active ${n} exceeds cap ${MAX_ACTIVE_CIVS}`);
+      assert.ok(n >= 3, `seed ${seed} @${year}: active never drops below 3 (${n})`);
+      totalYears += 1;
+      if (n >= MAX_ACTIVE_CIVS) {
+        yearsAt12 += 1;
+        cur12 += 1;
+        if (cur12 > max12Streak) max12Streak = cur12;
+      } else {
+        cur12 = 0;
+      }
+      const hp = sim.history[year];
+      let topPop = 0;
+      let topLand = 0;
+      let landTotal = 0;
+      for (const hc of hp.civs) {
+        if (hc.pop > topPop) topPop = hc.pop;
+        if (hc.land > topLand) topLand = hc.land;
+        landTotal += hc.land;
+      }
+      const ps = hp.totalPop > 0 ? topPop / hp.totalPop : 0;
+      const ls = landTotal > 0 ? topLand / landTotal : 0;
+      if (ps > maxPopShare) maxPopShare = ps;
+      if (ls > maxLandShare) maxLandShare = ls;
+      if (sim.events.length > evCursor) {
+        const gap = year - lastEventYear - 1;
+        if (gap > maxEventGap) maxEventGap = gap;
+        for (let ei = evCursor; ei < sim.events.length; ei += 1) {
+          const e = sim.events[ei];
+          if (e.type !== 'collapse') continue;
+          const old = sim.civs[e.civId];
+          const isAbs = Array.isArray(e.heirIds) && e.heirIds.length > 0 && Array.isArray(e.successorIds) && e.successorIds.length === 0;
+          if (isAbs) {
+            absorbed += 1;
+            if (e.heirIds.length > 1) multiHeir += 1;
+            if (!examples.absorption) examples.absorption = { seed, year, cause: old.causeOfDeath, title: e.title, text: e.text };
+          } else if (Array.isArray(e.successorIds)) {
+            if (e.successorIds.length >= 2) {
+              naturalK23 += 1;
+              if (!examples.k2) examples.k2 = { seed, year, k: e.successorIds.length, title: e.title, text: e.text };
+            } else if (e.successorIds.length === 1) {
+              k1Successors += 1;
+            }
+          }
+        }
+        lastEventYear = year;
+        evCursor = sim.events.length;
+      }
+    }
+    const trailingGap = sim.year - lastEventYear;
+    if (trailingGap > maxEventGap) maxEventGap = trailingGap;
+    const alive = sim.getActiveCivs();
+    if (alive.length < MAX_ACTIVE_CIVS) {
+      endedBelowCap += 1;
+      const site = findTile((x, y, i) => w.land[i] === 1 && sim.tileOwner[i] === -1 && w.suitability[i] >= 0.35 && nearestCityDist(sim, x, y) >= 5);
+      if (site) {
+        sim.providence = sim.maxProvidence;
+        if (sim.getInterventionValidity('seed', site).ok) seedUsableSeeds += 1;
+      }
+    }
+    const names = [...new Set([...sim.civs.map((c) => c.name), ...sim.cities.map((c) => c.name)])];
+    const tIss = checkEventText(sim.events.filter((e) => e.year > WARM_START_YEARS), names);
+    if (tIss.length) textIssuesAll.push(`seed ${seed}: ${tIss.slice(0, 2).join(' | ')}`);
+    checkState(sim, w, `L-02/L-12 natural seed ${seed}`, true);
+  }
+  assert.deepEqual(textIssuesAll, [], `natural absorption/successor chronicle text clean: ${textIssuesAll.slice(0, 2).join(' || ')}`);
+  assert.ok(absorbed >= 5, `absorptions occurred naturally (${absorbed})`);
+  assert.ok(multiHeir >= 2, `multi-neighbour absorptions occurred (${multiHeir})`);
+  assert.ok(naturalK23 >= 2, `natural k=2/3 multi-successor splits occurred (${naturalK23})`);
+  assert.ok(k1Successors >= 1, `single-successor collapses still occur (${k1Successors})`);
+  assert.ok(yearsAt12 / totalYears <= 0.55, `12-active share reduced (${(yearsAt12 / totalYears * 100).toFixed(1)}% ≤ 55%)`);
+  assert.ok(max12Streak <= 600, `max consecutive years at 12 bounded (${max12Streak}y ≤ 600)`);
+  assert.ok(endedBelowCap >= 1 || seedUsableSeeds >= 1, `some seed ends below cap (${endedBelowCap}) or has a valid seed site (${seedUsableSeeds})`);
+  assert.ok(maxPopShare < 0.35, `no pop monopoly (top pop share ${(maxPopShare * 100).toFixed(1)}% < 35%)`);
+  assert.ok(maxLandShare < 0.35, `no land monopoly (top land share ${(maxLandShare * 100).toFixed(1)}% < 35%)`);
+  assert.ok(maxEventGap <= 25, `event gap bounded (${maxEventGap}y ≤ 25)`);
+  console.log(`       L-02/L-12 12 seeds: 12-share ${(yearsAt12 / totalYears * 100).toFixed(1)}% maxStreak ${max12Streak}y | absorbed ${absorbed} (multi ${multiHeir}) | natural k2/3 ${naturalK23} | k1 ${k1Successors} | ended<12 ${endedBelowCap} seedUsable ${seedUsableSeeds} | top ${(maxPopShare * 100).toFixed(1)}%/${(maxLandShare * 100).toFixed(1)}% | gap ${maxEventGap}y`);
+  if (examples.absorption) console.log(`       absorption example @${examples.absorption.year} (seed ${examples.absorption.seed}, ${examples.absorption.cause}): ${examples.absorption.title} — ${examples.absorption.text}`);
+  if (examples.k2) console.log(`       natural split example @${examples.k2.year} (seed ${examples.k2.seed}, k=${examples.k2.k}): ${examples.k2.title} — ${examples.k2.text}`);
+});
 
 /* ------------------------------------------------------------------ */
 /* Section 5: long-run endurance (1500 years, one seed)                */
@@ -1629,10 +2778,10 @@ for (const r of balanceRows) {
   ].join('\t'));
 }
 console.log('\n---- observability / text metrics (after warm start) ----');
-console.log(['seed', '12max(y)', 'birthGap', 'evGap', 'firstWar', 'goldenMax/civ', 'goldenSameText', 'warSameText', 'suffix', 'textIssues'].join('\t'));
+console.log(['seed', '12max(y)', 'capTurns', 'abs/natK23', 'capIn/out', 'birthGap', 'evGap', 'firstWar', 'goldenMax/civ', 'goldenSameText', 'warSameText', 'suffix', 'textIssues'].join('\t'));
 for (const r of balanceRows) {
   console.log([
-    r.seed, `${r.max12Streak} ${JSON.stringify(r.max12Range)}`, `${r.maxBirthGap} ${JSON.stringify(r.maxBirthGapRange)}`,
+    r.seed, `${r.max12Streak} ${JSON.stringify(r.max12Range)}`, r.capRegimeTurns, `${r.absorbEvents}/${r.naturalSplitEvents}`, `${r.capEntries}/${r.capExits}`, `${r.maxBirthGap} ${JSON.stringify(r.maxBirthGapRange)}`,
     `${r.maxEventGap} ${JSON.stringify(r.maxEventGapRange)}`, r.firstWarYear, r.maxGoldenPerCiv, r.maxGoldenSameText,
     r.maxWarSameText, r.suffixCount, r.textIssueCount,
   ].join('\t'));
@@ -1663,6 +2812,7 @@ console.log('\n================ EVENT EXAMPLES ================');
   console.log('\nCiv object sample (trimmed):\n' + JSON.stringify({
     id: civ.id, name: civ.name, color: civ.color, colorName: civ.colorName, alive: civ.alive,
     bornYear: civ.bornYear, diedYear: civ.diedYear, causeOfDeath: civ.causeOfDeath,
+    predecessorId: civ.predecessorId, successorIds: civ.successorIds,
     capitalCityId: civ.capitalCityId, capitalX: civ.capitalX, capitalY: civ.capitalY,
     tech: Math.round(civ.tech), culture: Math.round(civ.culture), stability: Math.round(civ.stability),
     era: civ.era, goldenAgeUntil: civ.goldenAgeUntil, cityIds: civ.cityIds, cityCount: civ.cityCount,

@@ -7,6 +7,11 @@
  *    해안선(글로우+모래빛+잉크), 등고선, 강, 산맥/구릉/숲 텍스처를 그려 넣습니다.
  *  - 문명 영토 채움은 sim.version 변경 시에만 재생성하고, 국경선·도시·라벨·이펙트·고배율
  *    벡터 디테일(해안선/강/산맥/나무)은 매 프레임 화면 공간에서 그려 모든 줌에서 선명합니다.
+ *  - 고배율 정착지 디테일(Dev-R3): 절대 배율(px/tile) 기준 2단계 레이어.
+ *      레벨 0(저배율) = 추가 드로잉 없음 / 레벨 1 = 시대별 건물·밭·도로·성벽·광장·항구 /
+ *      레벨 2 = 사람·연기·배·깃발·분수·모닥불 등 생동감. 레이아웃은 도시별 결정론적 캐시이며,
+ *      카메라가 멈춘 광역 뷰에서는 도시별 정적 스프라이트 1:1 블릿 + 동적 오버레이로 비용을 줄입니다.
+ *      공개: renderer.detailLevel(0/1/2), renderer.getDetailInfo(), onCameraChange({ zoom, detailLevel }).
  *  - 바다 배경+비네트는 리사이즈 시 백스토어 해상도로 한 번 구워 1:1 블릿합니다.
  *  - 최상위에서 DOM에 접근하지 않으므로 Node에서 import 가능합니다.
  *
@@ -67,6 +72,36 @@ const DETAIL_COAST_REL = 1.8;     // 이 배율 이상에서 해안선을 벡터
 const DETAIL_FOREST_REL = 2.05;   // 이 배율 이상에서 나무 텍스처 묘사
 const DETAIL_FOREST_MAX_VISIBLE = 420;
 const DETAIL_FOREST_HIGHLIGHT_REL = 3.2; // 이 배율 이상에서만 나무 하이라이트 점 추가
+
+/* 고배율 정착지 디테일 (Dev-R3): 절대 배율(px/tile) 기준 2단계 레이어
+ *  - 레벨 1(건물·도로·밭·성벽·항구)  : cam.zoom ≥ DETAIL_BUILDING_PX
+ *  - 레벨 2(사람·연기·배·깃발)        : cam.zoom ≥ DETAIL_PEOPLE_PX
+ *  fit(전체 보기)은 모든 뷰포트에서 두 임계값보다 한참 아래라 레벨 0 = 아무것도 그리지 않는다. */
+const DETAIL_BUILDING_PX = 9.2;      // 건물 레벨 임계값 (px/tile)
+const DETAIL_PEOPLE_PX = 13.4;       // 사람 레벨 임계값 (px/tile)
+const DETAIL_BUILD_FADE = 0.12;      // 임계값 통과 후 페이드 인에 필요한 추가 비율(×임계값)
+const DETAIL_PEOPLE_FADE = 0.12;
+const DETAIL_LOD_PX = 32;            // 이 미만 벡터 드로잉은 실루엣 중심 간략 LOD(창·문·지붕·깃발·사람 유지, 미세 장식은 근거리에서)
+const DETAIL_PEOPLE_FULL_PX = 36;    // 이 배율 이상에서만 사람을 풀 디테일(팔·소품·머리카락)로 그림 (그 미만은 간략 피규어)
+const DETAIL_SPRITE_MAX_PX = 34;     // 이 배율 미만 + 카메라 정지 시 도시별 정적 스프라이트 캐시 사용(광역·중거리 뷰 60fps)
+const DETAIL_SPRITE_STABLE_FRAMES = 2; // 스프라이트 캐시를 굽기 시작하기까지 필요한 줌 고정 프레임 수
+const DETAIL_BAKE_PER_FRAME = 2;     // 프레임당 새로 굽는 도시 스프라이트 상한(히치 방지)
+const DETAIL_SPRITE_PIXEL_BUDGET = 6500000; // 스프라이트 캔버스 총 픽셀 예산 (초과 시 화면 밖 스프라이트부터 정리)
+let _detailBake = null;              // 스프라이트 굽기 중 동적 요소(깃발·풍차 날개·모닥불·분수) 수집 컨텍스트 (렌더 중에만 사용)
+const DETAIL_LAYOUT_VERSION = 4;     // 레이아웃 알고리즘/키 변경 시 캐시 무효화
+const DETAIL_MAX_BUILDINGS = 16;     // 도시당 건물 상한
+const DETAIL_MAX_PEOPLE = 300;       // 화면 전체 사람 상한 (250~400 범위)
+const DETAIL_CACHE_LIMIT = 420;      // 도시 레이아웃 캐시 상한
+const DETAIL_POP_TIERS = [35, 90, 160, 240, 340, 460, 600, 760, 950, 1180, 1450]; // 인구 구간 → 0..11
+const DETAIL_ERA_COUNT = [0, 0, 0, 1, 1, 2, 2]; // 시대별 건물 수 보정 (3~16채)
+const DETAIL_PEOPLE_PALETTES = {
+  skin: ['#f1c9a5', '#e5b88f', '#d3a276', '#b9805a', '#96633f', '#79502f', '#f6d7ba'],
+  hair: ['#2a211c', '#3b2a1d', '#563a24', '#7c5b36', '#a98a5c', '#6f6c66', '#d6d0c4', '#402a20'],
+  cloth: ['#7d5a44', '#50646c', '#687a55', '#8e7052', '#4d5a78', '#8b5a5a', '#b9a582', '#5e7a70', '#9a8460', '#6b5872', '#7d7f86', '#a4634a'],
+  pants: ['#3c3a3a', '#4a4038', '#333f4a', '#54483c', '#2f3a36', '#423a4c'],
+  modernCoat: ['#2f3d52', '#4b5142', '#5a3f3f', '#383b40', '#6b6357', '#3e4f5c', '#7a5a45'],
+  soot: ['#5b4a40', '#4c4a47', '#6a4a3a', '#3e4a55', '#746250'],
+};
 
 /* 라벨/오버레이 (M-03) */
 const OVERLAY_REFRESH_MS = 150;   // 오버레이 DOM 사각형 재수집 주기(ms)
@@ -344,6 +379,54 @@ function rectsOverlap(a, b, pad = 2) {
   return a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
 }
 
+/* ---- 고배율 정착지 디테일: 순수 헬퍼 ---- */
+
+/** 인구 → 0..11 구간 (같은 구간이면 같은 마을: 건물 수가 단계적으로만 늘어난다) */
+function detailPopTier(pop) {
+  let t = 0;
+  for (let i = 0; i < DETAIL_POP_TIERS.length; i++) {
+    if (pop >= DETAIL_POP_TIERS[i]) t = i + 1; else break;
+  }
+  return t;
+}
+
+/** 도시 id/좌표 기반 결정론적 PRNG (Math.random 미사용) */
+function makeHashRng(seed) {
+  let s = (seed | 0) || 0x9e3779b9;
+  return function next() {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 색 혼합/명도 조절 → CSS rgb/rgba 문자열 (레이아웃 빌드 시에만 호출) */
+function cssColor(a, b, t = 0, k = 1, alpha = 1) {
+  const ca = typeof a === 'string' ? hexToRgb(a) : a;
+  const cb = b == null ? ca : (typeof b === 'string' ? hexToRgb(b) : b);
+  const r = clamp(Math.round(lerp(ca.r, cb.r, t) * k), 0, 255);
+  const g = clamp(Math.round(lerp(ca.g, cb.g, t) * k), 0, 255);
+  const bl = clamp(Math.round(lerp(ca.b, cb.b, t) * k), 0, 255);
+  return alpha >= 1 ? `rgb(${r},${g},${bl})` : `rgba(${r},${g},${bl},${alpha})`;
+}
+
+/** 4점 다각형 path (할당 없음). fill()이 암묵적으로 닫으므로 closePath 생략 (소프트웨어 래스터 비용 절감) */
+function pathQuad(ctx, x0, y0, x1, y1, x2, y2, x3, y3) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
+}
+
+function pathTri(ctx, x0, y0, x1, y1, x2, y2) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2);
+}
+
+function pathRect(ctx, x, y, w, h) {
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+}
+
 /* ============================================================================
  * 2. MapRenderer
  * ========================================================================== */
@@ -432,6 +515,20 @@ export class MapRenderer {
     this._sprites = new Map();
     this.reducedMotion = false;
 
+    /* 고배율 정착지 디테일 레이어 (공개: detailLevel, getDetailInfo()) */
+    this.detailLevel = 0;
+    this._detailBuildFade = 0;
+    this._detailPeopleFade = 0;
+    this._detailFrameId = 0;
+    this._detailInfo = {
+      level: 0, pxPerTile: 0, buildings: 0, people: 0,
+      buildingThreshold: DETAIL_BUILDING_PX, peopleThreshold: DETAIL_PEOPLE_PX,
+    };
+    this._detailCityCache = new Map();
+    this._detailSpriteZoom = 0;
+    this._detailSpriteDpr = 0;
+    this._detailZoomStableFrames = 0;
+
     /* 입력 상태 */
     this._pointers = new Map();
     this._drag = null;
@@ -467,6 +564,7 @@ export class MapRenderer {
     const nextWorld = world || (sim && sim.world) || this.world || null;
     this.sim = sim || null;
     this._clearEffects();
+    this._clearDetailCache();
     this.tween = null;
     this.inertia = null;
     this.selectedCiv = null;
@@ -580,6 +678,36 @@ export class MapRenderer {
     this.cameraDirty = true;
     this._flushCameraCallback();
     if (this.ctx) this.render(0);
+  }
+
+  /**
+   * 마지막 render 기준 고배율 상세 레이어 정보.
+   * @returns {{level: 0|1|2, pxPerTile: number, buildings: number, people: number,
+   *            buildingThreshold: number, peopleThreshold: number}}
+   *  - level 0: 전체 보기 등 저배율(추가 레이어 없음)
+   *  - level 1: 건물·도로·밭·항구 등 정착지 (cam.zoom ≥ buildingThreshold px/tile)
+   *  - level 2: 사람·연기·배·깃발 등 생동감 (cam.zoom ≥ peopleThreshold px/tile)
+   *  - buildings/people: 마지막 프레임에 화면에 실제로 그린 수
+   *  - buildingThreshold/peopleThreshold: 현재 뷰포트의 유효 임계값(px/tile). 기본 9.2 / 13.4이며,
+   *    fit 자체가 9.2px/tile을 넘는 대형 화면(2560+)에서는 fit=레벨 0을 유지하도록 두 값을 비례 상향한다.
+   */
+  getDetailInfo() {
+    const info = this._detailInfo;
+    return {
+      level: info.level, pxPerTile: info.pxPerTile, buildings: info.buildings, people: info.people,
+      buildingThreshold: info.buildingThreshold, peopleThreshold: info.peopleThreshold,
+    };
+  }
+
+  /**
+   * 현재 뷰포트에서 유효한 상세 임계값(px/tile).
+   * 기본은 절대 임계값(9.2 / 13.4)이지만, 2560 이상 대형 화면처럼 fit 자체가 9.2px/tile을 넘으면
+   * "전체 보기(fit)에서는 아무 것도 추가로 그리지 않는다"를 유지하기 위해 두 임계값을 비례 상향한다.
+   */
+  _detailThresholds() {
+    const fit = this.fitZoom > 0 ? this.fitZoom : 0;
+    const k = fit > 0 ? Math.max(1, (fit * 1.06) / DETAIL_BUILDING_PX) : 1;
+    return { b: DETAIL_BUILDING_PX * k, p: DETAIL_PEOPLE_PX * k };
   }
 
   /** 부드러운 카메라 이동. zoom은 fit 기준 상대 배율(1 = 전체 지도). 약 600ms. */
@@ -717,6 +845,8 @@ export class MapRenderer {
 
     this._drawBackground(ctx);
     if (this.world && this.terrainCanvas) {
+      // 고배율 상세 레벨/페이드 갱신 (레벨 0이면 아래 상세 레이어는 즉시 반환)
+      this._updateDetailState();
       this._drawTerrain(ctx);
       this._drawOwnerFill(ctx);
       // 육지/바다 윤곽·강·산맥·나무 기호는 영토 채색 위에 얹어 또렷하게 보이도록 한다
@@ -724,10 +854,14 @@ export class MapRenderer {
       this._drawBorders(ctx);
       this._drawWarFronts(ctx);
       this._drawRuins(ctx);
+      // 고배율 정착지: 지형·국경·폐허 위, 도구 하이라이트/도시 마커/라벨/이펙트 아래
+      this._drawSettlementDetail(ctx);
       this._drawToolHighlights(ctx);
       this._drawCitiesAndLabels(ctx);
       this._drawEffects(ctx);
       this._drawFrame(ctx);
+    } else {
+      this._updateDetailState();
     }
     this._flushHoverIfNeeded();
     this._flushCameraCallback();
@@ -771,6 +905,7 @@ export class MapRenderer {
     this._pinch = null;
     this._hoverPending = null;
     this._clearEffects();
+    this._clearDetailCache();
     this.terrainCanvas = null;
     this.landMaskCanvas = null;
     this.ownerLowCanvas = null;
@@ -1023,11 +1158,18 @@ export class MapRenderer {
   _flushCameraCallback() {
     if (!this.cameraDirty) return;
     this.cameraDirty = false;
-    if (typeof this.onCameraChange !== 'function') return;
     const zoom = this.fitZoom > 0 ? this.cam.zoom / this.fitZoom : 1;
+    // 콜백 시점의 카메라 배율 기준 상세 레벨 (직후 render()의 _updateDetailState와 동일 규칙)
+    // resetView/setFitInsets/setSimulation처럼 render() 전에 콜백이 나가는 경우에도 최신 레벨을 보낸다.
+    const z = (this.cam.initialized && this.W > 0 && this.terrainReady()) ? this.cam.zoom : 0;
+    const thr = this._detailThresholds();
+    const lvl = z >= thr.p ? 2 : (z >= thr.b ? 1 : 0);
+    if (this.detailLevel !== lvl) this.detailLevel = lvl;
+    if (typeof this.onCameraChange !== 'function') return;
     if (this.lastNotifiedZoom != null && Math.abs(zoom - this.lastNotifiedZoom) < 1e-4) return;
     this.lastNotifiedZoom = zoom;
-    this.onCameraChange({ zoom });
+    // detailLevel: 0(없음) / 1(건물) / 2(사람) — UI 줌 힌트·모드 표시용
+    this.onCameraChange({ zoom, detailLevel: lvl });
   }
 
   /* --------------------------------------------------------------------------
@@ -1141,6 +1283,7 @@ export class MapRenderer {
     this.W = W;
     this.H = H;
     this._civColorCache = new Map();
+    this._clearDetailCache();
     this.borderData = null;
     this.builtVersion = null;
     this.builtSelected = undefined;
@@ -2903,7 +3046,9 @@ export class MapRenderer {
     const sel = this.selectedCiv;
     const anySel = sel != null;
     const view = this._viewBounds(1.6);
-    const sizeScale = clamp(0.86 + (rel - 1) * 0.075, 0.86, 1.3);
+    // 고배율 정착지가 보이면 도시 마커(특히 큰 수도 별)를 줄여 중심 광장/문장처럼 조화롭게 둔다
+    const detailFade = this._detailBuildFade;
+    const sizeScale = clamp(0.86 + (rel - 1) * 0.075, 0.86, 1.3) * (1 - 0.36 * detailFade);
     const t = this.time;
 
     const markers = [];
@@ -2920,9 +3065,15 @@ export class MapRenderer {
       const pScale = clamp(0.78 + Math.log10(1 + pop) * 0.14, 0.82, 1.42);
       const r = (isCap ? 6.8 * (0.86 + 0.2 * pScale) : 3.3 * pScale) * sizeScale;
       const s = this._worldToScreen(ax, ay);
+      // 이번 프레임에 그린 정착지 클러스터 반지름(px) — 라벨/문명명이 건물·사람을 가리지 않게 예약
+      let detailR = 0;
+      if (detailFade > 0) {
+        const entry = this._detailCityCache.get(c.id);
+        if (entry && entry.frame === this._detailFrameId) detailR = entry.labelR * z;
+      }
       markers.push({
         city: c, civId: ownerId, isCap, isSel: anySel && ownerId === sel,
-        r, sx: s.x, sy: s.y, pop,
+        r, sx: s.x, sy: s.y, pop, detailR,
       });
     }
     if (!markers.length) return;
@@ -3036,11 +3187,15 @@ export class MapRenderer {
     const occupied = [];
     // 1) 오버레이 금지 영역 (모드 pill, 줌 컨트롤/배지, 도구 독, 배너, 토스트)
     for (let i = 0; i < overlays.length; i++) occupied.push(overlays[i]);
-    // 2) 도시 마커 박스
+    // 2) 도시 마커 박스 (+ 고배율 정착지 클러스터 영역: 모든 도시 라벨이 건물·사람·밭을 피하도록 예약)
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
       const hr = m.r + LABEL_MARKER_PAD;
       occupied.push({ x: m.sx - hr, y: m.sy - hr, w: hr * 2, h: hr * 2 });
+      if (m.detailR > 0) {
+        const dr = m.detailR;
+        occupied.push({ x: m.sx - dr, y: m.sy - dr * 1.32, w: dr * 2, h: dr * 2.2 });
+      }
     }
     const viewL = 2;
     const viewT = 2;
@@ -3067,8 +3222,17 @@ export class MapRenderer {
       return true;
     };
     const buildTries = (m, w, h, forced) => {
-      const g = m.r + 5.5;
-      const tries = [
+      const detailR = m.detailR || 0;
+      const g = Math.max(m.r + 5.5, detailR > 0 ? detailR + 6 : 0);
+      const tries = [];
+      if (detailR > 0) {
+        // 상세 레벨: 클러스터 위쪽을 우선 후보로 두어 건물·사람을 가리지 않게 한다
+        const topOff = detailR * 1.32 + 4;
+        tries.push({ x: m.sx - w * 0.5, y: m.sy - topOff - h });                 // 클러스터 바로 위
+        tries.push({ x: m.sx + g * 0.62, y: m.sy - topOff - h * 0.35 });         // 우상(바깥)
+        tries.push({ x: m.sx - g * 0.62 - w, y: m.sy - topOff - h * 0.35 });     // 좌상(바깥)
+      }
+      tries.push(
         { x: m.sx + g, y: m.sy - h * 0.5 },                       // 오른쪽
         { x: m.sx - g - w, y: m.sy - h * 0.5 },                   // 왼쪽
         { x: m.sx - w * 0.5, y: m.sy - g - h },                   // 위
@@ -3077,7 +3241,7 @@ export class MapRenderer {
         { x: m.sx + g * 0.72, y: m.sy + g * 0.72 },               // 우하
         { x: m.sx - g * 0.72 - w, y: m.sy - g * 0.72 - h },       // 좌상
         { x: m.sx - g * 0.72 - w, y: m.sy + g * 0.72 },           // 좌하
-      ];
+      );
       if (forced) {
         // 선택 문명/수도는 조금 더 먼 거리의 후보 위치까지 시도해 표시 확률을 높인다
         const g2 = g + Math.max(12, h * 1.15);
@@ -4890,5 +5054,5106 @@ export class MapRenderer {
     this._hoverKey = 'null';
     this._hoverLastEmit = nowMs();
     if (typeof this.onTileHover === 'function') this.onTileHover(null, this._emptyInfo(null, null));
+  }
+
+  /* ============================================================================
+   * 8. 고배율 정착지 디테일 레이어 (Dev-R3)
+   *  - 레벨 0: 아무 것도 안 함 (기존 지도 그대로)
+   *  - 레벨 1: 도시별 결정론적 마을(밭·길·성벽·광장·항구·시대별 건물) — 도시별 캐시 레이아웃 재사용
+   *  - 레벨 2: 사람·연기·배·깃발·모닥불·분수 등 생동감 (this.time 기반, reducedMotion 시 정지)
+   *  - 레이어 순서: 지형/영토/숲·산맥/국경/폐허 위, 도구 하이라이트/도시 마커/라벨/이펙트 아래
+   * ========================================================================== */
+
+  _clearDetailCache() {
+    if (!this._detailCityCache) this._detailCityCache = new Map();
+    if (this._detailCityCache.size) {
+      for (const v of this._detailCityCache.values()) v.sprite = null;
+      this._detailCityCache.clear();
+    }
+    this._detailSpriteZoom = -1;
+    this._detailSpriteDpr = -1;
+    this._detailZoomStableFrames = 0;
+    this.detailLevel = 0;
+    this._detailBuildFade = 0;
+    this._detailPeopleFade = 0;
+    if (this._detailInfo) {
+      this._detailInfo.level = 0;
+      this._detailInfo.pxPerTile = 0;
+      this._detailInfo.buildings = 0;
+      this._detailInfo.people = 0;
+    }
+  }
+
+  /** 렌더 시작 시 절대 배율(px/tile)로 상세 레벨/페이드 결정. 레벨 0이면 O(1). */
+  _updateDetailState() {
+    const info = this._detailInfo;
+    info.buildings = 0;
+    info.people = 0;
+    const thr = this._detailThresholds();
+    info.buildingThreshold = thr.b;
+    info.peopleThreshold = thr.p;
+    const z = (this.cam.initialized && this.W > 0 && this.terrainReady()) ? this.cam.zoom : 0;
+    info.pxPerTile = z;
+    // 도시 스프라이트 캐시는 "정지된 같은 배율"에서만 유효: 배율/DPR이 바뀌면 즉시 폐기하고 줌 고정 프레임 수를 리셋
+    const sZoom = this._detailSpriteZoom;
+    const sDpr = this._detailSpriteDpr;
+    if (!(sZoom > 0) || sDpr !== this.dpr || Math.abs(z - sZoom) > Math.max(0.015, sZoom * 0.003)) {
+      if (this._detailCityCache.size) {
+        for (const v of this._detailCityCache.values()) if (v.sprite) v.sprite = null;
+      }
+      this._detailSpriteZoom = z;
+      this._detailSpriteDpr = this.dpr;
+      this._detailZoomStableFrames = 0;
+    } else if (this._detailZoomStableFrames < 100000) {
+      this._detailZoomStableFrames++;
+    }
+    if (!(z >= thr.b)) {
+      this.detailLevel = 0;
+      this._detailBuildFade = 0;
+      this._detailPeopleFade = 0;
+      info.level = 0;
+      return;
+    }
+    const bFade = clamp((z - thr.b) / (thr.b * DETAIL_BUILD_FADE), 0, 1);
+    const pFade = z >= thr.p ? clamp((z - thr.p) / (thr.p * DETAIL_PEOPLE_FADE), 0, 1) : 0;
+    this._detailBuildFade = bFade;
+    this._detailPeopleFade = pFade;
+    this.detailLevel = z >= thr.p ? 2 : 1;
+    info.level = this.detailLevel;
+  }
+
+  /** 도시 레이아웃 캐시 조회/생성 (키: 도시 id·소유자·시대·인구 구간·수도·해안·좌표·버전) */
+  _getCityDetail(city) {
+    if (!city || !this.sim || !this.terrainBase) return null;
+    if (city.alive === false || !Number.isFinite(city.x) || !Number.isFinite(city.y)) return null;
+    const ownerId = city.ownerId != null ? city.ownerId : -1;
+    const civ = this._getCiv(ownerId);
+    const era = clamp(Math.round(num(civ && civ.era, 0)), 0, 6);
+    const pop = Math.max(0, num(city.pop, 0));
+    const popTier = detailPopTier(pop);
+    const isCap = city.isCapital === true || !!(civ && civ.capitalCityId === city.id);
+    const coastal = city.coastal === true;
+    const tx0 = Math.round(city.x);
+    const ty0 = Math.round(city.y);
+    const key = `${city.id}|${ownerId}|${era}|${popTier}|${isCap ? 1 : 0}|${coastal ? 1 : 0}|${tx0},${ty0}|${DETAIL_LAYOUT_VERSION}`;
+    const cache = this._detailCityCache;
+    let entry = cache.get(city.id);
+    if (entry && entry.key === key) return entry;
+    const col = this._civColor(ownerId);
+    entry = this._buildCityDetail(city, ownerId, col, era, popTier, pop, isCap, coastal, tx0, ty0, key);
+    cache.set(city.id, entry);
+    if (cache.size > DETAIL_CACHE_LIMIT) {
+      let drop = cache.size - DETAIL_CACHE_LIMIT + 24;
+      for (const [k, v] of cache) {
+        if (drop <= 0) break;
+        if (v.frame === this._detailFrameId) continue;
+        cache.delete(k);
+        drop--;
+      }
+      if (cache.size > DETAIL_CACHE_LIMIT * 1.5) cache.clear();
+    }
+    return entry;
+  }
+
+  /**
+   * 도시 하나의 정착지 레이아웃을 결정론적으로 생성 (모든 좌표는 도시 타일 중심 기준 상대 타일 좌표).
+   * 렌더 중에는 캐시만 재사용하며, 생성은 도시/시대/인구 구간/소유자/수도·해안 여부가 바뀔 때만 일어난다.
+   */
+  _buildCityDetail(city, ownerId, col, era, popTier, pop, isCap, coastal, tx0, ty0, key) {
+    const W = this.W;
+    const H = this.H;
+    const N = W * H;
+    const base = this.terrainBase;
+    const terrain = base.terrain;
+    const land = base.land;
+    const sim = this.sim;
+    const cityTile = (sim && sim.cityTile && sim.cityTile.length >= N) ? sim.cityTile : null;
+    const tileOwner = (sim && sim.tileOwner && sim.tileOwner.length >= N) ? sim.tileOwner : null;
+    const river = (this.world && this.world.river && this.world.river.length >= N) ? this.world.river : null;
+    const cx = tx0 + TILE_CENTER;
+    const cy = ty0 + TILE_CENTER;
+
+    // 결정론적 시드: 도시 id/좌표/소유자/시대/인구 구간/수도·해안 여부/버전
+    const seed = (
+      Math.imul(tx0 + 11, 73856093) ^ Math.imul(ty0 + 29, 19349663)
+      ^ Math.imul((city.id | 0) + 3, 83492791) ^ Math.imul(ownerId + 5, 2654435761)
+      ^ Math.imul(era + 1, 972663749) ^ Math.imul(popTier + 1, 374761393)
+      ^ (isCap ? 0x5bd1e995 : 0) ^ (coastal ? 0x27d4eb2d : 0) ^ (DETAIL_LAYOUT_VERSION * 7919)
+    ) | 0;
+    const rnd = makeHashRng(seed);
+    const pick = (arr) => arr[Math.floor(rnd() * arr.length) % arr.length];
+    const colCss = { main: cssColor(col.main), bright: cssColor(col.bright), dark: cssColor(col.dark) };
+
+    /* ---- 가까운 다른 도시(클러스터/밭 충돌 방지) ---- */
+    const near = [];
+    const cities = Array.isArray(sim.cities) ? sim.cities : [];
+    for (let k = 0; k < cities.length; k++) {
+      const o = cities[k];
+      if (!o || o === city || o.id === city.id || o.alive === false || !Number.isFinite(o.x) || !Number.isFinite(o.y)) continue;
+      const ox = o.x + TILE_CENTER - cx;
+      const oy = o.y + TILE_CENTER - cy;
+      if (Math.abs(ox) < 5.5 && Math.abs(oy) < 4.8) near.push(ox, oy);
+    }
+    const nearOtherCity = (px, py) => {
+      for (let k = 0; k < near.length; k += 2) {
+        if (Math.abs(px - near[k]) < 1.08 && Math.abs(py - near[k + 1]) < 0.95) return true;
+      }
+      return false;
+    };
+    const idxAt = (px, py) => {
+      const tx = Math.floor(cx + px);
+      const ty = Math.floor(cy + py);
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) return -1;
+      return ty * W + tx;
+    };
+    // 0: 이 도시 영토(cityTile) · 1: 같은 문명/중립 · 2: 기타 육지 · -1: 불가(물/산맥/설원/강/다른 도시 중심)
+    const siteClass = (px, py) => {
+      const i = idxAt(px, py);
+      if (i < 0) return -1;
+      if (!land[i]) return -1;
+      const t = terrain[i];
+      if (t === TERRAIN.MOUNTAIN || t === TERRAIN.SNOW) return -1;
+      if (river && river[i] > 0) return -1;
+      if (nearOtherCity(px, py)) return -1;
+      if (cityTile) {
+        if (cityTile[i] === city.id) return 0;
+        if (tileOwner && tileOwner[i] === ownerId) return 1;
+        return 2;
+      }
+      if (tileOwner) return tileOwner[i] === ownerId ? 0 : 1;
+      return 0;
+    };
+
+    const count = clamp(3 + popTier + DETAIL_ERA_COUNT[era] + (isCap ? 1 : 0), 3, DETAIL_MAX_BUILDINGS);
+    const rMax = clamp(0.50 + 0.064 * count + (isCap ? 0.08 : 0) + (popTier >= 8 ? 0.05 : 0), 0.70, 1.76);
+    const plazaR = clamp(0.23 + 0.016 * popTier + (isCap ? 0.05 : 0), 0.24, 0.37);
+    const used = new Set();
+
+    /* ---- 1) 밭: 클러스터 주변 평탄한 초원/건조초원/사바나 (도시 영토 우선) ---- */
+    const fieldCands = [];
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const distC = Math.hypot(dx, dy * 1.12);
+        if (distC < Math.max(0.82, rMax * 0.6) || distC > rMax + 1.15) continue;
+        const i = idxAt(dx, dy);
+        if (i < 0 || !land[i]) continue;
+        const t = terrain[i];
+        if (t !== TERRAIN.GRASSLAND && t !== TERRAIN.STEPPE && t !== TERRAIN.SAVANNA) continue;
+        if (river && river[i] > 0) continue;
+        if (nearOtherCity(dx, dy)) continue;
+        let tier = 0;
+        if (cityTile) {
+          if (cityTile[i] === city.id) tier = 0;
+          else if (tileOwner && tileOwner[i] === ownerId) tier = 1;
+          else if (!tileOwner || tileOwner[i] < 0) tier = 2;
+          else tier = 3;
+        } else if (tileOwner && tileOwner[i] !== ownerId) tier = 2;
+        if (tier > 1) continue;
+        fieldCands.push({ i, x: dx, y: dy, t, tier, score: tier * 1.6 + Math.abs(distC - (rMax + 0.35)) * 0.55 + rnd() * 0.9 });
+      }
+    }
+    fieldCands.sort((a, b) => a.score - b.score);
+    const wantFields = era === 0 ? 2 : (popTier >= 6 ? 3 + (rnd() < 0.5 ? 1 : 0) : (popTier >= 2 ? 3 : 2));
+    const fieldCrops = [
+      ['#bda85e', '#a08a45', '#d0bc76'], // 밀
+      ['#8fa658', '#779046', '#a4bb6c'], // 채소/풀
+      ['#ad8d60', '#91734b', '#bd9f72'], // 갈아엎은 흙
+      ['#c6b167', '#ab9550', '#d6c27c'], // 황금 들판
+    ];
+    const fields = [];
+    for (let k = 0; k < fieldCands.length && fields.length < wantFields; k++) {
+      const fc = fieldCands[k];
+      if (used.has(fc.i)) continue;
+      used.add(fc.i);
+      const cropIdx = fc.t === TERRAIN.GRASSLAND ? (rnd() < 0.55 ? 1 : 0) : (rnd() < 0.55 ? 0 : 3);
+      const cs = fieldCrops[cropIdx === 0 && rnd() < 0.25 ? 3 : cropIdx];
+      fields.push({
+        x: fc.x + (rnd() - 0.5) * 0.05, y: fc.y + (rnd() - 0.5) * 0.05,
+        w: 0.80 - rnd() * 0.07, h: 0.60 - rnd() * 0.05,
+        rot: (rnd() - 0.5) * 0.5, rows: 4 + (rnd() < 0.5 ? 1 : 0),
+        base: cs[0], stripe: cs[1], edge: cs[2], fence: rnd() < 0.45,
+      });
+    }
+
+    /* ---- 2) 항구: 인근 바다 타일 + 인접 육지(부두/배/등대/크레인) ---- */
+    let harbor = null;
+    {
+      let bestScore = 1e9;
+      let best = null;
+      const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          if (!dx && !dy) continue;
+          const wxT = tx0 + dx;
+          const wyT = ty0 + dy;
+          if (wxT < 0 || wyT < 0 || wxT >= W || wyT >= H) continue;
+          const wi = wyT * W + wxT;
+          if (land[wi]) continue;
+          const d = Math.hypot(dx, dy);
+          if (d > 3.0) continue;
+          let adj = null;
+          for (let n = 0; n < 4; n++) {
+            const lxT = wxT + nb[n][0];
+            const lyT = wyT + nb[n][1];
+            if (lxT < 0 || lyT < 0 || lxT >= W || lyT >= H) continue;
+            const li = lyT * W + lxT;
+            if (!land[li] || used.has(li)) continue;
+            const tt = terrain[li];
+            if (tt === TERRAIN.MOUNTAIN || tt === TERRAIN.SNOW) continue;
+            const lox = lxT + TILE_CENTER - cx;
+            const loy = lyT + TILE_CENTER - cy;
+            if (nearOtherCity(lox, loy)) continue;
+            let tier = 0;
+            if (cityTile) tier = cityTile[li] === city.id ? 0 : ((tileOwner && tileOwner[li] === ownerId) || !tileOwner || tileOwner[li] < 0 ? 1 : 3);
+            else if (tileOwner && tileOwner[li] !== ownerId) tier = 2;
+            if (!adj || tier < adj.tier) adj = { x: lox, y: loy, tier, i: li };
+          }
+          if (!adj) continue;
+          const wterr = terrain[wi];
+          const score = d + adj.tier * 1.3 + (wterr === TERRAIN.COAST || wterr === TERRAIN.OCEAN ? 0 : 0.8) + rnd() * 0.25;
+          if (score < bestScore) { bestScore = score; best = { wx: dx, wy: dy, lx: adj.x, ly: adj.y }; }
+        }
+      }
+      if (best) {
+        const lx = best.lx;
+        const ly = best.ly;
+        const wx = best.wx + TILE_CENTER;
+        const wy = best.wy + TILE_CENTER;
+        let ux = wx - lx;
+        let uy = wy - ly;
+        const ul = Math.hypot(ux, uy) || 1;
+        ux /= ul; uy /= ul;
+        const x0 = lx + ux * 0.16;
+        const y0 = ly + uy * 0.16;
+        const x1 = wx + ux * 0.06;
+        const y1 = wy + uy * 0.06;
+        const perpX = -uy;
+        const perpY = ux;
+        let boatSide = 1;
+        const bti = idxAt(wx - ux * 0.2 + perpX * 0.36, wy - uy * 0.2 + perpY * 0.36);
+        if (bti < 0 || land[bti]) boatSide = -1;
+        const bx = wx - ux * 0.2 + perpX * 0.36 * boatSide;
+        const by = wy - uy * 0.2 + perpY * 0.36 * boatSide;
+        let light = null;
+        if ((isCap && era >= 2) || (popTier >= 6 && era >= 3)) {
+          const lgx = lerp(x0, x1, 0.56) - perpX * boatSide * 0.34;
+          const lgy = lerp(y0, y1, 0.56) - perpY * boatSide * 0.34;
+          const gi = idxAt(lgx, lgy);
+          if (gi >= 0 && !land[gi]) light = { x: lgx, y: lgy };
+        }
+        harbor = {
+          x0, y0, x1, y1, ux, uy, boatX: bx, boatY: by, boatAng: Math.atan2(uy, ux), boatSide,
+          light, crane: era === 4 || era === 5, man: true,
+        };
+      }
+    }
+
+    /* ---- 3) 건물 종류 구성: 시대별 풀 + 랜드마크 ---- */
+    const ERA_LANDMARKS = ['chief_hut', 'temple', 'academy', 'castle', 'palace', 'clocktower', 'tvTower'];
+    const ERA_POOLS = [
+      ['hut', 'hut', 'hut', 'tent', 'tent', 'longhouse'],
+      ['mud', 'mud', 'mud', 'hipstone', 'hipstone', 'hipstone', 'obelisk'],
+      ['tiled', 'tiled', 'tiled', 'villa', 'villa', 'tiled'],
+      ['timber', 'timber', 'timber', 'stonehouse', 'stonehouse', 'timber'],
+      ['townhouse', 'townhouse', 'townhouse', 'guild', 'guild', 'warehouse', 'windmill'],
+      ['rowhouse', 'rowhouse', 'rowhouse', 'factory', 'factory', 'warehouse', 'station'],
+      ['midrise', 'midrise', 'office', 'office', 'apartment', 'apartment', 'glass', 'glass'],
+    ];
+    const kinds = [];
+    let landmarkKind = null;
+    if (isCap) landmarkKind = ERA_LANDMARKS[era];
+    else if (era === 3 && count >= 8) landmarkKind = 'church';
+    else if (era === 4 && count >= 10) landmarkKind = 'palace';
+    else if (era === 5 && count >= 11) landmarkKind = 'clocktower';
+    else if (era === 6 && count >= 11) landmarkKind = 'glass';
+    if (landmarkKind) kinds.push(landmarkKind);
+    if (era === 2 && ((isCap && count >= 10) || (!isCap && count >= 13))) kinds.push('theater');
+    if (era === 3 && isCap && count >= 9) kinds.push('church');
+    if (era === 4 && coastal && count >= 6) kinds.push('warehouse');
+    if (era === 5 && count >= 5) kinds.push('factory');
+    if (era === 6 && count >= 8) kinds.push('glass');
+    const pool = ERA_POOLS[era];
+    const kindCount = {};
+    for (let k = 0; k < kinds.length; k++) kindCount[kinds[k]] = (kindCount[kinds[k]] || 0) + 1;
+    const kindLimit = { factory: 2, glass: 2, guild: 2, warehouse: 2, church: 1, theater: 1, palace: 1, castle: 1, clocktower: 1, tvTower: 1, windmill: 1, station: 1, obelisk: 2 };
+    let guard = 0;
+    while (kinds.length < count && guard++ < 120) {
+      let k = pool[Math.floor(rnd() * pool.length) % pool.length];
+      if (k === 'windmill' && (coastal || (kindCount.windmill || 0) >= 1)) k = 'townhouse';
+      if (k === 'warehouse' && era === 4 && !coastal && rnd() < 0.5) k = 'guild';
+      const lim = kindLimit[k] || 99;
+      if ((kindCount[k] || 0) >= lim) continue;
+      kinds.push(k);
+      kindCount[k] = (kindCount[k] || 0) + 1;
+    }
+    while (kinds.length < count) kinds.push(pool[0]);
+
+    /* ---- 4) 건물 배치: 타일 유효성(도시 영토 우선) + 간격 + 결정론적 후보 슬롯 ---- */
+    const buildings = [];
+    const fits = (b, px, py, maxTier) => {
+      const tier = siteClass(px, py);
+      if (tier < 0 || tier > maxTier) return false;
+      const i = idxAt(px, py);
+      if (i >= 0 && used.has(i)) return false;
+      if (Math.hypot(px, py * 1.25) < plazaR + b.w * 0.34) return false;
+      for (let k = 0; k < buildings.length; k++) {
+        const o = buildings[k];
+        const rx = (b.w + o.w) * 0.5 + 0.07;
+        const ry = (b.d + o.d) * 0.5 + 0.045;
+        const nx = (px - o.x) / rx;
+        const ny = (py - o.y) / ry;
+        if (nx * nx + ny * ny < 1) return false;
+      }
+      return true;
+    };
+    const cand = [];
+    {
+      const GOLD = 2.39996323;
+      const seedAng = rnd() * TAU;
+      const candN = count * 6;
+      for (let idx = 0; idx < candN; idx++) {
+        const round = Math.floor(idx / count);
+        const i = idx % count;
+        const ang = idx * GOLD + seedAng + (round === 0 ? (rnd() - 0.5) * 0.4 : (rnd() - 0.5) * 1.0);
+        const baseR = Math.sqrt((i + 0.5) / count);
+        const radF = round === 0 ? 0.98 : (0.72 + 0.5 * rnd()) * (1 + 0.04 * round);
+        const rr = rMax * Math.min(1.24, baseR * radF + (round > 0 ? 0.06 * rnd() : 0));
+        cand.push(Math.cos(ang) * rr, Math.sin(ang) * rr * 0.82);
+      }
+    }
+    if (landmarkKind) {
+      const b = detailMakeBuilding(landmarkKind, col, rnd, { landmark: true, era });
+      const dyTop = -(plazaR + b.d * 0.5 + 0.12);
+      const pref = [
+        [0, dyTop], [b.w * 0.3, dyTop + 0.12], [-b.w * 0.3, dyTop + 0.12],
+        [plazaR + b.w * 0.5 + 0.16, -plazaR * 0.15], [-(plazaR + b.w * 0.5 + 0.16), -plazaR * 0.15],
+        [0, dyTop - 0.24], [b.w * 0.42, dyTop + 0.04], [-b.w * 0.42, dyTop + 0.04],
+      ];
+      let placed = false;
+      for (let pass = 0; pass < 3 && !placed; pass++) {
+        for (let k = 0; k < pref.length; k++) {
+          if (!fits(b, pref[k][0], pref[k][1], pass)) continue;
+          b.x = pref[k][0]; b.y = pref[k][1]; buildings.push(b); placed = true; break;
+        }
+      }
+      if (!placed) {
+        for (let pass = 0; pass < 3 && !placed; pass++) {
+          for (let k = 0; k < cand.length; k += 2) {
+            if (!fits(b, cand[k], cand[k + 1], pass)) continue;
+            b.x = cand[k]; b.y = cand[k + 1]; buildings.push(b); placed = true; break;
+          }
+        }
+      }
+      if (!placed) { b.x = 0; b.y = dyTop; buildings.push(b); }
+    }
+    const startKind = landmarkKind ? 1 : 0;
+    for (let bi = startKind; bi < kinds.length; bi++) {
+      const b = detailMakeBuilding(kinds[bi], col, rnd, { landmark: false, era });
+      let placed = false;
+      for (let pass = 0; pass < 3 && !placed; pass++) {
+        for (let k = 0; k < cand.length; k += 2) {
+          if (!fits(b, cand[k], cand[k + 1], pass)) continue;
+          b.x = cand[k]; b.y = cand[k + 1]; buildings.push(b); placed = true; break;
+        }
+      }
+    }
+    // 공간이 극히 부족한 섬 도시 등: 최소 3채 보장(중심 타일은 항상 육지)
+    if (buildings.length < 3) {
+      const fb = [[0.44, 0.34], [-0.46, 0.30], [0.34, -0.52], [-0.36, -0.5], [0.55, -0.1], [-0.56, -0.08]];
+      for (let k = 0; k < fb.length && buildings.length < 3; k++) {
+        if (siteClass(fb[k][0], fb[k][1]) < 0) continue;
+        const b = detailMakeBuilding(era === 0 ? 'hut' : (era === 6 ? 'midrise' : ERA_POOLS[era][0]), col, rnd, { landmark: false, era });
+        b.x = fb[k][0]; b.y = fb[k][1];
+        buildings.push(b);
+      }
+    }
+
+    /* ---- 5) 클러스터 크기/라벨 여유 + 그리기 정렬(뒤 → 앞) ---- */
+    let clusterR = rMax * 0.9;
+    let topExt = 0.95;
+    for (let k = 0; k < buildings.length; k++) {
+      const b = buildings[k];
+      const e = Math.hypot(b.x, b.y * 1.18) + b.w * 0.40;
+      if (e > clusterR) clusterR = e;
+      const top = -(b.y - b.topExt);
+      if (top > topExt) topExt = top;
+    }
+    clusterR = clamp(clusterR, 0.7, 1.85);
+    const labelR = clamp(Math.max(clusterR, topExt * 0.8) + 0.3, 0.84, 2.08);
+    buildings.sort((a, b) => (a.y + a.d * 0.5) - (b.y + b.d * 0.5));
+
+    /* ---- 6) 길: 광장 → 주요 건물/항구/밭 ---- */
+    const roads = [];
+    const roadKind = era === 6 ? 1 : (era >= 4 ? 2 : 0); // 0 흙길, 1 아스팔트, 2 자갈·포석
+    const roadW = era === 6 ? 0.15 : (era === 5 ? 0.13 : 0.11);
+    const addRoad = (tx, ty, kind, width) => {
+      const dxr0 = tx;
+      const dyr0 = ty - 0.02;
+      const len0 = Math.hypot(dxr0, dyr0);
+      if (len0 < 0.16) return null;
+      const ux = dxr0 / len0;
+      const uy = dyr0 / len0;
+      const sx0 = ux * plazaR * 0.94;
+      const sy0 = uy * plazaR * 0.80 + 0.02;
+      const dxr = tx - sx0;
+      const dyr = ty - sy0;
+      const len = Math.hypot(dxr, dyr);
+      if (len < 0.12) return null;
+      const bend = (rnd() - 0.5) * 0.34 * len;
+      const mx = (sx0 + tx) * 0.5 - (dyr / len) * bend;
+      const my = (sy0 + ty) * 0.5 + (dxr / len) * bend;
+      let road;
+      if (siteClass(mx, my) < 0) road = { pts: [sx0, sy0, tx, ty], kind, w: width };
+      else road = { pts: [sx0, sy0, mx, my, tx, ty], kind, w: width };
+      roads.push(road);
+      return road;
+    };
+    const roadTargets = [];
+    {
+      const byAng = buildings.map((b, idx) => ({ idx, ang: Math.atan2(b.y, b.x) })).sort((a, b) => a.ang - b.ang);
+      const want = Math.min(4, Math.max(2, Math.round(buildings.length / 3)));
+      const step = byAng.length / Math.max(1, want);
+      for (let k = 0; k < want && byAng.length; k++) {
+        const t = byAng[Math.floor(k * step + step * 0.35) % byAng.length];
+        if (t && !roadTargets.some((r) => r.b === buildings[t.idx])) roadTargets.push({ b: buildings[t.idx], road: null });
+      }
+    }
+    for (let k = 0; k < roadTargets.length; k++) {
+      const b = roadTargets[k].b;
+      roadTargets[k].road = addRoad(b.x, b.y + b.d * 0.5 + 0.05, roadKind, roadW);
+    }
+    let harborRoad = null;
+    if (harbor) harborRoad = addRoad(harbor.x0, harbor.y0, roadKind, roadW + 0.01);
+    let fieldRoad = null;
+    if (fields.length) fieldRoad = addRoad(fields[0].x, fields[0].y + fields[0].h * 0.26, 0, 0.08);
+
+    /* ---- 7) 광장·소품(분수/천막/모닥불) ---- */
+    const props = { stalls: [], fountain: null, campfire: null, park: null };
+    const propFree = (px, py, r) => {
+      if (siteClass(px, py) < 0) return false;
+      for (let k = 0; k < buildings.length; k++) {
+        const o = buildings[k];
+        if (Math.hypot(px - o.x, py - o.y) < r + o.w * 0.42) return false;
+      }
+      return true;
+    };
+    if (era >= 1 && count >= 6) {
+      const wantStalls = count >= 10 ? 2 : 1;
+      const baseAng = rnd() * TAU;
+      for (let s = 0; s < 7 && props.stalls.length < wantStalls; s++) {
+        const a = baseAng + s * 1.37 + (rnd() - 0.5) * 0.4;
+        const px = Math.cos(a) * (plazaR + 0.27);
+        const py = Math.sin(a) * (plazaR + 0.27) * 0.82 + 0.04;
+        if (!propFree(px, py, 0.16)) continue;
+        let ok = true;
+        for (let k = 0; k < props.stalls.length; k++) if (Math.hypot(px - props.stalls[k].x, py - props.stalls[k].y) < 0.5) ok = false;
+        if (!ok) continue;
+        props.stalls.push({
+          x: px, y: py, flip: rnd() < 0.5,
+          col: rnd() < 0.65 ? colCss.main : pick(['#b5574a', '#4f7f8a', '#c29a52', '#6d8a5a']),
+          col2: '#efe4cc',
+        });
+      }
+    }
+    if ((era === 2 || era === 3 || era === 4 || era === 6) && (isCap || count >= 9)) {
+      for (let s = 0; s < 6; s++) {
+        const a = rnd() * TAU;
+        const px = Math.cos(a) * (plazaR + 0.08);
+        const py = Math.sin(a) * (plazaR + 0.08) * 0.85 + 0.02;
+        if (!propFree(px, py, 0.1)) continue;
+        props.fountain = { x: px, y: py, r: 0.105, modern: era >= 6 };
+        break;
+      }
+    }
+    if (era === 0) {
+      const a = rnd() * TAU;
+      props.campfire = { x: Math.cos(a) * plazaR * 0.62, y: Math.sin(a) * plazaR * 0.55 + 0.02 };
+    }
+    if (era === 6 && count >= 8) {
+      // 현대 도시 공원 (광장 근처 빈 자리)
+      for (let s = 0; s < 6; s++) {
+        const a = rnd() * TAU;
+        const px = Math.cos(a) * (plazaR + 0.42);
+        const py = Math.sin(a) * (plazaR + 0.42) * 0.85 + 0.04;
+        if (!propFree(px, py, 0.2)) continue;
+        let ok = true;
+        for (let k = 0; k < props.stalls.length; k++) if (Math.hypot(px - props.stalls[k].x, py - props.stalls[k].y) < 0.46) ok = false;
+        for (let k = 0; k < fields.length; k++) if (Math.hypot(px - fields[k].x, py - fields[k].y) < 0.66) ok = false;
+        if (props.fountain && Math.hypot(px - props.fountain.x, py - props.fountain.y) < 0.42) ok = false;
+        if (!ok) continue;
+        props.park = { x: px, y: py, seed: rnd() };
+        break;
+      }
+    }
+
+    /* ---- 8) 성벽/목책 링 (수도: 여명기 목책, 고대~근세 성벽 / 중세 중대 도시) ---- */
+    let walls = null;
+    if ((isCap && era <= 4) || (era === 3 && count >= 7)) {
+      const wRx = rMax + 0.17;
+      const wRy = rMax * 0.80 + 0.15;
+      const gateAng = [];
+      const addGate = (a, tol) => {
+        if (!Number.isFinite(a)) return;
+        for (let g = 0; g < gateAng.length; g++) if (detailAngleDiff(gateAng[g], a) < tol) return;
+        gateAng.push(a);
+      };
+      for (let k = 0; k < roads.length && gateAng.length < 3; k++) {
+        const pts = roads[k].pts;
+        if (roads[k].w < 0.09) continue;
+        addGate(Math.atan2(-pts[1] + 0.02, -pts[0]), 0.78);
+      }
+      if (harbor) addGate(Math.atan2(harbor.y0 - 0.02, harbor.x0), 0.6);
+      if (!gateAng.length) gateAng.push(Math.PI * 0.5);
+      const wallStyle = era === 0 ? 0 : (era === 1 ? 1 : 2); // 0 목책, 1 석조, 2 중세 성벽
+      const gateHalf = wallStyle === 0 ? 0.17 : 0.21;
+      const NSEG = 60;
+      const segs = [];
+      const crenels = [];
+      const posts = [];
+      let prevOk = false;
+      let ppx = 0;
+      let ppy = 0;
+      for (let k = 0; k <= NSEG; k++) {
+        const a = (k / NSEG) * TAU;
+        const px = Math.cos(a) * wRx;
+        const py = Math.sin(a) * wRy + 0.02;
+        let ok = true;
+        for (let g = 0; g < gateAng.length; g++) if (detailAngleDiff(a, gateAng[g]) < gateHalf) { ok = false; break; }
+        if (ok) {
+          const i = idxAt(px, py);
+          if (i < 0 || !land[i] || used.has(i) || (river && river[i] > 0) || nearOtherCity(px, py)) ok = false;
+        }
+        if (ok && prevOk) segs.push(ppx, ppy, px, py);
+        if (!ok && prevOk) posts.push(ppx, ppy);
+        if (ok && !prevOk && k > 0) posts.push(px, py);
+        if (ok && (wallStyle === 1 || wallStyle === 2) && (k % 2 === 0)) {
+          let nx = Math.cos(a) / wRx;
+          let ny = Math.sin(a) / wRy;
+          const nl = Math.hypot(nx, ny) || 1;
+          nx /= nl; ny /= nl;
+          const tx = -ny;
+          const ty = nx;
+          const cx0 = px + nx * 0.03;
+          const cy0 = py + ny * 0.03;
+          const ht = 0.036;
+          const hn = 0.03;
+          crenels.push(
+            cx0 - tx * ht - nx * hn, cy0 - ty * ht - ny * hn,
+            cx0 + tx * ht - nx * hn, cy0 + ty * ht - ny * hn,
+            cx0 + tx * ht + nx * hn, cy0 + ty * ht + ny * hn,
+            cx0 - tx * ht + nx * hn, cy0 - ty * ht + ny * hn,
+          );
+        }
+        prevOk = ok;
+        ppx = px;
+        ppy = py;
+      }
+      if (segs.length >= 10) {
+        const cols = [
+          { dk: 'rgba(46,32,20,0.85)', base: '#80603f', lt: '#b38f62', post: '#7a5a3b', postDk: '#4d3825', roof: cssColor(col.main, '#8b6a45', 0.74), roofLt: cssColor(col.bright, '#cfa97a', 0.7) },
+          { dk: 'rgb(116,100,76)', base: '#cdb992', lt: '#e9dab9', post: '#c3ae87', postDk: '#8b7757', roof: cssColor(col.main, '#b9a37e', 0.5), roofLt: cssColor(col.bright, '#e6d5b0', 0.5) },
+          { dk: 'rgb(72,68,62)', base: '#a9a294', lt: '#d6cfc0', post: '#a49d8f', postDk: '#686258', roof: cssColor(col.main, '#5b6070', 0.62), roofLt: cssColor(col.bright, '#dfe0dc', 0.68) },
+        ][wallStyle];
+        walls = { style: wallStyle, segs, crenels, posts, cols, rx: wRx, ry: wRy };
+      }
+    }
+
+    /* ---- 9) 사람: 역할·경로·의상 (결정론적, 레벨 2에서만 그림) ---- */
+    const P = DETAIL_PEOPLE_PALETTES;
+    const people = [];
+    const civilianTop = () => {
+      const r = rnd();
+      if (era === 6) return r < 0.38 ? pick(P.modernCoat) : pick(P.cloth);
+      if (era === 5) return r < 0.32 ? pick(P.soot) : pick(P.cloth);
+      if (r < 0.3) return cssColor(col.main, '#796b5a', 0.42 + rnd() * 0.16);
+      return pick(P.cloth);
+    };
+    const addPerson = (role, kind, mode, extra) => {
+      if (people.length >= 17 || !extra) return null;
+      const baseH = kind === 'child' ? 0.325 : (kind === 'elder' ? 0.36 : 0.385);
+      const h = baseH * (0.95 + rnd() * 0.12);
+      let top = civilianTop();
+      let hat = 0;
+      let prop = 0;
+      let dress = false;
+      let cloak = 0;
+      if (role === 'farmer') {
+        if (era < 6) top = rnd() < 0.45 ? cssColor(col.main, '#8a7a62', 0.5) : pick(['#8a7554', '#7c6a4f', '#6f7a55', '#92795a']);
+        hat = era >= 5 ? 1 : 2;
+        prop = mode === 'work' ? 4 : 5;
+        dress = rnd() < 0.25 && era < 5;
+      } else if (role === 'guard') {
+        top = cssColor(col.dark, '#5c646c', 0.3 + rnd() * 0.2);
+        hat = era >= 5 ? 1 : 4;
+        prop = extra.flag ? 3 : 2;
+      } else if (role === 'peddler') {
+        if (rnd() < 0.55) top = cssColor(col.main, '#77664f', 0.42);
+        hat = era === 4 ? 6 : (era === 6 ? 0 : (era >= 3 ? 1 : 2));
+        prop = 5;
+        dress = rnd() < 0.3 && era < 5;
+      } else if (role === 'dock') {
+        top = era >= 5 ? pick(P.soot) : pick(['#6d7a86', '#7b6a55', '#5d6f7a', '#8a7a64']);
+        hat = era >= 6 ? 1 : (rnd() < 0.5 ? 1 : 2);
+        prop = extra.crate ? 6 : 5;
+      } else if (role === 'worker') {
+        top = pick(P.soot);
+        hat = 1;
+        prop = extra.hammer ? 9 : 6;
+      } else if (role === 'citizen') {
+        top = pick(P.modernCoat);
+        hat = rnd() < 0.28 ? 1 : 0;
+        prop = extra.bag ? 7 : 0;
+        dress = rnd() < 0.36;
+        cloak = rnd() < 0.25 ? 1 : 0;
+      } else if (role === 'child') {
+        top = rnd() < 0.5 ? cssColor(col.main, '#9a8a70', 0.45) : pick(P.cloth);
+        hat = rnd() < 0.3 ? 1 : 0;
+        dress = rnd() < 0.4;
+      } else if (kind === 'elder') {
+        if (era >= 3) hat = rnd() < 0.4 ? 1 : (rnd() < 0.5 ? 3 : 0);
+        else hat = rnd() < 0.5 ? 2 : 0;
+        prop = 8;
+        cloak = rnd() < 0.5 ? 1 : 0;
+        dress = rnd() < 0.35 && era < 5;
+      } else {
+        if (era >= 5) hat = rnd() < 0.42 ? 1 : 0;
+        else { const hr = rnd(); hat = hr < 0.3 ? 2 : (hr < 0.62 ? 3 : (hr < 0.82 ? 1 : 0)); }
+        dress = rnd() < 0.26 && era < 5;
+        cloak = rnd() < 0.16 ? 1 : 0;
+        if (extra.bag) prop = 7;
+      }
+      const p = {
+        role, kind, mode, h, top, bottom: pick(P.pants), accent: rnd() < 0.7 ? colCss.bright : pick(['#d9c9a8', '#c9b28c']),
+        skin: pick(P.skin), hair: pick(P.hair), hat, prop, dress: dress ? 1 : 0, cloak,
+        x: 0, y: 0, face: rnd() < 0.5 ? 1 : -1,
+        path: null, closed: false, total: 0, cum: null, speed: 0.24 + rnd() * 0.12, phase: rnd() * 10,
+      };
+      if (mode === 'stand' || mode === 'work') {
+        p.x = extra.x;
+        p.y = extra.y;
+        if (extra.face) p.face = extra.face;
+      }
+      people.push(p);
+      return p;
+    };
+    const setPath = (p, pts, closed, speed) => {
+      if (!p) return null;
+      const cum = [0];
+      let total = 0;
+      const n = pts.length / 2;
+      const m = closed ? n : n - 1;
+      for (let k = 0; k < m; k++) {
+        const a = (k % n) * 2;
+        const b2 = ((k + 1) % n) * 2;
+        total += Math.hypot(pts[b2] - pts[a], pts[b2 + 1] - pts[a + 1]);
+        cum.push(total);
+      }
+      p.path = pts;
+      p.closed = !!closed;
+      p.total = total;
+      p.cum = cum;
+      if (speed != null) p.speed = speed;
+      p.phase = rnd() * total;
+      return p;
+    };
+    const plazaLoop = (r, n, cw) => {
+      const pts = [];
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * TAU * (cw ? 1 : -1) + 0.35;
+        pts.push(Math.cos(a) * r, Math.sin(a) * r * 0.84 + 0.02);
+      }
+      return pts;
+    };
+    const walkRoutes = [];
+    for (let k = 0; k < roadTargets.length; k++) if (roadTargets[k].road) walkRoutes.push(roadTargets[k].road.pts);
+    if (harborRoad) walkRoutes.push(harborRoad.pts);
+
+    // 9-1) 농부: 밭 타일에서 김매기(작업) 또는 이랑 왕복
+    for (let fi = 0; fi < fields.length && fi < 4; fi++) {
+      const f = fields[fi];
+      const ax = Math.cos(f.rot);
+      const ay = Math.sin(f.rot);
+      const pxr = -ay;
+      const pyr = ax;
+      const rowO = (rnd() - 0.5) * f.h * 0.4;
+      if (rnd() < 0.55) {
+        addPerson('farmer', rnd() < 0.22 ? 'elder' : 'adult', 'work', {
+          x: f.x + pxr * rowO + ax * (rnd() - 0.5) * f.w * 0.3, y: f.y + pyr * rowO + ay * (rnd() - 0.5) * f.w * 0.3,
+          face: ax >= 0 ? 1 : -1,
+        });
+      } else {
+        const p = addPerson('farmer', 'adult', 'path', {});
+        if (p) {
+          setPath(p, [
+            f.x - ax * f.w * 0.36 + pxr * rowO, f.y - ay * f.w * 0.36 + pyr * rowO,
+            f.x + ax * f.w * 0.36 + pxr * rowO, f.y + ay * f.w * 0.36 + pyr * rowO,
+          ], false, 0.15 + rnd() * 0.05);
+        }
+      }
+    }
+    // 9-2) 부두 일꾼
+    if (harbor) {
+      const nDock = popTier >= 6 ? 2 : 1;
+      for (let k = 0; k < nDock; k++) {
+        const p = addPerson('dock', k === 1 ? 'elder' : 'adult', 'path', { crate: k === 0 });
+        if (p) {
+          const f0 = 0.14 + k * 0.22;
+          setPath(p, [
+            lerp(harbor.x0, harbor.x1, f0), lerp(harbor.y0, harbor.y1, f0) + 0.012,
+            lerp(harbor.x0, harbor.x1, 0.9), lerp(harbor.y0, harbor.y1, 0.9) + 0.012,
+          ], false, 0.15 + rnd() * 0.06);
+        }
+      }
+    }
+    // 9-3) 시장 행상 (천막 뒤)
+    for (let k = 0; k < props.stalls.length; k++) {
+      const st = props.stalls[k];
+      addPerson('peddler', rnd() < 0.25 ? 'elder' : 'adult', 'stand', { x: st.x + (st.flip ? 0.015 : -0.015), y: st.y - 0.075, face: st.flip ? -1 : 1 });
+    }
+    // 9-4) 수도 경비병/깃발병
+    const guardCount = isCap ? 2 : ((era >= 3 && count >= 9) ? 1 : 0);
+    for (let k = 0; k < guardCount; k++) {
+      const gx = (k === 0 ? -1 : 1) * (plazaR * 0.74 + 0.05);
+      const gy = -plazaR * 0.78 - 0.03 + k * 0.025;
+      addPerson('guard', 'adult', 'stand', { x: gx, y: gy, face: k === 0 ? 1 : -1, flag: k === 0 });
+    }
+    // 9-5) 아이들: 광장 주위를 작은 원으로 뛰어놀기
+    const nChild = popTier >= 6 ? 2 : (popTier >= 3 ? 1 : 0);
+    for (let k = 0; k < nChild; k++) {
+      const p = addPerson('child', 'child', 'path', {});
+      if (p) setPath(p, plazaLoop(plazaR * (0.52 + k * 0.15), 6, k % 2 === 0), true, 0.26 + rnd() * 0.1);
+    }
+    // 9-6) 시대별 특수 보행자 (산업 작업자 / 현대 보행자)
+    if (era === 5) {
+      for (let k = 0; k < 2; k++) {
+        const p = addPerson('worker', 'adult', 'path', { hammer: k === 0 });
+        if (!p) continue;
+        if (walkRoutes.length) setPath(p, walkRoutes[k % walkRoutes.length].slice(), false, 0.18 + rnd() * 0.06);
+        else setPath(p, plazaLoop(plazaR * (0.68 + 0.12 * k), 6, k % 2 === 0), true, 0.2);
+      }
+    } else if (era === 6) {
+      for (let k = 0; k < 2; k++) {
+        const p = addPerson('citizen', 'adult', 'path', { bag: rnd() < 0.7 });
+        if (!p) continue;
+        if (walkRoutes.length) setPath(p, walkRoutes[(k + 1) % walkRoutes.length].slice(), false, 0.24 + rnd() * 0.1);
+        else setPath(p, plazaLoop(plazaR * (0.7 + 0.1 * k), 7, k % 2 === 1), true, 0.24);
+      }
+    }
+    // 9-7) 일반 주민: 광장 한 바퀴 / 도로 왕복 / 노인은 서서 쉼
+    const generalTarget = clamp(3 + Math.floor(popTier * 0.68) + (isCap ? 2 : 0) + (era >= 3 ? 1 : 0), 3, 9);
+    for (let k = 0; k < generalTarget; k++) {
+      const kr = rnd();
+      const kindP = kr < 0.1 ? 'child' : (kr < 0.27 ? 'elder' : 'adult');
+      if (kindP === 'elder' && rnd() < 0.45) {
+        const a = rnd() * TAU;
+        addPerson('elder', 'elder', 'stand', {
+          x: Math.cos(a) * (plazaR + 0.07), y: Math.sin(a) * plazaR * 0.78 + 0.03, face: rnd() < 0.5 ? 1 : -1,
+        });
+        continue;
+      }
+      const useRoad = walkRoutes.length > 0 && (k % 2 === 1);
+      const citizen = era === 6;
+      const p = addPerson(citizen ? 'citizen' : 'walker', kindP === 'child' ? 'child' : kindP, 'path', { bag: citizen && rnd() < 0.55 });
+      if (!p) continue;
+      if (useRoad) {
+        const pts = walkRoutes[(k >> 1) % walkRoutes.length].slice();
+        if (rnd() < 0.5) reverseFlat(pts);
+        setPath(p, pts, false, 0.18 + rnd() * 0.1);
+      } else {
+        setPath(p, plazaLoop(plazaR * (0.62 + rnd() * 0.24), 6 + (k % 3), k % 2 === 0), true, 0.18 + rnd() * 0.1);
+      }
+    }
+
+    /* ---- 10) 연기 배출구 + 색상/광장/지면 팔레트 ---- */
+    const emitters = [];
+    for (let k = 0; k < buildings.length && emitters.length < 10; k++) {
+      const b = buildings[k];
+      if (b.stacks && b.stacks.length) {
+        for (let s = 0; s < b.stacks.length && emitters.length < 10; s++) {
+          const st = b.stacks[s];
+          emitters.push({ x: b.x + st.x, y: b.y + st.yTop, dark: 1, rate: 0.24 + rnd() * 0.08, off: rnd(), size: 0.06 + rnd() * 0.03 });
+        }
+      } else if (b.chimney && b.chimX != null) {
+        emitters.push({ x: b.x + b.chimX, y: b.y - b.h - b.rh * 0.72, dark: era >= 5 ? 1 : 0, rate: 0.1 + rnd() * 0.03, off: rnd(), size: 0.042 + rnd() * 0.014 });
+      }
+    }
+    const clearStops = era === 6
+      ? ['rgba(118,120,120,0.42)', 'rgba(126,128,127,0.28)', 'rgba(134,136,134,0.11)', 'rgba(134,136,134,0)']
+      : (era <= 1
+        ? ['rgba(152,126,88,0.46)', 'rgba(158,132,94,0.31)', 'rgba(164,138,100,0.12)', 'rgba(164,138,100,0)']
+        : ['rgba(136,114,86,0.44)', 'rgba(144,122,94,0.29)', 'rgba(150,128,100,0.11)', 'rgba(150,128,100,0)']);
+    const plazaStyle = era === 6 ? 3 : (era === 5 ? 2 : (era <= 1 ? 0 : 1));
+    const plaza = {
+      r: plazaR, x: 0, y: 0.02, style: plazaStyle,
+      fill: plazaStyle === 3 ? 'rgba(148,152,155,0.78)' : (plazaStyle === 2 ? 'rgba(142,134,124,0.74)' : (plazaStyle === 0 ? 'rgba(176,148,106,0.66)' : 'rgba(180,168,146,0.76)')),
+      rim: plazaStyle === 3 ? 'rgba(76,82,86,0.75)' : 'rgba(92,78,60,0.55)',
+      inner: plazaStyle === 3 ? 'rgba(184,188,190,0.5)' : 'rgba(214,200,172,0.42)',
+    };
+
+    /* ---- 11) 스프라이트 캐시용 경계(도시 중심 기준 상대 타일) ---- */
+    let bMinX = -(clusterR + 0.45);
+    let bMaxX = clusterR + 0.45;
+    let bMinY = -(clusterR * 0.82 + 0.45);
+    let bMaxY = clusterR * 0.82 + 0.5;
+    for (let k = 0; k < buildings.length; k++) {
+      const b = buildings[k];
+      if (b.x - b.w * 0.8 < bMinX) bMinX = b.x - b.w * 0.8;
+      if (b.x + b.w * 0.8 > bMaxX) bMaxX = b.x + b.w * 0.8;
+      if (b.y - b.topExt - 0.24 < bMinY) bMinY = b.y - b.topExt - 0.24;
+      if (b.y + b.d * 0.7 + 0.14 > bMaxY) bMaxY = b.y + b.d * 0.7 + 0.14;
+    }
+    for (let k = 0; k < fields.length; k++) {
+      const f = fields[k];
+      const e = Math.hypot(f.w, f.h) * 0.5 + 0.14;
+      if (f.x - e < bMinX) bMinX = f.x - e;
+      if (f.x + e > bMaxX) bMaxX = f.x + e;
+      if (f.y - e < bMinY) bMinY = f.y - e;
+      if (f.y + e > bMaxY) bMaxY = f.y + e;
+    }
+    for (let k = 0; k < roads.length; k++) {
+      const pts = roads[k].pts;
+      for (let p = 0; p < pts.length; p += 2) {
+        if (pts[p] - 0.22 < bMinX) bMinX = pts[p] - 0.22;
+        if (pts[p] + 0.22 > bMaxX) bMaxX = pts[p] + 0.22;
+        if (pts[p + 1] - 0.22 < bMinY) bMinY = pts[p + 1] - 0.22;
+        if (pts[p + 1] + 0.22 > bMaxY) bMaxY = pts[p + 1] + 0.22;
+      }
+    }
+    if (walls) {
+      if (-walls.rx - 0.4 < bMinX) bMinX = -walls.rx - 0.4;
+      if (walls.rx + 0.4 > bMaxX) bMaxX = walls.rx + 0.4;
+      if (-walls.ry - 0.7 < bMinY) bMinY = -walls.ry - 0.7;
+      if (walls.ry + 0.7 > bMaxY) bMaxY = walls.ry + 0.7;
+    }
+    if (harbor) {
+      const hx0 = Math.min(harbor.x0, harbor.x1, harbor.boatX) - 0.7;
+      const hx1 = Math.max(harbor.x0, harbor.x1, harbor.boatX) + 0.7;
+      const hy0 = Math.min(harbor.y0, harbor.y1, harbor.boatY - 0.9) - 0.45;
+      const hy1 = Math.max(harbor.y0, harbor.y1, harbor.boatY) + 0.55;
+      if (hx0 < bMinX) bMinX = hx0;
+      if (hx1 > bMaxX) bMaxX = hx1;
+      if (hy0 < bMinY) bMinY = hy0;
+      if (hy1 > bMaxY) bMaxY = hy1;
+      if (harbor.light) {
+        if (harbor.light.x - 0.3 < bMinX) bMinX = harbor.light.x - 0.3;
+        if (harbor.light.x + 0.3 > bMaxX) bMaxX = harbor.light.x + 0.3;
+        if (harbor.light.y - 0.55 < bMinY) bMinY = harbor.light.y - 0.55;
+        if (harbor.light.y + 0.25 > bMaxY) bMaxY = harbor.light.y + 0.25;
+      }
+    }
+
+    return {
+      key, cityId: city.id, cx, cy, era, popTier, isCap, coastal: coastal || !!harbor,
+      rMax, plazaR, clusterR, labelR, colCss,
+      clearStops, clearGrad: null, clearGradCtx: null, plaza, fields, roads, walls, harbor, props,
+      buildings, people, peoplePose: new Float32Array(people.length * 5), emitters, frame: -1,
+      bounds: { x0: bMinX, y0: bMinY, x1: bMaxX, y1: bMaxY },
+      sprite: null,
+    };
+  }
+
+  /**
+   * 도시 하나의 "정적" 부분(지면·밭·길·성벽·광장·소품·항구 구조물·건물)을 현재 배율(z×dpr)의
+   * 오프스크린 캔버스에 1회 구워 둔다. 깃발·풍차 날개·분수·모닥불은 굽지 않고 기록만 해
+   * 매 프레임 라이브 오버레이로 그린다. 실패 시 null(벡터 폴백).
+   */
+  _bakeCitySprite(ctx, layout, z) {
+    if (typeof document === 'undefined') return null;
+    const b = layout.bounds;
+    const scale = z * this.dpr;
+    const w = Math.ceil((b.x1 - b.x0) * scale);
+    const h = Math.ceil((b.y1 - b.y0) * scale);
+    if (!(w > 0 && h > 0) || w > 2048 || h > 2048 || w * h > 3600000) return null;
+    const canvas = this._createCanvas(w, h);
+    if (!canvas) return null;
+    const sctx = canvas.getContext('2d');
+    if (!sctx) return null;
+    sctx.setTransform(scale, 0, 0, scale, -b.x0 * scale, -b.y0 * scale);
+    sctx.globalAlpha = 1;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.imageSmoothingEnabled = true;
+    sctx.lineJoin = 'round';
+    sctx.lineCap = 'round';
+    const bake = { flags: [], sails: [], fire: [], fountain: [], tx: 0, ty: 0, minX: b.x0, minY: b.y0 };
+    _detailBake = bake;
+    try {
+      // 광역 스프라이트는 간략 LOD(far=true)로 굽는다 → 같은 배율의 벡터 폴백과 외형이 일치하고 굽기 비용도 낮다
+      this._drawCityDetail(sctx, layout, 0, true, 0, 1, 0, false);
+    } catch (e) {
+      _detailBake = null;
+      return null;
+    }
+    _detailBake = null;
+    const sprite = {
+      canvas, zoom: z, dpr: this.dpr, scale,
+      ax: -b.x0 * scale, ay: -b.y0 * scale, w, h,
+      flags: bake.flags, sails: bake.sails, fire: bake.fire, fountain: bake.fountain,
+    };
+    layout.sprite = sprite;
+    // 메모리 예산: 화면 밖 스프라이트부터 정리 (현재 프레임에 그린 도시는 유지)
+    let totalPx = w * h;
+    for (const v of this._detailCityCache.values()) {
+      if (v === layout || !v.sprite) continue;
+      totalPx += v.sprite.w * v.sprite.h;
+    }
+    if (totalPx > DETAIL_SPRITE_PIXEL_BUDGET) {
+      for (const v of this._detailCityCache.values()) {
+        if (v === layout || !v.sprite) continue;
+        if (v.frame !== this._detailFrameId) v.sprite = null;
+      }
+    }
+    return sprite;
+  }
+
+  /** 스프라이트 위에 매 프레임 그리는 동적 요소(깃발·풍차 날개·분수·모닥불·배·연기·사람). 그린 사람 수 반환. */
+  _drawCityDynamic(ctx, layout, spr, animT, animate, pFade, peopleLeft, baseA, far) {
+    // 깃발 (도시 로컬 타일 좌표)
+    for (let k = 0; k < spr.flags.length; k++) {
+      const f = spr.flags[k];
+      drawFlag(ctx, f.x, f.y, f.poleH, f.size, f.colA, f.colB, animT, animate, f.phase);
+    }
+    for (let k = 0; k < spr.sails.length; k++) {
+      const s = spr.sails[k];
+      drawDetailWindmillSails(ctx, s.x, s.y, s.variant, s.beam, s.hub, s.hubDk, animT, animate);
+    }
+    for (let k = 0; k < spr.fountain.length; k++) drawDetailFountain(ctx, spr.fountain[k], animT, animate && pFade > 0, false);
+    for (let k = 0; k < spr.fire.length; k++) drawDetailCampfire(ctx, spr.fire[k], animT, animate && pFade > 0, false);
+    // 배: 레벨 1은 정지 자세, 레벨 2는 흔들림 + 뱃사공 + 증기
+    const showPeople = pFade > 0 && peopleLeft > 0;
+    if (layout.harbor) drawDetailHarborLive(ctx, layout.harbor, layout, animT, animate && pFade > 0, !far, showPeople);
+    let drawn = 0;
+    if (pFade > 0) {
+      ctx.globalAlpha = pFade;
+      if (layout.emitters.length) drawDetailSmoke(ctx, layout.emitters, animT, animate);
+      if (peopleLeft > 0) {
+        drawn = this._drawPeopleGroup(ctx, layout, animT, animate, far, peopleLeft);
+        if (showPeople && layout.harbor && drawn < peopleLeft) drawn++; // 뱃사공
+      }
+      ctx.globalAlpha = baseA;
+    }
+    return drawn;
+  }
+
+  /** 도시 주민 일괄 드로잉: 위치/위상을 한 번 계산해 그림자를 한 path로 깔고 피규어를 그린다. */
+  _drawPeopleGroup(ctx, layout, animT, animate, far, maxCount) {
+    const ps = layout.people;
+    const n = Math.min(ps.length, maxCount);
+    if (n <= 0) return 0;
+    const pose = layout.peoplePose;
+    const pos = _PPOS;
+    const staticMode = !animate;
+    // 1) 위치/위상 계산 (레이아웃 캐시의 Float32Array 재사용 — 프레임 할당 없음)
+    for (let k = 0; k < n; k++) {
+      const p = ps[k];
+      const o = k * 5;
+      if (p.mode === 'work') {
+        pose[o] = p.x; pose[o + 1] = p.y; pose[o + 2] = p.face || 1; pose[o + 3] = 0; pose[o + 4] = 0;
+      } else {
+        detailPersonPosition(p, animT, staticMode, pos);
+        pose[o] = pos.x; pose[o + 1] = pos.y; pose[o + 2] = pos.face; pose[o + 3] = pos.walk; pose[o + 4] = pos.moving ? 1 : 0;
+      }
+    }
+    // 2) 접지 그림자 일괄(한 번의 fill)
+    ctx.fillStyle = 'rgba(6,10,12,0.30)';
+    ctx.beginPath();
+    for (let k = 0; k < n; k++) {
+      const h = ps[k].h;
+      const px = pose[k * 5];
+      const py = pose[k * 5 + 1];
+      ctx.moveTo(px + 0.012 + h * 0.21, py + 0.012);
+      ctx.ellipse(px + 0.012, py + 0.012, h * 0.21, h * 0.085, 0, 0, TAU);
+    }
+    ctx.fill();
+    // 3) 피규어 본체 (그림자 생략)
+    for (let k = 0; k < n; k++) {
+      const o = k * 5;
+      drawDetailFigure(ctx, ps[k], pose[o], pose[o + 1], pose[o + 2], pose[o + 4] !== 0, pose[o + 3], animT, staticMode, 1, false, far);
+    }
+    return n;
+  }
+
+  /**
+   * 고배율 정착지 레이어: 화면 안 도시만 골라 캐시 레이아웃으로 그림. 레벨 0이면 즉시 반환.
+   *  - 배율 < DETAIL_SPRITE_MAX_PX 이고 줌이 고정되면: 도시별 정적 스프라이트 1:1 블릿 + 동적 오버레이 (광역 뷰 60fps)
+   *  - 줌 애니메이션 중/스프라이트 미생성/고배율: 벡터 드로잉(원거리는 간략 LOD, 근거리는 풀 디테일)
+   */
+  _drawSettlementDetail(ctx) {
+    const info = this._detailInfo;
+    info.buildings = 0;
+    info.people = 0;
+    const bFade = this._detailBuildFade;
+    if (!(bFade > 0) || !this.terrainReady() || !this.sim) return;
+    const cities = Array.isArray(this.sim.cities) ? this.sim.cities : null;
+    if (!cities || !cities.length) return;
+    const z = this.cam.zoom;
+    const pFade = this._detailPeopleFade;
+    const view = this._viewBounds(3.2);
+    const frameId = ++this._detailFrameId;
+    const animate = !this.reducedMotion;
+    const animT = animate ? this.time : 0;
+    const far = z < DETAIL_LOD_PX;
+    const farPeople = z < DETAIL_PEOPLE_FULL_PX;
+    const camX = this.cam.x;
+    const camY = this.cam.y;
+    const ox = this.viewW * 0.5;
+    const oy = this.viewH * 0.5;
+    const dpr = this.dpr;
+    const spriteAllowed = z < DETAIL_SPRITE_MAX_PX && this._detailZoomStableFrames >= DETAIL_SPRITE_STABLE_FRAMES;
+    let bakesLeft = spriteAllowed ? DETAIL_BAKE_PER_FRAME : 0;
+    let nB = 0;
+    let nP = 0;
+    for (let i = 0; i < cities.length; i++) {
+      const city = cities[i];
+      if (!city || city.alive === false || !Number.isFinite(city.x) || !Number.isFinite(city.y)) continue;
+      const ax = city.x + TILE_CENTER;
+      const ay = city.y + TILE_CENTER;
+      if (ax < view.x0 - 1.0 || ax > view.x1 + 1.0 || ay < view.y0 - 1.0 || ay > view.y1 + 1.0) continue;
+      const layout = this._getCityDetail(city);
+      if (!layout) continue;
+      const ext = layout.rMax + 1.9;
+      if (ax + ext < view.x0 || ax - ext > view.x1 || ay + ext < view.y0 || ay - ext > view.y1) continue;
+      layout.frame = frameId;
+      const sx = (ax - camX) * z + ox;
+      const sy = (ay - camY) * z + oy;
+      const peopleLeft = pFade > 0 ? Math.max(0, DETAIL_MAX_PEOPLE - nP) : 0;
+      let spr = spriteAllowed ? layout.sprite : null;
+      if (spriteAllowed && !spr && bakesLeft > 0) {
+        bakesLeft--;
+        spr = this._bakeCitySprite(ctx, layout, z);
+      }
+      if (spr) {
+        // 정적 스프라이트: 디바이스 픽셀 1:1 블릿 (imageSmoothing off → 선명·초고속)
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = bFade;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(spr.canvas, Math.round(sx * dpr - spr.ax), Math.round(sy * dpr - spr.ay));
+        // 동적 오버레이: 도시 로컬 타일 좌표계(dpr*z)로 직접 전환
+        ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * sx, dpr * sy);
+        ctx.globalAlpha = bFade;
+        ctx.imageSmoothingEnabled = true;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        const drawnP = this._drawCityDynamic(ctx, layout, spr, animT, animate, pFade, peopleLeft, bFade, true);
+        ctx.restore();
+        nB += layout.buildings.length;
+        nP += drawnP;
+        continue;
+      }
+      // 벡터 폴백: 도시 로컬 타일 좌표계
+      ctx.save();
+      ctx.globalAlpha = bFade;
+      ctx.translate(sx, sy);
+      ctx.scale(z, z);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      const drawnP = this._drawCityDetail(ctx, layout, animT, far, pFade, bFade, peopleLeft, animate, farPeople);
+      ctx.restore();
+      nB += layout.buildings.length;
+      nP += drawnP;
+    }
+    info.buildings = nB;
+    info.people = nP;
+  }
+
+  /** 도시 하나를 도시-로컬 타일 좌표계(ctx는 translate+scale(z) 완료)로 그림. 그린 사람 수 반환. */
+  _drawCityDetail(ctx, layout, animT, far, pFade, baseA, peopleLeft, animate, peopleFar) {
+    const fine = !far;
+    const pFar = peopleFar == null ? far : peopleFar;
+    // 1) 맨 흙바닥(클리어링): 가장자리가 사라지는 방사형 그라데이션(컨텍스트별 1회 생성 후 재사용)
+    if (!layout.clearGrad || layout.clearGradCtx !== ctx) {
+      const st = layout.clearStops;
+      const g = ctx.createRadialGradient(0, 0, 0.06, 0, 0, 1);
+      g.addColorStop(0, st[0]);
+      g.addColorStop(0.52, st[1]);
+      g.addColorStop(0.82, st[2]);
+      g.addColorStop(1, st[3]);
+      layout.clearGrad = g;
+      layout.clearGradCtx = ctx;
+    }
+    const crx = layout.clusterR + 0.36;
+    const cry = layout.clusterR * 0.82 + 0.28;
+    ctx.translate(0, 0.06);
+    ctx.scale(crx, cry);
+    ctx.fillStyle = layout.clearGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, TAU);
+    ctx.fill();
+    ctx.scale(1 / crx, 1 / cry);
+    ctx.translate(0, -0.06);
+    // 2) 밭
+    if (layout.fields.length) {
+      ctx.globalAlpha = baseA * 0.94;
+      drawDetailFields(ctx, layout.fields, fine);
+      ctx.globalAlpha = baseA;
+    }
+    // 3) 길
+    if (layout.roads.length) drawDetailRoads(ctx, layout.roads, fine);
+    // 4) 성벽/목책
+    if (layout.walls) drawDetailWalls(ctx, layout.walls, far);
+    // 5) 광장
+    drawDetailPlaza(ctx, layout.plaza);
+    // 6) 항구(부두·배·등대·크레인) — 배 흔들림/뱃사공은 레벨 2
+    const showPeople = pFade > 0 && peopleLeft > 0;
+    if (layout.harbor) drawDetailHarbor(ctx, layout.harbor, layout, animT, animate && pFade > 0, fine, showPeople);
+    // 7) 소품 (원거리 LOD에서는 간략 드로잉)
+    if (layout.props.fountain) drawDetailFountain(ctx, layout.props.fountain, animT, animate && pFade > 0, far);
+    for (let k = 0; k < layout.props.stalls.length; k++) drawDetailStall(ctx, layout.props.stalls[k], far);
+    if (layout.props.campfire) drawDetailCampfire(ctx, layout.props.campfire, animT, animate && pFade > 0, far);
+    if (layout.props.park) drawDetailPark(ctx, layout.props.park);
+    // 8) 건물 (뒤 → 앞): 원거리 LOD에서는 그림자를 한 번에 깔아 드로우 콜을 줄인다
+    const bs = layout.buildings;
+    if (far) {
+      drawDetailShadows(ctx, bs);
+      for (let k = 0; k < bs.length; k++) drawDetailBuildingFar(ctx, bs[k], animT, animate);
+    } else {
+      for (let k = 0; k < bs.length; k++) drawDetailBuilding(ctx, bs[k], animT, animate, true);
+    }
+    // 9) 연기·증기 + 10) 사람 (레벨 2)
+    let drawn = 0;
+    if (pFade > 0) {
+      ctx.globalAlpha = pFade;
+      if (layout.emitters.length) drawDetailSmoke(ctx, layout.emitters, animT, animate);
+      if (peopleLeft > 0) {
+        drawn = this._drawPeopleGroup(ctx, layout, animT, animate, pFar, peopleLeft);
+        if (showPeople && layout.harbor && drawn < peopleLeft) drawn++; // 뱃사공(배와 함께 그림)
+      }
+    }
+    return drawn;
+  }
+}
+
+/* ============================================================================
+ * 9. 고배율 정착지 디테일: 드로잉 헬퍼 & 미니어처 건물 (모듈 스코프, 할당 최소화)
+ *  - 모든 건물은 "타일 단위" 로컬 좌표계에서 그린다(도시별 translate + scale(z) 1회).
+ *  - 3/4 탑뷰: 접지 그림자 → 앞면/옆면 벽 → 지붕(맞배·우진각·평지붕·돔·첨탑…) → 창/문/깃발/굴뚝.
+ *  - 색은 layout 빌드 시 detailPalette()로 미리 계산해 문자열로 캐시(렌더 중 색 변환 없음).
+ * ========================================================================== */
+
+function detailAngleDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  return Math.abs(d);
+}
+
+/** [x0,y0,x1,y1,...] 평면 배열을 제자리에서 뒤집는다 (경로 왕복 방향 반전) */
+function reverseFlat(pts) {
+  let i = 0;
+  let j = pts.length - 2;
+  while (i < j) {
+    const x = pts[i]; const y = pts[i + 1];
+    pts[i] = pts[j]; pts[i + 1] = pts[j + 1];
+    pts[j] = x; pts[j + 1] = y;
+    i += 2; j -= 2;
+  }
+  return pts;
+}
+
+/* ---- 건물 종류별 기본 치수 (타일 단위). 실제 크기는 결정론적 지터를 더해 detailMakeBuilding에서 확정 ---- */
+const DETAIL_KIND_SPECS = {
+  hut:        { arch: 'roundhut', style: 'thatch', w: 0.42, d: 0.36, h: 0.20, rh: 0.30 },
+  tent:       { arch: 'tent', style: 'thatch', w: 0.46, d: 0.38, h: 0.22, rh: 0.26 },
+  longhouse:  { arch: 'gable', style: 'thatch', w: 0.72, d: 0.42, h: 0.20, rh: 0.24, skewK: 0.12, gableWall: true },
+  chief_hut:  { arch: 'roundhut', style: 'thatch', w: 0.62, d: 0.50, h: 0.28, rh: 0.44, landmark: true, banner: true },
+  mud:        { arch: 'mud', style: 'mud', w: 0.52, d: 0.42, h: 0.30, rh: 0.04, skewK: 0.12 },
+  hipstone:   { arch: 'hip', style: 'sandstone', w: 0.48, d: 0.40, h: 0.28, rh: 0.17, skewK: 0.14 },
+  obelisk:    { arch: 'obelisk', style: 'sandstone', w: 0.26, d: 0.24, h: 0.80, rh: 0.12 },
+  temple:     { arch: 'columned', style: 'sandstone', w: 0.90, d: 0.54, h: 0.34, rh: 0.20, cols: 4, landmark: true },
+  tiled:      { arch: 'gable', style: 'terracotta', w: 0.52, d: 0.40, h: 0.28, rh: 0.20, skewK: 0.16 },
+  villa:      { arch: 'gable', style: 'terracotta', w: 0.68, d: 0.46, h: 0.30, rh: 0.20, skewK: 0.16, portico: true, big: true },
+  academy:    { arch: 'columned', style: 'terracotta', w: 0.90, d: 0.54, h: 0.34, rh: 0.18, cols: 4, dome: true, landmark: true },
+  theater:    { arch: 'amphitheater', style: 'sandstone', w: 0.94, d: 0.76, h: 0.30, rh: 0.28, landmark: true },
+  timber:     { arch: 'gable', style: 'timber', w: 0.47, d: 0.38, h: 0.35, rh: 0.28, skewK: 0.15, beams: true, gableWall: true },
+  stonehouse: { arch: 'gable', style: 'stone', w: 0.51, d: 0.40, h: 0.33, rh: 0.25, skewK: 0.16 },
+  church:     { arch: 'church', style: 'stone', w: 0.72, d: 0.50, h: 0.44, rh: 0.54, landmark: true },
+  castle:     { arch: 'castle', style: 'stone', w: 0.96, d: 0.66, h: 0.50, rh: 0.32, landmark: true },
+  watchtower: { arch: 'tower', style: 'stone', w: 0.36, d: 0.32, h: 0.74, rh: 0.28, skewK: 0.1, crenel: true, banner: true },
+  townhouse:  { arch: 'gable', style: 'brick', w: 0.44, d: 0.36, h: 0.42, rh: 0.26, skewK: 0.15, gableStep: true },
+  guild:      { arch: 'gable', style: 'brick', w: 0.68, d: 0.44, h: 0.46, rh: 0.30, skewK: 0.15, dormer: true, banner: true, big: true },
+  palace:     { arch: 'dome', style: 'palace', w: 0.94, d: 0.56, h: 0.42, rh: 0.32, cols: 4, landmark: true },
+  warehouse:  { arch: 'gable', style: 'brick', w: 0.74, d: 0.44, h: 0.30, rh: 0.20, skewK: 0.12, wideDoor: true, big: true },
+  windmill:   { arch: 'windmill', style: 'timber', w: 0.38, d: 0.34, h: 0.52, rh: 0.20 },
+  rowhouse:   { arch: 'gable', style: 'industrial', w: 0.42, d: 0.34, h: 0.40, rh: 0.20, skewK: 0.14, houseChimney: true },
+  factory:    { arch: 'factory', style: 'industrial', w: 0.86, d: 0.50, h: 0.38, rh: 0.16, stacks: 2, big: true },
+  station:    { arch: 'station', style: 'industrial', w: 0.86, d: 0.48, h: 0.38, rh: 0.22, clock: true, big: true },
+  clocktower: { arch: 'tower', style: 'brick', w: 0.40, d: 0.34, h: 0.94, rh: 0.30, skewK: 0.08, clock: true, landmark: true },
+  midrise:    { arch: 'flat', style: 'concrete', w: 0.50, d: 0.42, h: 0.62, rh: 0, floors: 5, cols: 3, skewK: 0.10 },
+  office:     { arch: 'flat', style: 'concrete', w: 0.56, d: 0.44, h: 0.84, rh: 0, floors: 8, cols: 4, skewK: 0.10, band: true },
+  apartment:  { arch: 'flat', style: 'modern', w: 0.48, d: 0.40, h: 0.66, rh: 0, floors: 6, cols: 3, skewK: 0.10, balconies: true },
+  glass:      { arch: 'glass', style: 'glass', w: 0.50, d: 0.44, h: 1.02, rh: 0, floors: 9, cols: 4, skewK: 0.12 },
+  tvTower:    { arch: 'tv', style: 'concrete', w: 0.46, d: 0.40, h: 1.55, rh: 0.2, landmark: true },
+};
+
+/** 건물 팔레트: 문명 대표색(지붕/깃발/장식) + 자연 소재(석/목/벽돌/기와)를 조화롭게 혼합 */
+function detailPalette(style, col, v) {
+  const main = col.main;
+  const k = 0.93 + v * 0.14;
+  const acc = cssColor(main, null, 0, 0.98);
+  const accLt = cssColor(col.bright, null, 0, 1);
+  const accDk = cssColor(col.dark, null, 0, 1);
+  const shade = 'rgba(10,14,18,0.22)';
+  let wall; let side; let roof; let roofDk; let roofLt; let roofLine; let trim; let door; let win; let lit;
+  let beams = null; let glass = null;
+  switch (style) {
+    case 'thatch':
+      wall = cssColor('#8f6d4b', null, 0, k); side = cssColor('#6a4f36', null, 0, k);
+      roof = cssColor(main, '#b5945c', 0.84, k); roofDk = cssColor(main, '#7e6238', 0.86, k * 0.86);
+      roofLt = cssColor(main, '#d6b97c', 0.86, k); roofLine = cssColor(main, '#94764a', 0.86, 0.92);
+      trim = '#5a3f29'; door = '#33251a'; win = '#2a2119'; lit = '#f0b55e'; beams = '#4f3824';
+      break;
+    case 'mud':
+      wall = cssColor('#b98e62', null, 0, k); side = cssColor('#8d6a48', null, 0, k);
+      roof = cssColor(main, '#a9825a', 0.8, k); roofDk = cssColor(main, '#7a5c40', 0.84, k * 0.88);
+      roofLt = cssColor(main, '#d0ad80', 0.84, k); roofLine = cssColor('#8a6847', null, 0, 0.92);
+      trim = '#e2cda6'; door = '#4c3523'; win = '#33281e'; lit = '#f2bf6a'; beams = '#6d5136';
+      break;
+    case 'sandstone':
+      wall = cssColor('#d3bd95', null, 0, k); side = cssColor('#a08b69', null, 0, k);
+      roof = cssColor(main, '#b7a17c', 0.46, k); roofDk = cssColor(main, '#7e6c50', 0.55, k * 0.86);
+      roofLt = cssColor(main, '#e6d9bc', 0.5, k); roofLine = cssColor(main, '#8d7a5c', 0.55, 0.92);
+      trim = '#efe3c9'; door = '#5b4632'; win = '#3a3229'; lit = '#f0c170'; beams = '#7c6a4c';
+      break;
+    case 'terracotta':
+      // 고전 시대: 붉은 테라코타 기와가 주인공, 문명색은 은은한 기와빛 틴트로만 섞는다
+      wall = cssColor('#dccfb5', null, 0, k); side = cssColor('#ad9a7c', null, 0, k);
+      roof = cssColor(main, '#b85c3c', 0.82, k); roofDk = cssColor(main, '#7c3b27', 0.86, k * 0.88);
+      roofLt = cssColor(main, '#e89a6c', 0.78, k); roofLine = cssColor(main, '#8f442c', 0.84, 0.92);
+      trim = '#f0e6d0'; door = '#553b28'; win = '#2e3438'; lit = '#f4c66e'; beams = '#6d5640';
+      break;
+    case 'timber':
+      wall = cssColor('#ddd2bc', null, 0, k); side = cssColor('#b3a288', null, 0, k);
+      roof = cssColor(main, '#5b6070', 0.62, k); roofDk = cssColor(main, '#3b404c', 0.66, k * 0.86);
+      roofLt = cssColor(main, '#dfe0dc', 0.68, k); roofLine = cssColor(main, '#434855', 0.64, 0.92);
+      trim = '#4a3625'; door = '#4b321f'; win = '#2c3138'; lit = '#f2c571'; beams = '#4a3625';
+      break;
+    case 'stone':
+      wall = cssColor('#b3ac9e', null, 0, k); side = cssColor('#827c70', null, 0, k);
+      roof = cssColor(main, '#575d6c', 0.6, k); roofDk = cssColor(main, '#383d49', 0.64, k * 0.86);
+      roofLt = cssColor(main, '#dbdcd8', 0.66, k); roofLine = cssColor(main, '#414653', 0.62, 0.92);
+      trim = '#e1d7c2'; door = '#463222'; win = '#2b3037'; lit = '#f2c571'; beams = '#4a3625';
+      break;
+    case 'brick':
+      wall = cssColor('#a2634b', null, 0, k); side = cssColor('#733f30', null, 0, k);
+      roof = cssColor(main, '#4c5562', 0.62, k); roofDk = cssColor(main, '#303741', 0.66, k * 0.86);
+      roofLt = cssColor(main, '#c9ced4', 0.68, k); roofLine = cssColor(main, '#363e49', 0.64, 0.92);
+      trim = '#e4d6bd'; door = '#3b2a20'; win = '#2b3138'; lit = '#f2c163'; beams = '#5d4030';
+      break;
+    case 'palace':
+      wall = cssColor('#d8c8a8', null, 0, k); side = cssColor('#a3906f', null, 0, k);
+      roof = cssColor(main, '#5d9c8c', 0.56, k); roofDk = cssColor(main, '#3d6c62', 0.6, k * 0.86);
+      roofLt = cssColor(main, '#d2e6d8', 0.56, k); roofLine = cssColor(main, '#48786d', 0.58, 0.92);
+      trim = '#f2e7cf'; door = '#4f3a29'; win = '#3a3f42'; lit = '#f4c874'; beams = '#8d7c60';
+      break;
+    case 'industrial':
+      wall = cssColor('#8e5442', null, 0, k); side = cssColor('#5f3428', null, 0, k);
+      roof = cssColor(main, '#4d5057', 0.76, k); roofDk = cssColor(main, '#34373d', 0.8, k * 0.9);
+      roofLt = cssColor(main, '#9aa0a8', 0.8, k); roofLine = cssColor('#3d4046', null, 0, 0.92);
+      trim = '#cfc0a5'; door = '#33251e'; win = '#23282e'; lit = '#f0b659'; beams = '#5b3a2c';
+      break;
+    case 'modern':
+      wall = cssColor('#c8b9a3', null, 0, k); side = cssColor('#9a8b77', null, 0, k);
+      roof = '#8b8d8a'; roofDk = '#646763'; roofLt = '#e0d6c3'; roofLine = '#6f716e';
+      trim = '#e8ddc9'; door = '#3c444b'; win = '#5a7b8d'; lit = '#f4d07a';
+      break;
+    case 'glass':
+      wall = cssColor('#6f9bb1', null, 0, k); side = cssColor('#4a748b', null, 0, k);
+      roof = cssColor(main, '#7b98a8', 0.72, k); roofDk = cssColor(main, '#3f6176', 0.74, k * 0.88);
+      roofLt = cssColor(main, '#b9ddea', 0.66, k); roofLine = cssColor('#3e6075', null, 0, 0.95);
+      trim = cssColor(main, '#a6bcc7', 0.56, k); door = '#2f3b44'; win = '#8fb9cc'; lit = '#f6d88e';
+      glass = '#a8d0e0';
+      break;
+    case 'concrete':
+    default:
+      wall = cssColor('#b9bec2', null, 0, k); side = cssColor('#8a9197', null, 0, k);
+      roof = '#8c949b'; roofDk = '#616970'; roofLt = cssColor(main, '#dde1e3', 0.8, k); roofLine = '#6b737a';
+      trim = cssColor(main, '#e7eaec', 0.82, k); door = '#3c444b'; win = '#5d7f93'; lit = '#f2d07e';
+      break;
+  }
+  return { wall, side, roof, roofDk, roofLt, roofLine, trim, door, win, lit, beams, glass, acc, accLt, accDk, shade };
+}
+
+/** 결정론적 건물 스펙 생성 (rng는 makeHashRng) */
+function detailMakeBuilding(kind, col, rnd, opts = {}) {
+  const spec = DETAIL_KIND_SPECS[kind] || DETAIL_KIND_SPECS.hut;
+  const era = opts.era != null ? opts.era : 0;
+  const landmark = opts.landmark === true || spec.landmark === true;
+  const lmK = landmark ? 1.05 : 1;
+  const w = spec.w * lmK * (0.93 + rnd() * 0.14);
+  const d = spec.d * lmK * (0.93 + rnd() * 0.14);
+  let h = spec.h * (0.94 + rnd() * 0.12);
+  if (landmark && (spec.arch === 'tv' || spec.arch === 'glass' || spec.arch === 'tower')) h *= 1.07;
+  const rh = spec.rh * (0.92 + rnd() * 0.16) * lmK;
+  const side = rnd() < 0.5 ? -1 : 1;
+  const sk = spec.skewK != null ? spec.skewK : 0.12;
+  const flatish = spec.arch === 'flat' || spec.arch === 'glass' || spec.arch === 'gable' || spec.arch === 'hip' || spec.arch === 'mud';
+  const skew = flatish ? side * w * sk : 0;
+  let style = spec.style;
+  if (kind === 'warehouse') style = era === 4 ? 'timber' : 'brick';
+  if (kind === 'watchtower' && era <= 1) style = 'sandstone';
+  const c = detailPalette(style, col, rnd());
+  const b = {
+    kind, arch: spec.arch, style, c, x: 0, y: 0, w, d, h, rh, skew, side,
+    landmark, variant: 1 + Math.floor(rnd() * 997),
+    cols: spec.cols || 0, floors: spec.floors || 0,
+    litSeed: 1 + Math.floor(rnd() * 89), litCut: 5 + Math.floor(rnd() * 7),
+    doorOff: (rnd() - 0.5) * 0.36,
+    banner: spec.banner === true, clock: spec.clock === true, crenel: spec.crenel === true,
+    dome: spec.dome === true, portico: spec.portico === true, gableWall: spec.gableWall === true,
+    beams: spec.beams === true, dormer: spec.dormer === true, wideDoor: spec.wideDoor === true,
+    band: spec.band === true, balconies: spec.balconies === true, gableStep: spec.gableStep === true,
+    houseChimney: spec.houseChimney === true, chimney: false, chimX: 0, stacks: null, extraTop: 0, topExt: 0,
+  };
+  if (b.arch === 'gable') {
+    if (b.houseChimney) b.chimney = true;
+    else if (era >= 4 && b.style !== 'thatch' && rnd() < 0.6) b.chimney = true;
+    if (b.chimney) b.chimX = (rnd() - 0.5) * w * 0.34 + skew * 0.5;
+  }
+  if (spec.stacks) {
+    const nStack = landmark ? 2 : 1 + (rnd() < 0.55 ? 1 : 0);
+    b.stacks = [];
+    const stackH = (0.72 + rnd() * 0.22) * (landmark ? 1.05 : 1);
+    const baseX = (rnd() < 0.5 ? -1 : 1) * w * 0.27;
+    for (let k = 0; k < nStack; k++) {
+      const sx = baseX + (k === 0 ? 0 : -baseX * 0.95) + (k ? (rnd() - 0.5) * 0.05 : 0);
+      const sh = stackH * (k === 0 ? 1 : 0.86 + rnd() * 0.1);
+      const yBase = -h - rh * 0.5 - d * 0.04;
+      b.stacks.push({ x: sx, yBase, yTop: yBase - sh, w: 0.105, h: sh });
+    }
+    b.extraTop = stackH + 0.05;
+  }
+  if (b.arch === 'tv') b.extraTop = 0.36;
+  if (b.arch === 'glass') b.extraTop = 0.17;
+  if (b.arch === 'castle' || b.arch === 'church' || b.arch === 'tower') b.extraTop = 0.16;
+  if (b.arch === 'columned' && b.dome) b.extraTop = 0.2;
+  if (b.arch === 'dome') b.extraTop = 0.2;
+  if (b.arch === 'windmill') b.extraTop = 0.24;
+  b.topExt = h + rh + b.extraTop;
+  return b;
+}
+
+/* ---- 3/4 탑뷰 박스 지오메트리 (공유 스크래치 _BOX: 호출 즉시 사용) ---- */
+const _BOX = {
+  flx: 0, fly: 0, frx: 0, fry: 0, blx: 0, bly: 0, brx: 0, bry: 0,
+  ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, dx: 0, dy: 0, skew: 0, w: 0, d: 0, h: 0,
+};
+
+function boxGeom(w, d, h, skew) {
+  const B = _BOX;
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  B.w = w; B.d = d; B.h = h; B.skew = skew;
+  B.flx = -hw; B.fly = hd; B.frx = hw; B.fry = hd;
+  B.blx = -hw + skew; B.bly = -hd; B.brx = hw + skew; B.bry = -hd;
+  B.ax = -hw; B.ay = hd - h; B.bx = hw; B.by = hd - h;
+  B.cx = hw + skew; B.cy = -hd - h; B.dx = -hw + skew; B.dy = -hd - h;
+  return B;
+}
+
+/** 접지 그림자 + 보이는 옆면/앞면 벽 + 아래 그늘. 지오메트리는 _BOX에 남는다. */
+function drawBoxWalls(ctx, w, d, h, skew, c) {
+  const B = boxGeom(w, d, h, skew);
+  // 접지 그림자
+  ctx.fillStyle = 'rgba(7,11,13,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(skew * 0.35 + w * 0.07, d * 0.36, w * 0.6, d * 0.44, 0, 0, TAU);
+  ctx.fill();
+  // 옆면
+  ctx.fillStyle = c.side;
+  if (skew >= 0) pathQuad(ctx, B.frx, B.fry, B.brx, B.bry, B.cx, B.cy, B.bx, B.by);
+  else pathQuad(ctx, B.flx, B.fly, B.blx, B.bly, B.dx, B.dy, B.ax, B.ay);
+  ctx.fill();
+  // 앞면
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, B.flx, B.fly, B.frx, B.fry, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  // 아래쪽 그늘 띠
+  const sh = Math.min(h * 0.3, 0.1);
+  ctx.fillStyle = c.shade;
+  pathQuad(ctx, B.flx, B.fly, B.frx, B.fry, B.frx, B.fry - sh, B.flx, B.fly - sh);
+  ctx.fill();
+  return B;
+}
+
+/** 평지붕 상판 + 파라펫 테두리 (_BOX 사용) */
+function drawFlatTop(ctx, b, thick) {
+  const B = _BOX;
+  const c = b.c;
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, B.dx, B.dy, B.cx, B.cy, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  // 윗면 안쪽 그늘(깊이감)
+  ctx.fillStyle = c.roofDk;
+  pathQuad(ctx, B.dx + (B.ax - B.dx) * 0.16, B.dy + (B.ay - B.dy) * 0.16 + 0.01,
+    B.cx + (B.bx - B.cx) * 0.16, B.cy + (B.by - B.cy) * 0.16 + 0.01,
+    B.bx + (B.cx - B.bx) * 0.16, B.by + (B.cy - B.by) * 0.16 - 0.01,
+    B.ax + (B.dx - B.ax) * 0.16, B.ay + (B.dy - B.ay) * 0.16 - 0.01);
+  ctx.fill();
+  // 파라펫(앞/옆 테두리)
+  ctx.strokeStyle = c.roofLt;
+  ctx.lineWidth = thick || 0.045;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(B.dx, B.dy); ctx.lineTo(B.ax, B.ay); ctx.lineTo(B.bx, B.by); ctx.lineTo(B.cx, B.cy);
+  ctx.stroke();
+  if (c === b.c) {
+    // 파라펫 앞쪽 밝은 면
+    ctx.strokeStyle = c.wall;
+    ctx.lineWidth = (thick || 0.045) * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(B.ax, B.ay - 0.008); ctx.lineTo(B.bx, B.by - 0.008); ctx.lineTo(B.cx, B.cy - 0.008);
+    ctx.stroke();
+  }
+}
+
+/** 맞배지붕 (thatch는 두툼한 처마, 기와/슬레이트는 줄무늬). _BOX 사용. */
+function drawGableRoof(ctx, b, fine) {
+  const B = _BOX;
+  const c = b.c;
+  const hw = B.w * 0.5;
+  const hd = B.d * 0.5;
+  const h = B.h;
+  const skew = B.skew;
+  const ow = b.style === 'thatch' ? 0.075 : 0.05;
+  const rh = b.rh;
+  const ridgeY = -h - rh;
+  const rlx = -hw + skew * 0.5 + ow * 0.15;
+  const rrx = hw + skew * 0.5 - ow * 0.15;
+  const eax = -hw - ow;
+  const eay = hd - h + ow * 0.62;
+  const ebx = hw + ow;
+  const eby = hd - h + ow * 0.62;
+  // 처마 밑 그늘
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -hw, hd - h, hw * 2, 0.035);
+  ctx.fill();
+  // 보이는 박공면(삼각형)
+  if (skew >= 0) {
+    if (b.gableWall) {
+      ctx.fillStyle = c.wall;
+      pathTri(ctx, ebx, eby, B.cx + ow, B.cy, rrx, ridgeY); ctx.fill();
+      if (b.beams && fine) {
+        ctx.strokeStyle = c.beams; ctx.lineWidth = 0.024; ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(B.cx + ow - 0.012, B.cy + 0.02); ctx.lineTo(B.cx + ow - 0.012, ridgeY + (B.cy - ridgeY) * 0.45);
+        ctx.moveTo((ebx + rrx) * 0.5, (eby + ridgeY) * 0.5 + 0.01); ctx.lineTo(rrx - 0.012, ridgeY + 0.045);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = c.roofDk;
+      pathTri(ctx, ebx, eby, B.cx + ow, B.cy, rrx, ridgeY); ctx.fill();
+    }
+  } else if (b.gableWall) {
+    ctx.fillStyle = c.wall;
+    pathTri(ctx, eax, eay, B.dx - ow, B.dy, rlx, ridgeY); ctx.fill();
+    if (b.beams && fine) {
+      ctx.strokeStyle = c.beams; ctx.lineWidth = 0.024; ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(B.dx - ow + 0.012, B.dy + 0.02); ctx.lineTo(B.dx - ow + 0.012, ridgeY + (B.dy - ridgeY) * 0.45);
+      ctx.moveTo((eax + rlx) * 0.5, (eay + ridgeY) * 0.5 + 0.01); ctx.lineTo(rlx + 0.012, ridgeY + 0.045);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, eax, eay, B.dx - ow, B.dy, rlx, ridgeY); ctx.fill();
+  }
+  // 앞 경사면
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, eax, eay, ebx, eby, rrx, ridgeY, rlx, ridgeY);
+  ctx.fill();
+  // 기와/슬레이트 줄무늬
+  if (fine && b.style !== 'thatch') {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.014;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    for (let r = 1; r <= 2; r++) {
+      const t = r / 3;
+      ctx.moveTo(lerp(eax, rlx, t), lerp(eay, ridgeY, t));
+      ctx.lineTo(lerp(ebx, rrx, t), lerp(eby, ridgeY, t));
+    }
+    ctx.stroke();
+  }
+  if (b.style === 'thatch') {
+    // 처마 프린지 + 이엉 결
+    ctx.strokeStyle = c.roofDk;
+    ctx.lineWidth = 0.03;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(eax + 0.01, eay); ctx.lineTo(ebx - 0.01, eby);
+    ctx.stroke();
+    if (fine) {
+      ctx.lineWidth = 0.016;
+      ctx.beginPath();
+      for (let r = 0; r < 3; r++) {
+        const u = 0.2 + r * 0.3;
+        const x0 = lerp(eax, ebx, u);
+        const x1 = lerp(rlx, rrx, u);
+        ctx.moveTo(lerp(x0, x1, 0.26), lerp(eay, ridgeY, 0.26));
+        ctx.lineTo(lerp(x0, x1, 0.74), lerp(eay, ridgeY, 0.74));
+      }
+      ctx.stroke();
+    }
+  }
+  // 용마루
+  ctx.strokeStyle = c.roofLt;
+  ctx.lineWidth = b.style === 'thatch' ? 0.045 : 0.028;
+  ctx.beginPath(); ctx.moveTo(rlx, ridgeY); ctx.lineTo(rrx, ridgeY); ctx.stroke();
+  if (b.style === 'thatch') {
+    ctx.strokeStyle = c.roofDk;
+    ctx.lineWidth = 0.018;
+    ctx.beginPath(); ctx.moveTo(rlx, ridgeY + 0.028); ctx.lineTo(rrx, ridgeY + 0.028); ctx.stroke();
+  }
+  // 처마 끝선
+  if (fine) {
+    ctx.strokeStyle = b.style === 'thatch' ? c.roofDk : 'rgba(16,20,24,0.30)';
+    ctx.lineWidth = 0.016;
+    ctx.beginPath(); ctx.moveTo(eax, eay); ctx.lineTo(ebx, eby); ctx.stroke();
+  }
+}
+
+/** 우진각(힙)지붕. _BOX 사용. */
+function drawHipRoof(ctx, b, fine) {
+  const B = _BOX;
+  const c = b.c;
+  const hw = B.w * 0.5;
+  const hd = B.d * 0.5;
+  const h = B.h;
+  const skew = B.skew;
+  const ow = 0.05;
+  const rh = b.rh;
+  const ridgeY = -h - rh;
+  const cxm = skew * 0.5;
+  const half = Math.max(0.015, hw - B.d * 0.56) - ow * 0.4;
+  const rlx = cxm - half;
+  const rrx = cxm + half;
+  const eax = -hw - ow;
+  const eay = hd - h + ow * 0.62;
+  const ebx = hw + ow;
+  const eby = hd - h + ow * 0.62;
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -hw, hd - h, hw * 2, 0.035);
+  ctx.fill();
+  if (skew >= 0) {
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, ebx, eby, B.cx + ow, B.cy, rrx, ridgeY); ctx.fill();
+  } else {
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, eax, eay, B.dx - ow, B.dy, rlx, ridgeY); ctx.fill();
+  }
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, eax, eay, ebx, eby, rrx, ridgeY, rlx, ridgeY); ctx.fill();
+  if (fine) {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.014;
+    ctx.beginPath();
+    ctx.moveTo(lerp(eax, rlx, 0.5), lerp(eay, ridgeY, 0.5));
+    ctx.lineTo(lerp(ebx, rrx, 0.5), lerp(eby, ridgeY, 0.5));
+    ctx.stroke();
+  }
+  ctx.strokeStyle = c.roofLt;
+  ctx.lineWidth = 0.03;
+  ctx.beginPath(); ctx.moveTo(rlx, ridgeY); ctx.lineTo(rrx, ridgeY); ctx.stroke();
+}
+
+/** 스프라이트 굽기 중 로컬 좌표 → 도시 중심 기준 좌표 (현재 CTM 역산, 실패 시 폴백) */
+function bakePoint(ctx, x, y) {
+  const B = _detailBake;
+  if (typeof ctx.getTransform === 'function') {
+    try {
+      const m = ctx.getTransform();
+      if (m && Math.abs(m.a) > 1e-6) return { x: x + m.e / m.a + B.minX, y: y + m.f / m.a + B.minY };
+    } catch (e) { /* ignore */ }
+  }
+  return { x: x + B.tx, y: y + B.ty };
+}
+
+/** 작은 깃발(깃대 + 두 겹 펄럭이는 페넌트). x,y는 깃대 밑동. 스프라이트 굽기 중에는 기록만 한다. */
+function drawFlag(ctx, x, y, poleH, size, colorA, colorB, animT, animate, phase) {
+  const ph = phase || 0;
+  if (_detailBake) {
+    const pt = bakePoint(ctx, x, y);
+    _detailBake.flags.push({ x: pt.x, y: pt.y, poleH, size, colA: colorA, colB: colorB, phase: ph });
+    return;
+  }
+  ctx.strokeStyle = 'rgba(30,22,16,0.92)';
+  ctx.lineWidth = Math.max(0.018, size * 0.14);
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - poleH); ctx.stroke();
+  const topX = x;
+  const topY = y - poleH;
+  const fw = size * 2.0;
+  const fh = size * 1.05;
+  const wv = animate ? Math.sin(animT * 5 + ph) * 0.2 : 0.08;
+  ctx.fillStyle = colorB;
+  ctx.beginPath();
+  ctx.moveTo(topX, topY);
+  ctx.quadraticCurveTo(topX + fw * 0.5, topY - fh * 0.22 + wv * fh, topX + fw, topY + fh * 0.04 + wv * fh * 0.5);
+  ctx.lineTo(topX + fw * 0.82, topY + fh);
+  ctx.quadraticCurveTo(topX + fw * 0.42, topY + fh * 0.8 - wv * fh * 0.8, topX, topY + fh);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = colorA;
+  ctx.beginPath();
+  ctx.moveTo(topX, topY);
+  ctx.quadraticCurveTo(topX + fw * 0.25, topY - fh * 0.1 + wv * fh, topX + fw * 0.52, topY + fh * 0.03 + wv * fh * 0.6);
+  ctx.lineTo(topX + fw * 0.43, topY + fh * 0.92);
+  ctx.quadraticCurveTo(topX + fw * 0.2, topY + fh * 0.76 - wv * fh * 0.6, topX, topY + fh);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** 굴뚝: yBase는 지붕 속 밑동, 위로 h */
+function drawChimney(ctx, x, yBase, w, h, c) {
+  ctx.fillStyle = c.side;
+  pathRect(ctx, x - w * 0.5, yBase - h, w, h); ctx.fill();
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, x - w * 0.5, yBase - h, w * 0.66, h); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathRect(ctx, x - w * 0.6, yBase - h - 0.026, w * 1.2, 0.036); ctx.fill();
+  if (w > 0.055) {
+    ctx.fillStyle = c.door;
+    pathRect(ctx, x - w * 0.24, yBase - h + 0.004, w * 0.48, 0.022); ctx.fill();
+  }
+}
+
+/** 공장 굴뚝(원뿔대) */
+function drawStack(ctx, x, yBase, yTop, w, c, fine) {
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, x - w * 0.5, yBase, x + w * 0.5, yBase, x + w * 0.36, yTop, x - w * 0.36, yTop); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, x + w * 0.1, yBase, x + w * 0.5, yBase, x + w * 0.36, yTop, x + w * 0.08, yTop); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathRect(ctx, x - w * 0.42, yTop - 0.012, w * 0.84, 0.045); ctx.fill();
+  if (fine) {
+    ctx.fillStyle = c.trim;
+    const hh = yBase - yTop;
+    pathRect(ctx, x - w * 0.44, yBase - hh * 0.46, w * 0.88, 0.016); ctx.fill();
+    pathRect(ctx, x - w * 0.42, yBase - hh * 0.7, w * 0.84, 0.014); ctx.fill();
+  }
+}
+
+/** 경사진 옆면 위의 평행사변형 (창/패널). u: 앞(0)→뒤(1), v: 위(0)→아래(1) */
+function sideQuad(ctx, w, d, h, skew, u0, u1, v0, v1, fill) {
+  const sx0 = skew >= 0 ? w * 0.5 : -w * 0.5;
+  const xA = sx0 + skew * u0;
+  const xB = sx0 + skew * u1;
+  const tA = lerp(d * 0.5, -d * 0.5, u0);
+  const tB = lerp(d * 0.5, -d * 0.5, u1);
+  const yT0 = tA - h;
+  const yB0 = tA;
+  const yT1 = tB - h;
+  const yB1 = tB;
+  ctx.fillStyle = fill;
+  pathQuad(ctx, xA, lerp(yT0, yB0, v0), xB, lerp(yT1, yB1, v0), xB, lerp(yT1, yB1, v1), xA, lerp(yT0, yB0, v1));
+  ctx.fill();
+}
+
+/** 시대별 박공집(초가/기와/목골조/석조/벽돌 타운하우스/길드/창고) */
+function drawDetailGable(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 1) 포르티코(고전 빌라): 기둥 2개 + 작은 박공
+  if (b.portico) {
+    const py0 = yt + h * 0.24;
+    const px0 = Math.min(w * 0.2, 0.155);
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, -px0 - 0.03, py0, 0.06, yb - py0); ctx.fill();
+    pathRect(ctx, px0 - 0.03, py0, 0.06, yb - py0); ctx.fill();
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, -px0 + 0.012, py0, 0.018, yb - py0); ctx.fill();
+    pathRect(ctx, px0 + 0.012, py0, 0.018, yb - py0); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, -px0 - 0.07, py0 + 0.012, px0 + 0.07, py0 + 0.012, 0, py0 - 0.125); ctx.fill();
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, -px0 - 0.055, py0 + 0.004, px0 + 0.01, py0 + 0.004, 0, py0 - 0.112); ctx.fill();
+    ctx.strokeStyle = c.roofLt; ctx.lineWidth = 0.02;
+    ctx.beginPath(); ctx.moveTo(-px0 - 0.04, py0); ctx.lineTo(0, py0 - 0.108); ctx.lineTo(px0 + 0.02, py0); ctx.stroke();
+  }
+  // 2) 목골조/석재·벽돌 모서리
+  const twoFloors = h >= 0.385 || b.floors >= 2 || b.style === 'timber' || b.style === 'brick' || b.style === 'industrial';
+  if (b.beams) {
+    ctx.strokeStyle = c.beams;
+    ctx.lineWidth = 0.022;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5 + 0.015, yb); ctx.lineTo(-w * 0.5 + 0.015, yt + 0.01);
+    ctx.moveTo(w * 0.5 - 0.015, yb); ctx.lineTo(w * 0.5 - 0.015, yt + 0.01);
+    ctx.moveTo(-w * 0.5 + 0.015, yt + h * 0.5); ctx.lineTo(w * 0.5 - 0.015, yt + h * 0.5);
+    ctx.moveTo(-w * 0.5 + 0.02, yb - 0.01); ctx.lineTo(-w * 0.06, yt + h * 0.52);
+    ctx.moveTo(w * 0.5 - 0.02, yb - 0.01); ctx.lineTo(w * 0.08, yt + h * 0.52);
+    ctx.moveTo(-w * 0.5 + 0.06, yt + h * 0.52); ctx.lineTo(-w * 0.3, yt + 0.02);
+    ctx.moveTo(w * 0.5 - 0.06, yt + h * 0.52); ctx.lineTo(w * 0.3, yt + 0.02);
+    ctx.stroke();
+  } else if (fine && (b.style === 'brick' || b.style === 'stone' || b.style === 'terracotta')) {
+    ctx.fillStyle = c.trim;
+    for (let k = 0; k < 3; k++) {
+      const yy = yt + h * (0.1 + k * 0.3);
+      pathRect(ctx, -w * 0.5, yy, 0.032, h * 0.1); ctx.fill();
+      pathRect(ctx, w * 0.5 - 0.032, yy, 0.032, h * 0.1); ctx.fill();
+    }
+  }
+  // 3) 문
+  const dw = b.wideDoor ? w * 0.34 : Math.min(w * 0.2, 0.105);
+  const dh = b.wideDoor ? Math.min(h * 0.8, 0.21) : Math.min(h * 0.54, 0.15);
+  const dxc = b.wideDoor ? 0 : b.doorOff * w * 0.85;
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, dxc - dw * 0.5 - 0.012, yb - dh - 0.016, dw + 0.024, dh + 0.012); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, dxc - dw * 0.5, yb - dh, dw, dh); ctx.fill();
+  if (b.wideDoor) {
+    ctx.strokeStyle = c.trim;
+    ctx.lineWidth = 0.016;
+    ctx.beginPath();
+    ctx.moveTo(0, yb - dh); ctx.lineTo(0, yb);
+    ctx.moveTo(-dw * 0.25, yb - dh); ctx.lineTo(-dw * 0.25, yb);
+    ctx.moveTo(dw * 0.25, yb - dh); ctx.lineTo(dw * 0.25, yb);
+    ctx.stroke();
+  } else if (fine) {
+    ctx.fillStyle = c.roofLt;
+    ctx.beginPath(); ctx.arc(dxc + dw * 0.24, yb - dh * 0.5, 0.012, 0, TAU); ctx.fill();
+  }
+  // 4) 창문 (1~2층)
+  const rows = twoFloors ? 2 : 1;
+  const ww = Math.min(w * 0.115, 0.068);
+  const wh = Math.min(h * (twoFloors ? 0.19 : 0.24), 0.082);
+  let wi = 0;
+  for (let r = 0; r < rows; r++) {
+    const wy = r === 0 ? yt + h * 0.15 : yt + h * 0.56;
+    for (let s = -1; s <= 1; s++) {
+      if (s === 0) {
+        if (rows === 2 && r === 1) continue;
+        if (w < 0.56 || b.wideDoor) continue;
+      }
+      const wx = s * w * 0.29 - ww * 0.5;
+      if (r === rows - 1 && Math.abs(s * w * 0.29 - dxc) < dw * 0.5 + ww * 0.62) continue;
+      ctx.fillStyle = c.trim;
+      pathRect(ctx, wx - 0.011, wy - 0.011, ww + 0.022, wh + 0.022); ctx.fill();
+      const lit = ((wi * 17 + b.litSeed) % 29) < b.litCut;
+      ctx.fillStyle = lit ? c.lit : c.win;
+      pathRect(ctx, wx, wy, ww, wh); ctx.fill();
+      if (fine) {
+        ctx.strokeStyle = c.trim;
+        ctx.lineWidth = 0.01;
+        ctx.beginPath();
+        ctx.moveTo(wx + ww * 0.5, wy); ctx.lineTo(wx + ww * 0.5, wy + wh);
+        ctx.moveTo(wx, wy + wh * 0.5); ctx.lineTo(wx + ww, wy + wh * 0.5);
+        ctx.stroke();
+      }
+      wi++;
+    }
+  }
+  // 5) 지붕
+  drawGableRoof(ctx, b, fine);
+  const ridgeY = -h - rh;
+  // 6) 계단식 박공(근세 타운하우스)
+  if (b.gableStep && skew > 0) {
+    ctx.fillStyle = c.trim;
+    for (let k = 0; k < 3; k++) {
+      const t = 0.2 + k * 0.25;
+      const bx0 = w * 0.5 + 0.05 - t * w * 0.4;
+      const by0 = lerp(-d * 0.5 - h, ridgeY, t * 0.72) - 0.025;
+      pathRect(ctx, bx0 - 0.032, by0, 0.064, 0.05); ctx.fill();
+    }
+  }
+  // 7) 다락방 창(돔머)
+  if (b.dormer) {
+    const dx0 = skew * 0.3 + w * 0.06;
+    const dy0 = -h - rh * 0.42;
+    ctx.fillStyle = c.wall;
+    pathRect(ctx, dx0 - 0.08, dy0 - 0.07, 0.16, 0.13); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, dx0 - 0.1, dy0 - 0.06, dx0 + 0.1, dy0 - 0.06, dx0, dy0 - 0.2); ctx.fill();
+    ctx.fillStyle = c.win;
+    pathRect(ctx, dx0 - 0.042, dy0 - 0.045, 0.084, 0.08); ctx.fill();
+  }
+  // 8) 굴뚝
+  if (b.chimney) drawChimney(ctx, b.chimX, ridgeY + rh * 0.3, 0.07, 0.15, c);
+  // 9) 깃발(길드/공공 건물)
+  if (b.banner) drawFlag(ctx, w * 0.5 * (skew >= 0 ? 1 : -1) * 0.72 + skew * 0.5, ridgeY + 0.02, 0.23, 0.052, c.acc, c.accLt, animT, animate, b.variant * 0.1);
+}
+
+/** 우진각 고대 석조 가옥 */
+function drawDetailHip(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 문
+  const dw = Math.min(w * 0.2, 0.1);
+  const dh = Math.min(h * 0.56, 0.15);
+  const dxc = b.doorOff * w * 0.8;
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, dxc - dw * 0.5 - 0.013, yb - dh - 0.016, dw + 0.026, dh + 0.012); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, dxc - dw * 0.5, yb - dh, dw, dh); ctx.fill();
+  // 작은 창 2개
+  const ww = 0.06;
+  const wh = Math.min(h * 0.22, 0.062);
+  const wy = yt + h * 0.24;
+  for (let s = -1; s <= 1; s++) {
+    const wx = s * w * 0.3 - ww * 0.5;
+    if (Math.abs(s * w * 0.3 - dxc) < dw * 0.5 + ww * 0.8) continue;
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, wx - 0.01, wy - 0.01, ww + 0.02, wh + 0.02); ctx.fill();
+    ctx.fillStyle = ((s + 1) * 7 + b.litSeed) % 29 < b.litCut ? c.lit : c.win;
+    pathRect(ctx, wx, wy, ww, wh); ctx.fill();
+  }
+  drawHipRoof(ctx, b, fine);
+  // 처마 밝은 띠
+  ctx.strokeStyle = c.trim;
+  ctx.lineWidth = 0.022;
+  ctx.beginPath(); ctx.moveTo(-w * 0.5 - 0.03, B.ay + 0.012); ctx.lineTo(w * 0.5 + 0.03, B.by + 0.012); ctx.stroke();
+  if (b.chimney) drawChimney(ctx, b.chimX * 0.7, -h - b.rh * 0.55, 0.06, 0.12, c);
+}
+
+/** 고대 흙벽집: 평지붕 + 파라펫 + 차양 + 작은 창 */
+function drawDetailMud(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 흙벽 결
+  if (fine) {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.012;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.32, yt + h * 0.3); ctx.lineTo(-w * 0.24, yt + h * 0.36);
+    ctx.moveTo(w * 0.18, yt + h * 0.68); ctx.lineTo(w * 0.28, yt + h * 0.62);
+    ctx.stroke();
+  }
+  drawFlatTop(ctx, b, 0.05);
+  // 옥상 계단실/환기구
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -w * 0.18, B.dy - 0.02, w * 0.26, 0.075); ctx.fill();
+  ctx.fillStyle = c.roofLt;
+  pathRect(ctx, -w * 0.2, B.dy - 0.032, w * 0.3, 0.018); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathRect(ctx, w * 0.08, B.dy - 0.02, w * 0.07, 0.075); ctx.fill();
+  // 천 차양(문명색) + 문
+  const awx = b.doorOff * w * 0.8;
+  const dh = Math.min(h * 0.54, 0.14);
+  const dw = Math.min(w * 0.15, 0.09);
+  ctx.fillStyle = c.acc;
+  pathQuad(ctx, awx - w * 0.11, yt + 0.025, awx + w * 0.16, yt + 0.025, awx + w * 0.19, yt + 0.1, awx - w * 0.14, yt + 0.1); ctx.fill();
+  ctx.strokeStyle = c.accDk; ctx.lineWidth = 0.014;
+  ctx.beginPath(); ctx.moveTo(awx - w * 0.14, yt + 0.1); ctx.lineTo(awx + w * 0.19, yt + 0.1); ctx.stroke();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, awx - dw * 0.2, yb - dh, dw, dh); ctx.fill();
+  // 창 1~2개
+  const ww = 0.058;
+  const wh = Math.min(h * 0.22, 0.06);
+  const wy = yt + h * 0.44;
+  for (let s = -1; s <= 1; s += 2) {
+    const wx = s * w * 0.3 - ww * 0.5;
+    if (Math.abs(s * w * 0.3 - (awx - dw * 0.2 + dw * 0.5)) < 0.1) continue;
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, wx - 0.01, wy - 0.01, ww + 0.02, wh + 0.02); ctx.fill();
+    ctx.fillStyle = ((s + 2) * 5 + b.litSeed) % 29 < b.litCut ? c.lit : c.win;
+    pathRect(ctx, wx, wy, ww, wh); ctx.fill();
+  }
+}
+
+/** 현대 중·고층(콘크리트/아파트/오피스): 창 그리드 + 발코니/가로 띠 창 + 옥상 설비 */
+function drawDetailFlatModern(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  const floors = b.floors || 5;
+  const cols = b.cols || 3;
+  const padX = w * 0.14;
+  const padTop = Math.max(0.05, h * 0.08);
+  const padBot = Math.min(h * 0.14, 0.13);
+  const gh = (h - padTop - padBot) / floors;
+  // 앞면 창
+  if (b.band) {
+    // 사무실: 가로 띠 창 + 군데군데 불 켜진 칸
+    const bw = w - padX * 1.2;
+    for (let f = 0; f < floors; f++) {
+      const y = yt + padTop + f * gh + gh * 0.2;
+      ctx.fillStyle = c.win;
+      pathRect(ctx, -w * 0.5 + padX * 0.6, y, bw, gh * 0.54); ctx.fill();
+      for (let k = 0; k < cols; k++) {
+        if (((f * 5 + k * 11 + b.litSeed) % 23) >= b.litCut) continue;
+        ctx.fillStyle = c.lit;
+        pathRect(ctx, -w * 0.5 + padX * 0.6 + (k + 0.12) * (bw / cols), y + gh * 0.05, (bw / cols) * 0.74, gh * 0.44); ctx.fill();
+      }
+    }
+  } else {
+    const gw = (w - padX * 2) / cols;
+    for (let f = 0; f < floors; f++) {
+      const y = yt + padTop + f * gh + gh * 0.16;
+      for (let k = 0; k < cols; k++) {
+        const x = -w * 0.5 + padX + k * gw + gw * 0.16;
+        const lit = ((f * 5 + k * 17 + b.litSeed * 3) % 29) < b.litCut;
+        ctx.fillStyle = lit ? c.lit : c.win;
+        pathRect(ctx, x, y, gw * 0.68, gh * (b.balconies ? 0.5 : 0.62)); ctx.fill();
+        if (fine && !lit && ((f + k) % 3 === 0)) {
+          ctx.fillStyle = c.roofLt;
+          pathRect(ctx, x, y, gw * 0.2, gh * 0.56); ctx.fill();
+        }
+      }
+      if (b.balconies) {
+        ctx.fillStyle = c.trim;
+        pathRect(ctx, -w * 0.5 + padX * 0.55, yt + padTop + (f + 1) * gh - gh * 0.12, w - padX * 1.1, gh * 0.1); ctx.fill();
+        ctx.fillStyle = c.roofDk;
+        pathRect(ctx, -w * 0.5 + padX * 0.55, yt + padTop + (f + 1) * gh - gh * 0.03, w - padX * 1.1, 0.012); ctx.fill();
+      }
+    }
+  }
+  // 옆면 창 (비스듬한 평행사변형)
+  for (let f = 0; f < floors; f++) {
+    const v0 = (padTop + f * gh + gh * 0.2) / h;
+    const v1 = (padTop + f * gh + gh * 0.72) / h;
+    if (v1 > 0.93) continue;
+    const lit = ((f * 7 + b.litSeed) % 23) < b.litCut;
+    sideQuad(ctx, w, d, h, skew, 0.2, 0.5, v0, v1, lit ? c.lit : c.win);
+    if (fine) sideQuad(ctx, w, d, h, skew, 0.66, 0.86, v0, v1, c.win);
+  }
+  if (b.band) {
+    // 문명색 크라운 띠
+    ctx.fillStyle = c.acc;
+    pathRect(ctx, -w * 0.5, yt + 0.004, w, Math.max(0.03, h * 0.035)); ctx.fill();
+  }
+  // 로비/현관
+  const dw = Math.min(w * 0.3, 0.15);
+  const dh = Math.min(0.14, h * 0.24);
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -dw * 0.5 - 0.016, yb - dh - 0.018, dw + 0.032, dh + 0.018); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -dw * 0.5, yb - dh, dw, dh); ctx.fill();
+  ctx.fillStyle = c.lit;
+  pathRect(ctx, -dw * 0.5 + 0.014, yb - dh + 0.014, dw - 0.028, dh * 0.5); ctx.fill();
+  // 옥상
+  drawFlatTop(ctx, b, 0.045);
+  // 옥상 설비(급수탱크/계단실/안테나)
+  const rx0 = skew * 0.3 + w * 0.06;
+  const ry0 = -h - 0.02;
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, rx0 - 0.09, ry0 - 0.09, 0.17, 0.085); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathRect(ctx, rx0 - 0.09, ry0 - 0.03, 0.17, 0.025); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathRect(ctx, rx0 - 0.09, ry0 - 0.1, 0.17, 0.022); ctx.fill();
+  if (fine || b.landmark) {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.022;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(rx0 - w * 0.24, ry0 - 0.04); ctx.lineTo(rx0 - w * 0.24, ry0 - 0.24); ctx.stroke();
+    const bl = animate ? Math.sin(animT * 2.4 + b.variant) > -0.2 : true;
+    ctx.fillStyle = bl ? '#e8604f' : '#8a3f37';
+    ctx.beginPath(); ctx.arc(rx0 - w * 0.24, ry0 - 0.25, 0.022, 0, TAU); ctx.fill();
+  }
+}
+
+/** 현대 유리 타워: 반사 띠 + 창 그리드 + 불 켜진 사무실 + 문명색 크라운 + 안테나 */
+function drawDetailGlass(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  const floors = b.floors || 9;
+  const cols = b.cols || 4;
+  const padX = w * 0.1;
+  const padTop = 0.05;
+  const padBot = Math.min(0.16, h * 0.16);
+  const gw = (w - padX * 2) / cols;
+  const gh = (h - padTop - padBot) / floors;
+  // 반사 하이라이트 세로 띠(뒤)
+  ctx.fillStyle = c.glass;
+  pathRect(ctx, -w * 0.5 + padX + gw * 0.92, yt + padTop, gw * 0.9, h - padTop - padBot); ctx.fill();
+  pathRect(ctx, -w * 0.5 + padX + gw * (cols - 1.35), yt + padTop, gw * 0.55, h - padTop - padBot); ctx.fill();
+  // 유리 패널 + 불 켜진 칸
+  for (let f = 0; f < floors; f++) {
+    const y = yt + padTop + f * gh;
+    for (let k = 0; k < cols; k++) {
+      const x = -w * 0.5 + padX + k * gw;
+      ctx.fillStyle = ((f * 7 + k * 13 + b.litSeed * 5) % 31) < b.litCut ? c.lit : c.win;
+      pathRect(ctx, x + 0.008, y + 0.01, gw - 0.016, gh - 0.02); ctx.fill();
+    }
+  }
+  // 창틀(멀리언): 가로/세로
+  ctx.strokeStyle = c.roofLine;
+  ctx.lineWidth = 0.014;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  for (let f = 0; f <= floors; f++) {
+    const y = yt + padTop + f * gh;
+    ctx.moveTo(-w * 0.5 + padX - 0.008, y); ctx.lineTo(w * 0.5 - padX + 0.008, y);
+  }
+  for (let k = 0; k <= cols; k++) {
+    const x = -w * 0.5 + padX + k * gw;
+    ctx.moveTo(x, yt + padTop); ctx.lineTo(x, yb - padBot);
+  }
+  ctx.stroke();
+  // 옆면 유리 (파란 평행사변형 + 불 켜진 칸)
+  for (let f = 0; f < floors; f++) {
+    const v0 = (padTop + f * gh + gh * 0.1) / h;
+    const v1 = (padTop + f * gh + gh * 0.84) / h;
+    if (v1 > 0.94) continue;
+    sideQuad(ctx, w, d, h, skew, 0.08, 0.86, v0, v1, c.side);
+    if (((f * 5 + b.litSeed) % 31) < b.litCut) sideQuad(ctx, w, d, h, skew, 0.16, 0.5, v0, v1, c.lit);
+    else sideQuad(ctx, w, d, h, skew, 0.1, 0.42, v0, v1, c.wall);
+  }
+  // 크라운(문명색) + 옥상
+  ctx.fillStyle = c.acc;
+  pathRect(ctx, -w * 0.5, yt - 0.003, w, Math.max(0.038, h * 0.032)); ctx.fill();
+  drawFlatTop(ctx, b, 0.04);
+  // 로비
+  const dw = Math.min(w * 0.4, 0.2);
+  const dh = Math.min(0.15, h * 0.15);
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -dw * 0.5 - 0.014, yb - dh - 0.02, dw + 0.028, dh + 0.014); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -dw * 0.5, yb - dh, dw, dh); ctx.fill();
+  ctx.fillStyle = c.lit;
+  pathRect(ctx, -dw * 0.5 + 0.016, yb - dh + 0.02, dw * 0.4, dh * 0.6); ctx.fill();
+  ctx.fillStyle = c.glass;
+  pathRect(ctx, 0.02, yb - dh + 0.02, dw * 0.4, dh * 0.6); ctx.fill();
+  // 안테나 + 항공 장애등
+  const mx = skew * 0.5;
+  ctx.strokeStyle = c.roofLine;
+  ctx.lineWidth = 0.026;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(mx, -h); ctx.lineTo(mx, -h - 0.17); ctx.stroke();
+  const bl = animate ? Math.sin(animT * 2.6 + b.variant) > -0.3 : true;
+  ctx.fillStyle = bl ? '#e8604f' : '#8a3f37';
+  ctx.beginPath(); ctx.arc(mx, -h - 0.18, 0.026, 0, TAU); ctx.fill();
+  // 랜드마크 타워: 꼭대기 장식 깃발
+  if (b.landmark) drawFlag(ctx, mx, -h - 0.02, 0.2, 0.045, c.acc, c.accLt, animT, animate, b.variant * 0.2);
+}
+
+/** 신전/학당: 계단 기단 + 열주 + 엔타블러처 + 박공(또는 작은 돔) */
+function drawDetailColumned(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const colN = b.cols || 4;
+  // 1) 기단(계단 2단)
+  ctx.save();
+  ctx.translate(0, d * 0.12);
+  drawBoxWalls(ctx, w * 1.02, d * 0.8, 0.1, 0.02, c);
+  drawFlatTop(ctx, { c: { roof: c.wall, roofDk: c.side, roofLt: c.trim, wall: c.trim } }, 0.035);
+  ctx.restore();
+  // 2) 내부 건물(셀라) + 지붕
+  ctx.save();
+  ctx.translate(0, -d * 0.1);
+  const cw = w * 0.68;
+  const cd = d * 0.46;
+  const ch = h * 0.74;
+  drawBoxWalls(ctx, cw, cd, ch, w * 0.035, c);
+  // 셀라 문
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -cw * 0.14, cd * 0.5 - ch * 0.78, cw * 0.28, ch * 0.78); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath(); ctx.arc(0, cd * 0.5 - ch * 0.78, cw * 0.14, Math.PI, 0); ctx.fill();
+  // 셀라 지붕
+  if (b.dome) {
+    // 학당: 낮은 지붕 + 중앙 돔
+    drawFlatTop(ctx, { c: { roof: c.roofDk, roofDk: c.roofDk, roofLt: c.trim, wall: c.trim } }, 0.03);
+  } else {
+    drawGableRoof(ctx, { c, style: b.style, rh: rh * 0.62, gableWall: false }, fine);
+  }
+  ctx.restore();
+  // 3) 앞 열주
+  const colTop = d * 0.27 - h * 0.94;
+  const colBot = d * 0.31;
+  const span = w * 0.43;
+  ctx.fillStyle = c.trim;
+  const cwCol = Math.min(0.062, (w * 0.9) / colN * 0.42);
+  for (let k = 0; k < colN; k++) {
+    const cx0 = -span + (k / (colN - 1)) * span * 2;
+    // 기둥 몸통
+    pathRect(ctx, cx0 - cwCol * 0.5, colTop, cwCol, colBot - colTop); ctx.fill();
+    // 오른쪽 그늘
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, cx0 + cwCol * 0.08, colTop, cwCol * 0.42, colBot - colTop); ctx.fill();
+    // 머리/밑동
+    ctx.fillStyle = c.wall;
+    pathRect(ctx, cx0 - cwCol * 0.72, colTop - 0.025, cwCol * 1.44, 0.032); ctx.fill();
+    pathRect(ctx, cx0 - cwCol * 0.72, colBot - 0.018, cwCol * 1.44, 0.025); ctx.fill();
+    ctx.fillStyle = c.trim;
+  }
+  // 4) 엔타블러처(가로 들보)
+  const entY = colTop - 0.085;
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -w * 0.5, entY, w, 0.075); ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -w * 0.5, entY + 0.048, w, 0.027); ctx.fill();
+  ctx.fillStyle = c.acc;
+  pathRect(ctx, -w * 0.5, entY + 0.012, w, 0.02); ctx.fill();
+  // 5) 박공(또는 돔)
+  const pedY = entY;
+  if (b.dome) {
+    // 작은 돔 + 깃발 (학당)
+    const rx0 = 0;
+    const baseY = pedY - 0.01;
+    ctx.fillStyle = c.wall;
+    pathRect(ctx, rx0 - w * 0.2, baseY - 0.12, w * 0.4, 0.13); ctx.fill();
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, rx0 + w * 0.06, baseY - 0.12, w * 0.14, 0.13); ctx.fill();
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, rx0 - w * 0.23, baseY - 0.14, w * 0.46, 0.03); ctx.fill();
+    // 돔
+    ctx.fillStyle = c.roof;
+    ctx.beginPath();
+    ctx.ellipse(rx0, baseY - 0.14, w * 0.19, rh * 0.95, 0, Math.PI, 0, false);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    ctx.beginPath();
+    ctx.ellipse(rx0, baseY - 0.14, w * 0.19, rh * 0.95, 0, Math.PI * 1.62, 0, false);
+    ctx.lineTo(rx0 + w * 0.19, baseY - 0.14);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = c.roofLt;
+    ctx.beginPath();
+    ctx.ellipse(rx0 - w * 0.07, baseY - 0.14 - rh * 0.52, w * 0.05, rh * 0.22, -0.5, 0, TAU); ctx.fill();
+    // 꼭대기 + 깃발
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(rx0, baseY - 0.14 - rh * 0.95, 0.032, 0, TAU); ctx.fill();
+    drawFlag(ctx, rx0, baseY - 0.16 - rh * 0.95, 0.2, 0.048, c.acc, c.accLt, animT, animate, 0.9);
+    // 양쪽 작은 박공
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, -w * 0.5, pedY, -w * 0.3, pedY, -w * 0.4, pedY - 0.07); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, w * 0.3, pedY, w * 0.5, pedY, w * 0.4, pedY - 0.07); ctx.fill();
+  } else {
+    const apexY = pedY - rh * 1.05;
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, -w * 0.52, pedY + 0.008, w * 0.52, pedY + 0.008, 0, apexY); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, 0, apexY, w * 0.52, pedY + 0.008, w * 0.1, pedY + 0.008); ctx.fill();
+    // 박공 안쪽 장식(작은 삼각 + 문양)
+    ctx.fillStyle = c.acc;
+    pathTri(ctx, -w * 0.34, pedY - 0.006, w * 0.34, pedY - 0.006, 0, pedY - rh * 0.66); ctx.fill();
+    ctx.fillStyle = c.roofLt;
+    ctx.beginPath(); ctx.arc(0, pedY - rh * 0.36, Math.min(0.045, rh * 0.25), 0, TAU); ctx.fill();
+    // 꼭대기 장식
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(0, apexY, 0.042, 0, TAU); ctx.fill();
+    ctx.fillStyle = c.accDk;
+    ctx.beginPath(); ctx.arc(0.012, apexY + 0.012, 0.02, 0, TAU); ctx.fill();
+    if (b.landmark) drawFlag(ctx, 0, apexY - 0.03, 0.2, 0.048, c.acc, c.accLt, animT, animate, 0.3);
+  }
+}
+
+/** 근세 돔 궁전/시청: 열주 현관 + 페디먼트 + 드럼 + 큰 돔 + 깃발 */
+function drawDetailDome(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const colN = b.cols || 4;
+  const B = drawBoxWalls(ctx, w, d, h, 0, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 양쪽 날개 파빌리온 느낌의 세로 벽기둥
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -w * 0.5, yt, w * 0.085, h); ctx.fill();
+  pathRect(ctx, w * 0.5 - w * 0.085, yt, w * 0.085, h); ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -w * 0.5 + w * 0.06, yt, w * 0.025, h); ctx.fill();
+  pathRect(ctx, w * 0.5 - w * 0.085, yt, w * 0.025, h); ctx.fill();
+  // 중앙 열주 현관
+  const span = w * 0.3;
+  const colBot = yb;
+  const colTop = yb - h * 0.92;
+  const cwCol = Math.min(0.058, (span * 2) / colN * 0.4);
+  for (let k = 0; k < colN; k++) {
+    const cx0 = -span + (k / (colN - 1)) * span * 2;
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, cx0 - cwCol * 0.5, colTop, cwCol, colBot - colTop); ctx.fill();
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, cx0 + cwCol * 0.08, colTop, cwCol * 0.4, colBot - colTop); ctx.fill();
+    ctx.fillStyle = c.wall;
+    pathRect(ctx, cx0 - cwCol * 0.72, colTop - 0.02, cwCol * 1.44, 0.03); ctx.fill();
+  }
+  // 문 (열주 뒤)
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -w * 0.09, yb - h * 0.68, w * 0.18, h * 0.68); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, yb - h * 0.68, w * 0.09, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = c.lit;
+  pathRect(ctx, -w * 0.035, yb - h * 0.62, w * 0.07, h * 0.3); ctx.fill();
+  // 현관 엔타블러처 + 페디먼트
+  const entY = colTop - 0.075;
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -w * 0.4, entY, w * 0.8, 0.068); ctx.fill();
+  ctx.fillStyle = c.acc;
+  pathRect(ctx, -w * 0.4, entY + 0.014, w * 0.8, 0.018); ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -w * 0.4, entY + 0.045, w * 0.8, 0.023); ctx.fill();
+  const pedApex = entY - 0.13;
+  ctx.fillStyle = c.roofDk;
+  pathTri(ctx, -w * 0.42, entY + 0.004, w * 0.42, entY + 0.004, 0, pedApex - 0.012); ctx.fill();
+  ctx.fillStyle = c.roof;
+  pathTri(ctx, -w * 0.4, entY, w * 0.4, entY, 0, pedApex); ctx.fill();
+  ctx.fillStyle = c.accLt;
+  ctx.beginPath(); ctx.arc(0, entY - 0.045, 0.032, 0, TAU); ctx.fill();
+  // 옥상 + 드럼 + 돔
+  drawFlatTop(ctx, b, 0.042);
+  const drumW = w * 0.46;
+  const drumH = 0.17;
+  const drumTop = -h - drumH;
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -drumW * 0.5, drumTop, drumW, drumH + 0.01); ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, drumW * 0.1, drumTop, drumW * 0.4, drumH + 0.01); ctx.fill();
+  // 드럼 창/기둥 줄
+  ctx.fillStyle = c.door;
+  for (let k = -2; k <= 2; k++) pathRect(ctx, k * drumW * 0.17 - 0.022, drumTop + drumH * 0.28, 0.044, drumH * 0.48);
+  ctx.fill();
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -drumW * 0.56, drumTop - 0.03, drumW * 1.12, 0.04); ctx.fill();
+  // 돔
+  const dcy = drumTop - 0.03;
+  const drx = w * 0.31;
+  const dry = rh + 0.14;
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.ellipse(0, dcy, drx, dry, 0, Math.PI, 0, false);
+  ctx.closePath(); ctx.fill();
+  // 오른쪽 그늘
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath();
+  ctx.ellipse(0, dcy, drx, dry, 0, Math.PI * 1.6, 0, false);
+  ctx.lineTo(drx, dcy);
+  ctx.closePath(); ctx.fill();
+  // 하이라이트
+  ctx.fillStyle = c.roofLt;
+  ctx.beginPath();
+  ctx.ellipse(-drx * 0.38, dcy - dry * 0.5, drx * 0.2, dry * 0.17, -0.6, 0, TAU); ctx.fill();
+  // 리브(골) 2줄
+  if (fine) {
+    ctx.strokeStyle = c.roofLine; ctx.lineWidth = 0.016;
+    ctx.beginPath();
+    ctx.moveTo(-drx * 0.5, dcy - dry * 0.08); ctx.quadraticCurveTo(-drx * 0.26, dcy - dry * 0.86, 0, dcy - dry);
+    ctx.moveTo(drx * 0.32, dcy - dry * 0.22); ctx.quadraticCurveTo(drx * 0.28, dcy - dry * 0.74, 0, dcy - dry);
+    ctx.stroke();
+  }
+  // 꼭대기 장식 + 깃발
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -drx * 0.1, dcy - dry - 0.055, drx * 0.2, 0.06); ctx.fill();
+  ctx.fillStyle = c.accLt;
+  ctx.beginPath(); ctx.arc(0, dcy - dry - 0.085, 0.045, 0, TAU); ctx.fill();
+  drawFlag(ctx, 0, dcy - dry - 0.1, 0.26, 0.056, c.acc, c.accLt, animT, animate, 0.2);
+  // 현관 계단
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -w * 0.24, yb - 0.008, w * 0.48, 0.032); ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, -w * 0.24, yb + 0.012, w * 0.48, 0.016); ctx.fill();
+}
+
+/** 여명기 원형 오두막(수도는 원추형 대형 + 토템/깃발) */
+function drawDetailRoundHut(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const h = b.h;
+  const rh = b.rh;
+  const rx = w * 0.5;
+  const ry = w * 0.21;
+  const cy0 = b.d * 0.14;
+  const topY = cy0 - h;
+  // 접지 그림자
+  ctx.fillStyle = 'rgba(7,11,13,0.30)';
+  ctx.beginPath(); ctx.ellipse(0.035, cy0 + ry * 0.42, rx * 1.16, ry * 1.02, 0, 0, TAU); ctx.fill();
+  // 벽체 실루엣
+  ctx.fillStyle = c.wall;
+  ctx.beginPath();
+  ctx.moveTo(-rx, topY);
+  ctx.lineTo(-rx, cy0);
+  ctx.ellipse(0, cy0, rx, ry, 0, Math.PI, 0, true);
+  ctx.lineTo(rx, topY);
+  ctx.closePath();
+  ctx.fill();
+  // 오른쪽 그늘
+  ctx.fillStyle = c.shade;
+  ctx.beginPath();
+  ctx.moveTo(rx * 0.2, topY);
+  ctx.lineTo(rx, topY);
+  ctx.lineTo(rx, cy0);
+  ctx.ellipse(0, cy0, rx, ry, 0, 0, Math.PI * 0.5, false);
+  ctx.closePath();
+  ctx.fill();
+  // 벽 띠 장식
+  ctx.strokeStyle = c.roofLt;
+  ctx.lineWidth = 0.024;
+  ctx.beginPath(); ctx.ellipse(0, topY + h * 0.34, rx, ry * 0.92, 0, 0.12, Math.PI - 0.12); ctx.stroke();
+  // 문
+  const dw = Math.min(w * 0.24, 0.12);
+  const dh = Math.min(h * 0.68, 0.17);
+  const dx0 = (b.doorOff || 0) * rx * 1.1;
+  ctx.fillStyle = c.door;
+  ctx.beginPath();
+  ctx.moveTo(dx0 - dw * 0.5, cy0 + ry * 0.42);
+  ctx.lineTo(dx0 - dw * 0.5, cy0 + ry * 0.42 - dh * 0.7);
+  ctx.quadraticCurveTo(dx0, cy0 + ry * 0.42 - dh * 1.25, dx0 + dw * 0.5, cy0 + ry * 0.42 - dh * 0.7);
+  ctx.lineTo(dx0 + dw * 0.5, cy0 + ry * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  // 원추형 지붕
+  const ex = rx * 1.3;
+  const ey = ry * 1.2;
+  const apexY = topY - rh;
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.moveTo(-ex, topY + 0.012);
+  ctx.lineTo(0.015, apexY);
+  ctx.lineTo(ex, topY + 0.012);
+  ctx.ellipse(0, topY + 0.012, ex, ey, 0, 0, Math.PI, false);
+  ctx.closePath();
+  ctx.fill();
+  // 지붕 오른쪽 그늘
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath();
+  ctx.moveTo(0.015, apexY);
+  ctx.lineTo(ex, topY + 0.012);
+  ctx.ellipse(0, topY + 0.012, ex, ey, 0, 0, Math.PI * 0.5, false);
+  ctx.closePath();
+  ctx.fill();
+  // 이엉 결
+  if (fine) {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.02;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = -1; k <= 1; k++) {
+      ctx.moveTo(k * 0.045, apexY + rh * 0.3);
+      ctx.lineTo(k * ex * 0.42, topY + 0.02 + Math.abs(k) * 0.0);
+    }
+    ctx.stroke();
+  }
+  // 처마 밝은 테두리
+  ctx.strokeStyle = c.roofLt;
+  ctx.lineWidth = 0.028;
+  ctx.beginPath(); ctx.ellipse(0, topY + 0.012, ex, ey, 0, 0.15, Math.PI - 0.15); ctx.stroke();
+  // 꼭대기 묶음 + 깃발/토템
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath(); ctx.arc(0.015, apexY + 0.012, 0.04, 0, TAU); ctx.fill();
+  if (b.banner) {
+    drawFlag(ctx, 0.015, apexY + 0.02, 0.28, 0.06, c.acc, c.accLt, animT, animate, 0.6);
+    // 토템 기둥 표식
+    ctx.fillStyle = c.acc;
+    pathRect(ctx, -w * 0.28, topY + 0.07, 0.05, 0.07); ctx.fill();
+    ctx.fillStyle = c.accLt;
+    pathRect(ctx, -w * 0.28, topY + 0.1, 0.05, 0.018); ctx.fill();
+  }
+}
+
+/** 여명기 천막(가죽/천 A프레임) */
+function drawDetailTent(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const baseY = d * 0.22;
+  const apexY = -h - rh + 0.04;
+  const hw = w * 0.5;
+  ctx.fillStyle = 'rgba(7,11,13,0.28)';
+  ctx.beginPath(); ctx.ellipse(0.035, baseY + 0.035, hw * 1.08, d * 0.29, 0, 0, TAU); ctx.fill();
+  // 뒤쪽 어두운 면
+  ctx.fillStyle = c.roofDk;
+  pathTri(ctx, 0.05, apexY, hw * 0.92, baseY - 0.015, 0.0, baseY + 0.075); ctx.fill();
+  // 앞 천
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.moveTo(-hw, baseY);
+  ctx.quadraticCurveTo(-hw * 0.56, (baseY + apexY) * 0.5 - 0.02, 0.0, apexY);
+  ctx.quadraticCurveTo(hw * 0.6, (baseY + apexY) * 0.5, hw * 0.86, baseY);
+  ctx.quadraticCurveTo(0, baseY + d * 0.22, -hw, baseY);
+  ctx.closePath();
+  ctx.fill();
+  // 문(어두운 삼각형)
+  ctx.fillStyle = c.door;
+  pathTri(ctx, -hw * 0.26, baseY + 0.02, hw * 0.22, baseY - 0.002, -hw * 0.01, apexY + (baseY - apexY) * 0.34); ctx.fill();
+  // 문명색 띠
+  ctx.strokeStyle = c.acc;
+  ctx.lineWidth = 0.05;
+  ctx.lineCap = 'round';
+  const ty = lerp(apexY, baseY, 0.38);
+  ctx.beginPath(); ctx.moveTo(-hw * 0.42, ty + 0.025); ctx.quadraticCurveTo(0, ty - 0.026, hw * 0.4, ty + 0.018); ctx.stroke();
+  // 교차 장대
+  ctx.strokeStyle = '#4a3626';
+  ctx.lineWidth = 0.028;
+  ctx.beginPath();
+  ctx.moveTo(-0.036, apexY + 0.035); ctx.lineTo(0.046, apexY - 0.08);
+  ctx.moveTo(0.036, apexY + 0.035); ctx.lineTo(-0.036, apexY - 0.075);
+  ctx.stroke();
+}
+
+/** 고대 오벨리스크/기념비 */
+function drawDetailObelisk(ctx, b, fine) {
+  const c = b.c;
+  const w = b.w;
+  const h = b.h;
+  const d = b.d;
+  const bw = w * 0.5;
+  const tw = w * 0.27;
+  const baseY = d * 0.3;
+  const topY = -h * 0.84;
+  ctx.fillStyle = 'rgba(7,11,13,0.28)';
+  ctx.beginPath(); ctx.ellipse(0.04, baseY + 0.03, bw * 1.5, d * 0.34, 0, 0, TAU); ctx.fill();
+  // 2단 받침
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -bw * 1.35, baseY - 0.09, bw * 2.7, 0.09); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, bw * 0.9, baseY - 0.09, bw * 1.35, baseY - 0.09, bw * 1.35, baseY - 0.02, bw * 0.9, baseY - 0.02); ctx.fill();
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -bw * 1.35, baseY - 0.105, bw * 2.7, 0.025); ctx.fill();
+  ctx.fillStyle = c.wall;
+  pathRect(ctx, -bw * 1.05, baseY - 0.16, bw * 2.1, 0.06); ctx.fill();
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -bw * 1.05, baseY - 0.175, bw * 2.1, 0.022); ctx.fill();
+  const y0 = baseY - 0.16;
+  // 기둥 몸체 (원뿔대)
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, -bw, y0, bw, y0, tw, topY, -tw, topY); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, bw * 0.28, y0, bw, y0, tw, topY, tw * 0.3, topY); ctx.fill();
+  // 금빛 피라미디온
+  ctx.fillStyle = '#b8923f';
+  pathTri(ctx, -tw * 1.08, topY + 0.004, tw * 1.08, topY + 0.004, 0.008, topY - 0.15); ctx.fill();
+  ctx.fillStyle = '#f0d07a';
+  pathTri(ctx, -tw * 1.0, topY, 0.008, topY - 0.148, 0.008, topY); ctx.fill();
+  // 상형문자 힌트
+  if (fine) {
+    ctx.strokeStyle = c.roofLine;
+    ctx.lineWidth = 0.018;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const yy = lerp(y0, topY, 0.16 + k * 0.14);
+      ctx.moveTo(-tw * 0.55, yy); ctx.lineTo(tw * 0.12, yy);
+    }
+    ctx.stroke();
+  }
+}
+
+/** 고전 원형극장(반원 계단식 관람석) */
+function drawDetailAmphitheater(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const rx = b.w * 0.5;
+  const ry = b.d * 0.4;
+  const cy0 = 0.02;
+  ctx.fillStyle = 'rgba(7,11,13,0.28)';
+  ctx.beginPath(); ctx.ellipse(0.04, cy0 + 0.1, rx * 1.05, ry * 1.08, 0, 0, TAU); ctx.fill();
+  // 바깥 벽(아래쪽 입면)
+  ctx.fillStyle = c.side;
+  ctx.beginPath();
+  ctx.moveTo(-rx, cy0);
+  ctx.ellipse(0, cy0, rx, ry, 0, Math.PI, 0, true);
+  ctx.lineTo(rx, cy0 + 0.12);
+  ctx.ellipse(0, cy0 + 0.12, rx, ry, 0, 0, Math.PI, false);
+  ctx.closePath();
+  ctx.fill();
+  // 외벽 아치 입구 3개
+  ctx.fillStyle = c.door;
+  for (let k = -1; k <= 1; k++) {
+    const ax = k * rx * 0.44;
+    const ay = cy0 + 0.12 + ry * Math.sqrt(Math.max(0.1, 1 - Math.pow(k * 0.44, 2))) * 0.66;
+    ctx.beginPath();
+    ctx.arc(ax, ay, 0.048, Math.PI, 0);
+    ctx.lineTo(ax + 0.048, ay + 0.065);
+    ctx.lineTo(ax - 0.048, ay + 0.065);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // 관람석 단(동심 타원)
+  ctx.fillStyle = c.wall;
+  ctx.beginPath(); ctx.ellipse(0, cy0, rx, ry, 0, 0, TAU); ctx.fill();
+  for (let r = 0; r < 4; r++) {
+    const k = 1 - (r + 1) * 0.19;
+    ctx.fillStyle = r === 3 ? c.wall : (r % 2 === 0 ? c.roof : c.trim);
+    ctx.beginPath(); ctx.ellipse(0, cy0, rx * k, ry * k, 0, 0, TAU); ctx.fill();
+  }
+  // 아레나 바닥
+  ctx.fillStyle = '#c8b38c';
+  ctx.beginPath(); ctx.ellipse(0, cy0, rx * 0.2, ry * 0.2, 0, 0, TAU); ctx.fill();
+  // 방사형 계단선
+  if (fine) {
+    ctx.strokeStyle = c.roofDk;
+    ctx.lineWidth = 0.022;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI * 0.25 + 0.2;
+      ctx.moveTo(Math.cos(a) * rx * 0.25, cy0 + Math.sin(a) * ry * 0.25);
+      ctx.lineTo(Math.cos(a) * rx * 0.79, cy0 + Math.sin(a) * ry * 0.79);
+    }
+    ctx.stroke();
+  }
+  // 문명색 깃발
+  drawFlag(ctx, 0, cy0 + ry * 0.72, 0.2, 0.05, c.acc, c.accLt, animT, animate, 0.4);
+}
+
+/** 중세 성당/사원: 신랑 + 종탑 + 높은 첨탑 + 장미창 + 십자 */
+function drawDetailChurch(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  // 1) 신랑(왼쪽 뒤)
+  ctx.save();
+  ctx.translate(-w * 0.14, 0.05);
+  const nw = w * 0.74;
+  const nd = d * 0.7;
+  const nh = h * 0.72;
+  const nrh = rh * 0.42;
+  const Bn = drawBoxWalls(ctx, nw, nd, nh, nw * 0.1, c);
+  // 신랑 창(앞 + 측면)
+  const winX = -nw * 0.24;
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  ctx.moveTo(winX - 0.04, Bn.ay + nh * 0.84);
+  ctx.lineTo(winX - 0.04, Bn.ay + nh * 0.44);
+  ctx.arc(winX, Bn.ay + nh * 0.44, 0.04, Math.PI, 0);
+  ctx.lineTo(winX + 0.04, Bn.ay + nh * 0.84);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.shade;
+  pathRect(ctx, winX, Bn.ay + nh * 0.42, 0.04, nh * 0.42); ctx.fill();
+  sideQuad(ctx, nw, nd, nh, nw * 0.1, 0.2, 0.36, 0.24, 0.78, c.lit);
+  sideQuad(ctx, nw, nd, nh, nw * 0.1, 0.55, 0.71, 0.24, 0.78, c.win);
+  drawGableRoof(ctx, { c, style: b.style, rh: nrh, gableWall: true, beams: false }, fine);
+  ctx.restore();
+  // 2) 종탑 + 첨탑
+  ctx.save();
+  ctx.translate(w * 0.17, d * 0.12);
+  const tw = w * 0.38;
+  const td = d * 0.56;
+  const th = h * 1.24;
+  const trh = rh * 0.94;
+  const Bt = drawBoxWalls(ctx, tw, td, th, tw * 0.09, c);
+  // 포탈(아치 문)
+  const dw = tw * 0.3;
+  const dh = 0.16;
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -dw * 0.5 - 0.016, Bt.fly - dh - 0.02, dw + 0.032, dh + 0.02); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, Bt.fly - dh - 0.02, dw * 0.5 + 0.016, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = c.door;
+  ctx.beginPath();
+  ctx.moveTo(-dw * 0.5, Bt.fly);
+  ctx.lineTo(-dw * 0.5, Bt.fly - dh * 0.62);
+  ctx.arc(0, Bt.fly - dh * 0.62, dw * 0.5, Math.PI, 0);
+  ctx.lineTo(dw * 0.5, Bt.fly);
+  ctx.closePath();
+  ctx.fill();
+  // 장미창
+  const rseY = Bt.ay + th * 0.2;
+  const rseR = Math.min(tw * 0.23, 0.068);
+  ctx.fillStyle = c.trim; ctx.beginPath(); ctx.arc(0, rseY, rseR * 1.3, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.lit; ctx.beginPath(); ctx.arc(0, rseY, rseR, 0, TAU); ctx.fill();
+  ctx.strokeStyle = c.roofDk; ctx.lineWidth = 0.016;
+  ctx.beginPath();
+  ctx.moveTo(-rseR, rseY); ctx.lineTo(rseR, rseY);
+  ctx.moveTo(0, rseY - rseR); ctx.lineTo(0, rseY + rseR);
+  ctx.stroke();
+  // 종루 창
+  const bw2 = tw * 0.16;
+  const bh2 = th * 0.16;
+  for (let s = -1; s <= 1; s += 2) {
+    const bx = s * tw * 0.16;
+    const bTop = Bt.ay + th * 0.46;
+    ctx.fillStyle = c.win;
+    ctx.beginPath();
+    ctx.moveTo(bx - bw2 * 0.5, bTop);
+    ctx.lineTo(bx - bw2 * 0.5, bTop - bh2 * 0.5);
+    ctx.arc(bx, bTop - bh2 * 0.5, bw2 * 0.5, Math.PI, 0);
+    ctx.lineTo(bx + bw2 * 0.5, bTop);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // 첨탑
+  const skew = tw * 0.09;
+  const topY = -th;
+  const apexY = topY - trh;
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -tw * 0.62, topY - 0.03, tw * 1.24, 0.045); ctx.fill();
+  const ex = tw * 0.64;
+  const acx = skew * 0.5;
+  ctx.fillStyle = c.roof;
+  pathTri(ctx, acx - ex, topY - 0.026, acx + skew * 0.2, topY - 0.026 - td * 0.12, acx, apexY); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathTri(ctx, acx + skew * 0.2, topY - 0.026 - td * 0.12, acx + ex, topY - 0.026, acx, apexY); ctx.fill();
+  ctx.strokeStyle = c.roofLt; ctx.lineWidth = 0.022;
+  ctx.beginPath(); ctx.moveTo(acx, apexY + 0.02); ctx.lineTo(acx, topY - 0.02); ctx.stroke();
+  // 십자 + 꼭대기 구슬
+  ctx.strokeStyle = '#d9b65e'; ctx.lineWidth = 0.034; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(acx, apexY + 0.01); ctx.lineTo(acx, apexY - 0.13);
+  ctx.moveTo(acx - 0.055, apexY - 0.085); ctx.lineTo(acx + 0.055, apexY - 0.085);
+  ctx.stroke();
+  ctx.fillStyle = c.accLt; ctx.beginPath(); ctx.arc(acx, apexY, 0.036, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+/** 중세 성채(수도 랜드마크): 커튼월 + 총안 천수각 + 원뿔지붕 원탑 2개 + 깃발 */
+function drawDetailCastle(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  // 1) 안쪽 성벽 커튼
+  ctx.save();
+  ctx.translate(0, -d * 0.12);
+  const cw = w * 0.84;
+  const cd = d * 0.5;
+  const chh = h * 0.6;
+  const Bc = drawBoxWalls(ctx, cw, cd, chh, w * 0.03, c);
+  ctx.fillStyle = c.wall;
+  for (let k = 0; k < 5; k++) {
+    const t = (k + 0.3) / 5;
+    pathRect(ctx, -cw * 0.5 + t * cw - cw * 0.065, Bc.ay - 0.065, cw * 0.13, 0.075); ctx.fill();
+  }
+  ctx.fillStyle = c.side;
+  for (let k = 0; k < 2; k++) {
+    const t = (k + 0.4) / 2;
+    const mx = lerp(Bc.bx, Bc.cx, t) - cw * 0.05;
+    const my = lerp(Bc.by, Bc.cy, t);
+    pathRect(ctx, mx, my - 0.065, cw * 0.1, 0.075); ctx.fill();
+  }
+  drawFlatTop(ctx, { c: { roof: c.roofDk, roofDk: c.roofDk, roofLt: c.trim, wall: c.trim } }, 0.032);
+  ctx.restore();
+  // 2) 중앙 천수각
+  ctx.save();
+  ctx.translate(0, 0.03);
+  const kw = w * 0.46;
+  const kd = d * 0.56;
+  const kh = h * 1.06;
+  const B = drawBoxWalls(ctx, kw, kd, kh, kw * 0.07, c);
+  // 총안
+  ctx.fillStyle = c.wall;
+  for (let k = 0; k < 4; k++) {
+    const mx = -kw * 0.46 + k * kw * 0.27;
+    pathRect(ctx, mx, B.ay - 0.07, kw * 0.16, 0.082); ctx.fill();
+  }
+  ctx.fillStyle = c.side;
+  for (let k = 0; k < 2; k++) {
+    const t = (k + 0.35) / 2;
+    const mx = lerp(B.bx, B.cx, t) - kw * 0.06;
+    const my = lerp(B.by, B.cy, t);
+    pathRect(ctx, mx, my - 0.07, kw * 0.14, 0.082); ctx.fill();
+  }
+  // 화살 구멍 창 (하나는 불 켜짐)
+  ctx.fillStyle = c.win;
+  pathRect(ctx, -kw * 0.3, B.ay + kh * 0.24, kw * 0.1, kh * 0.17); ctx.fill();
+  pathRect(ctx, kw * 0.2, B.ay + kh * 0.24, kw * 0.1, kh * 0.17); ctx.fill();
+  ctx.fillStyle = c.lit;
+  pathRect(ctx, -kw * 0.05, B.ay + kh * 0.24, kw * 0.1, kh * 0.17); ctx.fill();
+  // 성문(아치)
+  const gw = kw * 0.26;
+  const gh2 = Math.min(0.19, kh * 0.34);
+  ctx.fillStyle = c.trim;
+  ctx.beginPath();
+  ctx.moveTo(-gw * 0.5 - 0.022, B.fly);
+  ctx.lineTo(-gw * 0.5 - 0.022, B.fly - gh2 - 0.015);
+  ctx.arc(0, B.fly - gh2 - 0.015, gw * 0.5 + 0.022, Math.PI, 0);
+  ctx.lineTo(gw * 0.5 + 0.022, B.fly);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.door;
+  ctx.beginPath();
+  ctx.moveTo(-gw * 0.5, B.fly);
+  ctx.lineTo(-gw * 0.5, B.fly - gh2);
+  ctx.arc(0, B.fly - gh2, gw * 0.5, Math.PI, 0);
+  ctx.lineTo(gw * 0.5, B.fly);
+  ctx.closePath();
+  ctx.fill();
+  // 천수각 위 큰 깃발
+  drawFlag(ctx, 0.01, -kh - 0.04, 0.3, 0.064, c.acc, c.accLt, animT, animate, 0.5);
+  ctx.restore();
+  // 3) 좌우 원탑
+  for (let s = -1; s <= 1; s += 2) {
+    ctx.save();
+    ctx.translate(s * w * 0.37, d * 0.1 + (s > 0 ? 0.035 : 0));
+    const tw2 = w * 0.25;
+    const td2 = d * 0.4;
+    const th2 = h * (s > 0 ? 1.02 : 0.9);
+    const Bt = drawBoxWalls(ctx, tw2, td2, th2, tw2 * 0.06, c);
+    // 총안
+    ctx.fillStyle = c.wall;
+    for (let k = 0; k < 3; k++) {
+      pathRect(ctx, -tw2 * 0.46 + k * tw2 * 0.33, Bt.ay - 0.06, tw2 * 0.2, 0.072); ctx.fill();
+    }
+    // 창
+    ctx.fillStyle = c.win;
+    pathRect(ctx, -tw2 * 0.1, Bt.ay + th2 * 0.26, tw2 * 0.2, th2 * 0.16); ctx.fill();
+    // 원뿔 지붕
+    const topY = -th2;
+    const ex = tw2 * 0.64;
+    const apexY = topY - 0.3;
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, -tw2 * 0.5, topY - 0.012, tw2, 0.04); ctx.fill();
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, -ex, topY, 0.0, apexY, tw2 * 0.16, topY - td2 * 0.05); ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, tw2 * 0.16, topY - td2 * 0.05, ex, topY, 0.0, apexY); ctx.fill();
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(0, apexY, 0.03, 0, TAU); ctx.fill();
+    drawFlag(ctx, 0, apexY - 0.01, 0.16, 0.042, c.acc, c.accLt, animT, animate, 0.5 + s);
+    ctx.restore();
+  }
+}
+
+/** 감시탑(총안+깃발) / 시계탑(시계판+뾰족 지붕) */
+function drawDetailTower(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const skew = b.skew;
+  const B = drawBoxWalls(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  if (b.beams && fine) {
+    ctx.strokeStyle = c.beams; ctx.lineWidth = 0.024; ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5 + 0.014, yb); ctx.lineTo(-w * 0.5 + 0.014, B.ay + 0.01);
+    ctx.moveTo(w * 0.5 - 0.014, yb); ctx.lineTo(w * 0.5 - 0.014, B.ay + 0.01);
+    ctx.moveTo(-w * 0.5 + 0.014, B.ay + h * 0.5); ctx.lineTo(w * 0.5 - 0.014, B.ay + h * 0.5);
+    ctx.stroke();
+  }
+  if (b.clock) {
+    // 시계판
+    const cy0 = B.ay + h * 0.15;
+    const cr = Math.min(w * 0.3, 0.1);
+    ctx.fillStyle = c.trim; ctx.beginPath(); ctx.arc(0, cy0, cr * 1.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#f5eedb'; ctx.beginPath(); ctx.arc(0, cy0, cr, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#3a3128'; ctx.lineWidth = 0.022; ctx.lineCap = 'round';
+    const minA = animate ? animT * 0.35 : 0.6;
+    ctx.beginPath();
+    ctx.moveTo(0, cy0); ctx.lineTo(0, cy0 - cr * 0.62);
+    ctx.moveTo(0, cy0); ctx.lineTo(Math.cos(minA) * cr * 0.48, cy0 + Math.sin(minA) * cr * 0.48);
+    ctx.stroke();
+    // 아치 창 2개
+    const wy = B.ay + h * 0.4;
+    const wh = h * 0.17;
+    ctx.fillStyle = ((b.litSeed + 3) % 29) < b.litCut + 4 ? c.lit : c.win;
+    pathRect(ctx, -w * 0.26, wy, w * 0.2, wh); ctx.fill();
+    pathRect(ctx, w * 0.06, wy, w * 0.2, wh); ctx.fill();
+    // 문
+    ctx.fillStyle = c.trim; pathRect(ctx, -w * 0.18 - 0.012, yb - 0.15, w * 0.36 + 0.024, 0.15); ctx.fill();
+    ctx.fillStyle = c.door; pathRect(ctx, -w * 0.18, yb - 0.135, w * 0.36, 0.135); ctx.fill();
+  } else {
+    // 감시탑 창 + 문
+    ctx.fillStyle = c.win;
+    pathRect(ctx, -w * 0.13, B.ay + h * 0.24, w * 0.26, h * 0.13); ctx.fill();
+    ctx.fillStyle = ((b.litSeed + 5) % 29) < b.litCut ? c.lit : c.win;
+    pathRect(ctx, -w * 0.13, B.ay + h * 0.52, w * 0.26, h * 0.13); ctx.fill();
+    ctx.fillStyle = c.door;
+    pathRect(ctx, -w * 0.17, yb - 0.13, w * 0.34, 0.13); ctx.fill();
+  }
+  const topY = -h;
+  if (b.crenel) {
+    // 총안
+    ctx.fillStyle = c.roof;
+    pathQuad(ctx, B.ax, B.ay, B.bx, B.by, B.cx, B.cy, B.dx, B.dy); ctx.fill();
+    ctx.fillStyle = c.wall;
+    for (let k = 0; k < 3; k++) {
+      const mx = lerp(B.ax, B.bx, (k + 0.2) / 3);
+      pathRect(ctx, mx, B.ay - 0.07, w * 0.19, 0.085); ctx.fill();
+    }
+    ctx.fillStyle = c.side;
+    for (let k = 0; k < 2; k++) {
+      const t = (k + 0.3) / 2;
+      const mx = lerp(B.bx, B.cx, t) - w * 0.08;
+      const my = lerp(B.by, B.cy, t);
+      pathRect(ctx, mx, my - 0.07, w * 0.18, 0.085); ctx.fill();
+    }
+    // 작은 목조 전망 발코니
+    ctx.fillStyle = c.beams || c.trim;
+    pathRect(ctx, -w * 0.56, topY - 0.09, w * 1.12, 0.03); ctx.fill();
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, -w * 0.52, topY - 0.06, w * 0.05, 0.065); ctx.fill();
+    pathRect(ctx, w * 0.47, topY - 0.06, w * 0.05, 0.065); ctx.fill();
+    ctx.fillStyle = c.wall;
+    ctx.beginPath(); ctx.arc(skew * 0.5, topY - 0.11, 0.06, Math.PI, TAU); ctx.fill();
+    drawFlag(ctx, skew * 0.5, topY - 0.11, 0.3, 0.062, c.acc, c.accLt, animT, animate, 1.1);
+  } else {
+    // 처마 + 갤러리 + 4각 첨탑
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, -w * 0.58, topY - 0.045, w * 1.16, 0.05); ctx.fill();
+    ctx.fillStyle = c.shade;
+    pathRect(ctx, -w * 0.5, topY - 0.012, w, 0.032); ctx.fill();
+    const spBase = topY - 0.04;
+    const apexY = topY - rh * 1.32;
+    const ex = w * 0.58;
+    const cx0 = skew * 0.5;
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, cx0 - ex, spBase + 0.018, cx0 + skew * 0.2, spBase - d * 0.08, cx0, apexY); ctx.fill();
+    if (fine) {
+      ctx.strokeStyle = c.roofLine; ctx.lineWidth = 0.016;
+      ctx.beginPath();
+      ctx.moveTo(cx0 - ex * 0.4, lerp(spBase + 0.012, apexY, 0.45)); ctx.lineTo(cx0 + skew * 0.08, lerp(spBase - d * 0.04, apexY, 0.45));
+      ctx.stroke();
+    }
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, cx0 + skew * 0.2, spBase - d * 0.08, cx0 + ex, spBase + 0.018, cx0, apexY); ctx.fill();
+    ctx.strokeStyle = c.roofLt; ctx.lineWidth = 0.022;
+    ctx.beginPath(); ctx.moveTo(cx0, apexY + 0.02); ctx.lineTo(cx0, spBase); ctx.stroke();
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(cx0, apexY, 0.036, 0, TAU); ctx.fill();
+    drawFlag(ctx, cx0, apexY - 0.025, 0.2, 0.05, c.acc, c.accLt, animT, animate, 0.5);
+  }
+}
+
+/** 산업시대 역사(아치형 유리 지붕 + 시계 박공 + 큰 아치 창) */
+function drawDetailStation(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const B = drawBoxWalls(ctx, w, d, h, 0, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 큰 아치 창 2 + 중앙 출입구
+  for (let k = -1; k <= 1; k += 2) {
+    const wx = k * w * 0.31;
+    const ww = w * 0.2;
+    const wh = h * 0.56;
+    const yTop = yt + h * 0.14;
+    ctx.fillStyle = c.trim;
+    ctx.beginPath();
+    ctx.moveTo(wx - ww * 0.5 - 0.014, yTop + wh + 0.012);
+    ctx.lineTo(wx - ww * 0.5 - 0.014, yTop + ww * 0.4);
+    ctx.arc(wx, yTop + ww * 0.4, ww * 0.5 + 0.014, Math.PI, 0);
+    ctx.lineTo(wx + ww * 0.5 + 0.014, yTop + wh + 0.012);
+    ctx.closePath();
+    ctx.fill();
+    const lit = ((k + 2) * 11 + b.litSeed) % 29 < b.litCut + 4;
+    ctx.fillStyle = lit ? c.lit : c.win;
+    ctx.beginPath();
+    ctx.moveTo(wx - ww * 0.5, yTop + wh);
+    ctx.lineTo(wx - ww * 0.5, yTop + ww * 0.4);
+    ctx.arc(wx, yTop + ww * 0.4, ww * 0.5, Math.PI, 0);
+    ctx.lineTo(wx + ww * 0.5, yTop + wh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = c.roofDk; ctx.lineWidth = 0.016;
+    ctx.beginPath();
+    ctx.moveTo(wx, yTop + ww * 0.4); ctx.lineTo(wx, yTop + wh);
+    ctx.moveTo(wx - ww * 0.5, yTop + wh * 0.62); ctx.lineTo(wx + ww * 0.5, yTop + wh * 0.62);
+    ctx.stroke();
+  }
+  // 중앙 출입구
+  const dw = w * 0.15;
+  const dh = h * 0.62;
+  ctx.fillStyle = c.trim;
+  ctx.beginPath();
+  ctx.moveTo(-dw * 0.5 - 0.014, yb); ctx.lineTo(-dw * 0.5 - 0.014, yb - dh * 0.6);
+  ctx.arc(0, yb - dh * 0.6, dw * 0.5 + 0.014, Math.PI, 0);
+  ctx.lineTo(dw * 0.5 + 0.014, yb); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = c.door;
+  ctx.beginPath();
+  ctx.moveTo(-dw * 0.5, yb); ctx.lineTo(-dw * 0.5, yb - dh * 0.6);
+  ctx.arc(0, yb - dh * 0.6, dw * 0.5, Math.PI, 0);
+  ctx.lineTo(dw * 0.5, yb); ctx.closePath(); ctx.fill();
+  // 아치형 유리 지붕(배럴 볼트)
+  const rx = w * 0.55;
+  const arc = -h - rh * 2.15;
+  ctx.fillStyle = c.roofLt;
+  ctx.beginPath();
+  ctx.moveTo(-rx, -h + 0.02);
+  ctx.quadraticCurveTo(0, arc, rx, -h + 0.02);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.shade;
+  ctx.beginPath();
+  ctx.moveTo(0, -h + 0.02);
+  ctx.quadraticCurveTo(rx * 0.7, -h - rh * 1.5, rx, -h + 0.02);
+  ctx.closePath();
+  ctx.fill();
+  // 지붕 리브
+  ctx.strokeStyle = c.roofDk; ctx.lineWidth = 0.026; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let k = -1; k <= 1; k++) {
+    const bx = k * rx * 0.48;
+    ctx.moveTo(bx, -h + 0.02);
+    ctx.quadraticCurveTo(bx * 1.12, -h - rh * 1.5 + 0.02, bx * 1.22, -h - rh * 1.28 + 0.02);
+  }
+  ctx.stroke();
+  // 중앙 시계 박공
+  const gy = -h - rh * 0.58;
+  ctx.fillStyle = c.wall;
+  pathTri(ctx, -w * 0.17, -h + 0.045, w * 0.17, -h + 0.045, 0, gy - 0.07); ctx.fill();
+  ctx.strokeStyle = c.trim; ctx.lineWidth = 0.04; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(-w * 0.17, -h + 0.035); ctx.lineTo(0, gy - 0.075); ctx.lineTo(w * 0.17, -h + 0.035); ctx.stroke();
+  ctx.fillStyle = c.trim; ctx.beginPath(); ctx.arc(0, -h - rh * 0.25, 0.088, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#f5eedb'; ctx.beginPath(); ctx.arc(0, -h - rh * 0.25, 0.068, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#3a3128'; ctx.lineWidth = 0.026; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, -h - rh * 0.25); ctx.lineTo(0, -h - rh * 0.25 - 0.042);
+  ctx.moveTo(0, -h - rh * 0.25); ctx.lineTo(0.03, -h - rh * 0.25 + 0.012);
+  ctx.stroke();
+}
+
+/** 산업시대 벽돌 공장: 톱니지붕 + 불 켜진 창 + 높은 굴뚝(연기는 레벨 2) */
+function drawDetailFactory(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const B = drawBoxWalls(ctx, w, d, h, 0, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 창 4개 + 중앙 큰 문
+  const ww = w * 0.1;
+  const wh = h * 0.48;
+  const wy = yt + h * 0.15;
+  let wi = 0;
+  const xs = [-0.39, -0.25, 0.25, 0.39];
+  for (let k = 0; k < xs.length; k++) {
+    const wx = xs[k] * w - ww * 0.5;
+    ctx.fillStyle = c.trim;
+    pathRect(ctx, wx - 0.012, wy - 0.012, ww + 0.024, wh + 0.024); ctx.fill();
+    const lit = ((wi * 13 + b.litSeed * 3) % 29) < b.litCut + 5;
+    ctx.fillStyle = lit ? c.lit : c.win;
+    pathRect(ctx, wx, wy, ww, wh); ctx.fill();
+    ctx.strokeStyle = c.roofDk; ctx.lineWidth = 0.012;
+    ctx.beginPath();
+    ctx.moveTo(wx + ww * 0.5, wy); ctx.lineTo(wx + ww * 0.5, wy + wh);
+    ctx.moveTo(wx, wy + wh * 0.5); ctx.lineTo(wx + ww, wy + wh * 0.5);
+    ctx.stroke();
+    wi++;
+  }
+  const dw = w * 0.15;
+  const dh = h * 0.78;
+  ctx.fillStyle = c.trim;
+  pathRect(ctx, -dw * 0.5 - 0.014, yb - dh - 0.016, dw + 0.028, dh + 0.008); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -dw * 0.5, yb - dh, dw, dh); ctx.fill();
+  ctx.strokeStyle = c.trim; ctx.lineWidth = 0.016;
+  ctx.beginPath();
+  ctx.moveTo(0, yb - dh); ctx.lineTo(0, yb);
+  for (let k = 1; k < 4; k++) { ctx.moveTo(-dw * 0.5, yb - dh * (k / 4)); ctx.lineTo(dw * 0.5, yb - dh * (k / 4)); }
+  ctx.stroke();
+  // 톱니지붕 3개
+  drawFlatTop(ctx, b, 0.032);
+  const nT = 3;
+  const span = w * 0.9;
+  const x0 = -span * 0.5;
+  const tw = span / nT;
+  for (let k = 0; k < nT; k++) {
+    const sx0 = x0 + k * tw;
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, sx0, -h + 0.012, sx0 + tw * 0.9, -h - rh, sx0 + tw - 0.012, -h + 0.012); ctx.fill();
+    ctx.strokeStyle = c.roofLt; ctx.lineWidth = 0.024;
+    ctx.beginPath(); ctx.moveTo(sx0 + 0.01, -h + 0.004); ctx.lineTo(sx0 + tw * 0.9, -h - rh + 0.012); ctx.stroke();
+    // 수직 유리면
+    ctx.fillStyle = ((k * 7 + b.litSeed) % 23) < b.litCut + 5 ? c.lit : c.win;
+    pathRect(ctx, sx0 + tw - 0.07, -h - rh * 0.86, 0.05, rh * 0.82); ctx.fill();
+    ctx.strokeStyle = c.roofDk; ctx.lineWidth = 0.014;
+    ctx.beginPath(); ctx.moveTo(sx0 + tw - 0.07, -h - rh * 0.86); ctx.lineTo(sx0 + tw - 0.07, -h - 0.004); ctx.stroke();
+  }
+  // 굴뚝
+  if (b.stacks) {
+    for (let k = 0; k < b.stacks.length; k++) {
+      const st = b.stacks[k];
+      drawStack(ctx, st.x, st.yBase, st.yTop, st.w, c, fine);
+    }
+  }
+}
+
+/** 근세/산업 풍차: 회전하는 날개 4개 (reducedMotion이면 정지) */
+function drawDetailWindmill(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const B = drawBoxWalls(ctx, w, d, h, 0, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 문 + 창
+  ctx.fillStyle = c.trim; pathRect(ctx, -w * 0.17, yb - 0.165, w * 0.34, 0.165); ctx.fill();
+  ctx.fillStyle = c.door; pathRect(ctx, -w * 0.15, yb - 0.15, w * 0.3, 0.15); ctx.fill();
+  ctx.fillStyle = c.win; pathRect(ctx, -w * 0.1, yt + h * 0.28, w * 0.2, h * 0.16); ctx.fill();
+  ctx.strokeStyle = c.beams; ctx.lineWidth = 0.024; ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.5 + 0.014, yt); ctx.lineTo(-w * 0.5 + 0.014, yb);
+  ctx.moveTo(w * 0.5 - 0.014, yt); ctx.lineTo(w * 0.5 - 0.014, yb);
+  ctx.moveTo(-w * 0.5 + 0.014, yt + h * 0.52); ctx.lineTo(w * 0.5 - 0.014, yt + h * 0.52);
+  ctx.stroke();
+  // 원뿔 지붕
+  const topY = -h;
+  const ex = w * 0.64;
+  const apexY = topY - rh * 1.12;
+  ctx.fillStyle = c.shade; pathRect(ctx, -w * 0.5, topY - 0.012, w, 0.036); ctx.fill();
+  ctx.fillStyle = c.roof;
+  pathTri(ctx, -ex, topY, 0, apexY, w * 0.16, topY - d * 0.05); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathTri(ctx, w * 0.16, topY - d * 0.05, ex, topY, 0, apexY); ctx.fill();
+  // 날개 4개 (스프라이트 굽기 중에는 기록만 하고 라이브 오버레이로 회전)
+  const hubY = topY + rh * 0.3;
+  if (_detailBake) {
+    const pt = bakePoint(ctx, 0, hubY);
+    _detailBake.sails.push({ x: pt.x, y: pt.y, variant: b.variant, beam: c.beams, hub: c.trim, hubDk: c.door });
+  } else {
+    drawDetailWindmillSails(ctx, 0, hubY, b.variant, c.beams, c.trim, c.door, animT, animate);
+  }
+}
+
+/** 풍차 날개 4개(허브 포함). x,y = 허브 중심 (도시 로컬 좌표) */
+function drawDetailWindmillSails(ctx, x, y, variant, beam, hub, hubDk, animT, animate) {
+  const ang0 = animate ? animT * 0.55 + variant : 0.55;
+  ctx.save();
+  ctx.translate(x, y);
+  for (let k = 0; k < 4; k++) {
+    ctx.save();
+    ctx.rotate(ang0 + k * Math.PI * 0.5);
+    ctx.strokeStyle = beam; ctx.lineWidth = 0.036; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0.45, 0); ctx.stroke();
+    ctx.fillStyle = k % 2 === 0 ? '#eadfc7' : '#d7c9ac';
+    pathQuad(ctx, 0.1, -0.022, 0.44, -0.022, 0.42, -0.135, 0.135, -0.115); ctx.fill();
+    ctx.strokeStyle = 'rgba(70,54,36,0.75)'; ctx.lineWidth = 0.016;
+    ctx.beginPath();
+    ctx.moveTo(0.13, -0.068); ctx.lineTo(0.43, -0.078);
+    ctx.moveTo(0.2, -0.03); ctx.lineTo(0.21, -0.115);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(0, 0, 0.048, 0, TAU); ctx.fill();
+  ctx.fillStyle = hubDk; ctx.beginPath(); ctx.arc(0, 0, 0.022, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+/** 현대 전망/방송 타워(수도 랜드마크): 기단 로비 + 원뿔대 샤프트 + 전망대 포드 + 안테나 + 장애등 */
+function drawDetailTvTower(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  // 기단 로비
+  const pw = w * 0.82;
+  const pd = d * 0.66;
+  const ph = 0.17;
+  ctx.save();
+  ctx.translate(0, d * 0.05);
+  const B = drawBoxWalls(ctx, pw, pd, ph, 0, c);
+  ctx.fillStyle = c.win;
+  pathRect(ctx, -pw * 0.39, B.ay + 0.04, pw * 0.3, ph * 0.46); ctx.fill();
+  pathRect(ctx, pw * 0.09, B.ay + 0.04, pw * 0.3, ph * 0.46); ctx.fill();
+  ctx.fillStyle = c.lit;
+  pathRect(ctx, pw * 0.09, B.ay + 0.04, pw * 0.14, ph * 0.46); ctx.fill();
+  ctx.fillStyle = c.door;
+  pathRect(ctx, -0.038, B.fly - 0.09, 0.076, 0.09); ctx.fill();
+  drawFlatTop(ctx, { c: { roof: c.roof, roofDk: c.roofDk, roofLt: c.roofLt, wall: c.trim } }, 0.034);
+  ctx.fillStyle = c.acc;
+  pathRect(ctx, -pw * 0.5, B.ay + 0.004, pw, 0.022); ctx.fill();
+  ctx.restore();
+  // 샤프트
+  const baseY = -ph + d * 0.02;
+  const topY = -h;
+  const hwB = 0.066;
+  const hwT = 0.024;
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, -hwB, baseY, hwB, baseY, hwT, topY, -hwT, topY); ctx.fill();
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, hwB * 0.22, baseY, hwB, baseY, hwT, topY, hwT * 0.22, topY); ctx.fill();
+  // 문명색 고리
+  ctx.fillStyle = c.acc;
+  const r1 = lerp(baseY, topY, 0.34);
+  const r2 = lerp(baseY, topY, 0.56);
+  pathQuad(ctx, -0.052, r1, 0.052, r1, 0.045, r1 - 0.05, -0.045, r1 - 0.05); ctx.fill();
+  pathQuad(ctx, -0.043, r2, 0.043, r2, 0.038, r2 - 0.044, -0.038, r2 - 0.044); ctx.fill();
+  // 전망대 포드 (문명색 띠 + 유리 창띠 + 불 켜진 창)
+  const podY = lerp(baseY, topY, 0.73);
+  ctx.fillStyle = 'rgba(7,11,13,0.26)';
+  ctx.beginPath(); ctx.ellipse(0.02, podY + 0.06, 0.1, 0.04, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath(); ctx.ellipse(0, podY + 0.052, 0.085, 0.04, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.acc;
+  ctx.beginPath(); ctx.ellipse(0, podY + 0.032, 0.245, 0.095, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.wall;
+  ctx.beginPath(); ctx.ellipse(0, podY, 0.24, 0.096, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.side;
+  ctx.beginPath(); ctx.ellipse(0.02, podY + 0.036, 0.228, 0.052, 0, 0.08, Math.PI - 0.08); ctx.fill();
+  ctx.fillStyle = c.win;
+  ctx.beginPath(); ctx.ellipse(0, podY - 0.01, 0.212, 0.056, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.lit;
+  for (let k = 0; k < 6; k++) {
+    if ((k * 5 + b.litSeed) % 23 >= b.litCut + 7) continue;
+    const lx = -0.15 + k * 0.06;
+    pathRect(ctx, lx - 0.02, podY - 0.04, 0.044, 0.032); ctx.fill();
+  }
+  ctx.fillStyle = c.trim;
+  ctx.beginPath(); ctx.ellipse(0, podY - 0.054, 0.155, 0.042, 0, 0, TAU); ctx.fill();
+  // 안테나 마스트 + 보조 안테나
+  ctx.strokeStyle = c.roofLine; ctx.lineWidth = 0.034; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, podY - 0.055); ctx.lineTo(0, -h - 0.33); ctx.stroke();
+  ctx.lineWidth = 0.024;
+  ctx.beginPath();
+  ctx.moveTo(-0.06, podY - 0.04); ctx.lineTo(-0.06, podY - 0.15);
+  ctx.moveTo(0.06, podY - 0.04); ctx.lineTo(0.06, podY - 0.15);
+  ctx.stroke();
+  // 항공 장애등
+  const bl = animate ? Math.sin(animT * 2.8 + b.variant) > -0.25 : true;
+  if (bl) { ctx.fillStyle = 'rgba(255,120,96,0.28)'; ctx.beginPath(); ctx.arc(0, -h - 0.345, 0.085, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = bl ? '#ff6a55' : '#8f3b32';
+  ctx.beginPath(); ctx.arc(0, -h - 0.345, 0.032, 0, TAU); ctx.fill();
+}
+
+/** 건물 아키타입 디스패처: 건물 앵커로 이동 후 해당 시대 건축 양식으로 그림 (save/restore 대신 translate 왕복) */
+function drawDetailBuilding(ctx, b, animT, animate, fine) {
+  ctx.translate(b.x, b.y);
+  switch (b.arch) {
+    case 'gable': drawDetailGable(ctx, b, animT, animate, fine); break;
+    case 'hip': drawDetailHip(ctx, b, animT, animate, fine); break;
+    case 'mud': drawDetailMud(ctx, b, animT, animate, fine); break;
+    case 'flat': drawDetailFlatModern(ctx, b, animT, animate, fine); break;
+    case 'glass': drawDetailGlass(ctx, b, animT, animate, fine); break;
+    case 'columned': drawDetailColumned(ctx, b, animT, animate, fine); break;
+    case 'dome': drawDetailDome(ctx, b, animT, animate, fine); break;
+    case 'roundhut': drawDetailRoundHut(ctx, b, animT, animate, fine); break;
+    case 'tent': drawDetailTent(ctx, b); break;
+    case 'obelisk': drawDetailObelisk(ctx, b, fine); break;
+    case 'amphitheater': drawDetailAmphitheater(ctx, b, animT, animate, fine); break;
+    case 'church': drawDetailChurch(ctx, b, animT, animate, fine); break;
+    case 'castle': drawDetailCastle(ctx, b, animT, animate, fine); break;
+    case 'tower': drawDetailTower(ctx, b, animT, animate, fine); break;
+    case 'station': drawDetailStation(ctx, b, animT, animate, fine); break;
+    case 'factory': drawDetailFactory(ctx, b, animT, animate, fine); break;
+    case 'windmill': drawDetailWindmill(ctx, b, animT, animate, fine); break;
+    case 'tv': drawDetailTvTower(ctx, b, animT, animate, fine); break;
+    default: break;
+  }
+  ctx.translate(-b.x, -b.y);
+}
+
+/* ---- 원거리 LOD(px/tile < DETAIL_LOD_PX): 건물 실루엣 중심 간략 드로잉 ----
+ * 광역 뷰(늦은 게임에서 수십 도시가 동시에 보이는 배율)에서 드로우 콜을 1/3 이하로 줄인다.
+ * 같은 레이아웃/팔레트를 쓰므로 근거리 LOD로 넘어갈 때 형태·색은 그대로고 세부 묘사만 살아난다. */
+
+function drawFlagFar(ctx, x, y, poleH, size, colA, colB, animT, animate, phase) {
+  if (_detailBake) {
+    const pt = bakePoint(ctx, x, y);
+    _detailBake.flags.push({ x: pt.x, y: pt.y, poleH, size: size * 1.02, colA, colB, phase: phase || 0 });
+    return;
+  }
+  ctx.strokeStyle = 'rgba(30,22,16,0.92)';
+  ctx.lineWidth = Math.max(0.024, size * 0.2);
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - poleH); ctx.stroke();
+  const wv = animate ? Math.sin(animT * 5 + phase) * 0.25 : 0.1;
+  const top = y - poleH;
+  ctx.fillStyle = colB;
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.quadraticCurveTo(x + size, top - size * 0.25 + wv * size, x + size * 1.9, top + wv * size * 0.5);
+  ctx.lineTo(x + size * 1.5, top + size * 1.05);
+  ctx.quadraticCurveTo(x + size * 0.7, top + size * 0.8 - wv * size * 0.8, x, top + size * 1.05);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = colA;
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.quadraticCurveTo(x + size * 0.5, top - size * 0.1 + wv * size, x + size, top + wv * size * 0.6);
+  ctx.lineTo(x + size * 0.85, top + size * 0.98);
+  ctx.quadraticCurveTo(x + size * 0.4, top + size * 0.78 - wv * size * 0.6, x, top + size * 1.05);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** 원거리 LOD용 그림자 일괄 배치: 도시의 모든 건물 접지 그림자를 한 path로 */
+function drawDetailShadows(ctx, bs) {
+  ctx.fillStyle = 'rgba(7,11,13,0.28)';
+  ctx.beginPath();
+  for (let k = 0; k < bs.length; k++) {
+    const b = bs[k];
+    let sx; let sy; let rx; let ry;
+    if (b.arch === 'roundhut') { sx = b.x + 0.035; sy = b.y + b.d * 0.14 + b.w * 0.09; rx = b.w * 0.58; ry = b.w * 0.22; }
+    else if (b.arch === 'tent') { sx = b.x + 0.035; sy = b.y + b.d * 0.25; rx = b.w * 0.5; ry = b.d * 0.29; }
+    else if (b.arch === 'obelisk' || b.arch === 'tv') continue;
+    else if (b.arch === 'amphitheater') { sx = b.x + 0.04; sy = b.y + 0.12; rx = b.w * 0.52; ry = b.d * 0.43; }
+    else { sx = b.x + b.skew * 0.35 + b.w * 0.07; sy = b.y + b.d * 0.36; rx = b.w * 0.6; ry = b.d * 0.44; }
+    ctx.moveTo(sx + rx, sy);
+    ctx.ellipse(sx, sy, rx, ry, 0, 0, TAU);
+  }
+  ctx.fill();
+}
+
+/** 원거리 LOD 박스 몸체: 옆면 + 앞면만 (그림자는 drawDetailShadows에서 일괄) */
+function drawWallsFar(ctx, w, d, h, skew, c) {
+  const B = boxGeom(w, d, h, skew);
+  ctx.fillStyle = c.side;
+  if (skew >= 0) pathQuad(ctx, B.frx, B.fry, B.brx, B.bry, B.cx, B.cy, B.bx, B.by);
+  else pathQuad(ctx, B.flx, B.fly, B.blx, B.bly, B.dx, B.dy, B.ax, B.ay);
+  ctx.fill();
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, B.flx, B.fly, B.frx, B.fry, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  return B;
+}
+
+function drawDetailGableFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  const yt = B.ay;
+  // 문 + 창 (한 path)
+  const ww = Math.max(0.078, w * 0.13);
+  const wh = Math.max(0.082, h * 0.21);
+  const wy = yt + h * 0.16;
+  const dw = Math.min(w * 0.2, 0.1);
+  const dh = Math.min(h * 0.52, 0.14);
+  const dx = b.doorOff * w * 0.8 - dw * 0.5;
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  ctx.rect(-w * 0.29 - ww * 0.5, wy, ww, wh);
+  ctx.rect(w * 0.29 - ww * 0.5, wy, ww, wh);
+  if (h > 0.36) {
+    ctx.rect(-w * 0.29 - ww * 0.5, wy + h * 0.36, ww, wh);
+    ctx.rect(w * 0.29 - ww * 0.5, wy + h * 0.36, ww, wh);
+  }
+  ctx.rect(dx, yb - dh, dw, dh);
+  ctx.fill();
+  // 지붕(맞배): 박공 끝 + 앞 경사면
+  const ow = b.style === 'thatch' ? 0.075 : 0.05;
+  const ridgeY = -h - rh;
+  const rlx = -w * 0.5 + skew * 0.5 + ow * 0.15;
+  const rrx = w * 0.5 + skew * 0.5 - ow * 0.15;
+  const eax = -w * 0.5 - ow;
+  const eay = d * 0.5 - h + ow * 0.62;
+  const ebx = w * 0.5 + ow;
+  const eby = eay;
+  ctx.fillStyle = b.gableWall ? c.wall : c.roofDk;
+  if (skew >= 0) pathTri(ctx, ebx, eby, w * 0.5 + skew + ow, -d * 0.5 - h, rrx, ridgeY);
+  else pathTri(ctx, eax, eay, -w * 0.5 + skew - ow, -d * 0.5 - h, rlx, ridgeY);
+  ctx.fill();
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, eax, eay, ebx, eby, rrx, ridgeY, rlx, ridgeY);
+  ctx.fill();
+  if (b.chimney) {
+    ctx.fillStyle = c.side;
+    ctx.fillRect(b.chimX - 0.034, ridgeY + rh * 0.1, 0.068, 0.15);
+  }
+  if (b.banner || b.landmark) drawFlagFar(ctx, rrx - 0.02, ridgeY, 0.26, 0.058, c.acc, c.accLt, animT, animate, b.variant * 0.1);
+}
+
+function drawDetailHipFar(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  const yb = B.fly;
+  // 문 + 창 한 path
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  ctx.rect(-w * 0.34, B.ay + h * 0.24, 0.07, 0.07);
+  ctx.rect(w * 0.22, B.ay + h * 0.24, 0.07, 0.07);
+  ctx.rect(b.doorOff * w * 0.8 - 0.04, yb - Math.min(h * 0.54, 0.14), 0.085, Math.min(h * 0.54, 0.14));
+  ctx.fill();
+  // 우진각 지붕
+  const ow = 0.05;
+  const rh = b.rh;
+  const ridgeY = -h - rh;
+  const cxm = skew * 0.5;
+  const half = Math.max(0.015, w * 0.5 - d * 0.56) - ow * 0.4;
+  const eax = -w * 0.5 - ow;
+  const eay = d * 0.5 - h + ow * 0.62;
+  const ebx = w * 0.5 + ow;
+  ctx.fillStyle = c.roofDk;
+  if (skew >= 0) pathTri(ctx, ebx, eay, w * 0.5 + skew + ow, -d * 0.5 - h, cxm + half, ridgeY);
+  else pathTri(ctx, eax, eay, -w * 0.5 + skew - ow, -d * 0.5 - h, cxm - half, ridgeY);
+  ctx.fill();
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, eax, eay, ebx, eay, cxm + half, ridgeY, cxm - half, ridgeY);
+  ctx.fill();
+}
+
+function drawDetailMudFar(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  // 평지붕
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, B.dx, B.dy, B.cx, B.cy, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  // 문 + 창 한 path
+  const dx = b.doorOff * w * 0.7 - 0.042;
+  const dh = Math.min(h * 0.52, 0.14);
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  ctx.rect(-w * 0.32, B.ay + h * 0.42, 0.07, 0.07);
+  ctx.rect(w * 0.2, B.ay + h * 0.42, 0.07, 0.07);
+  ctx.rect(dx, B.fly - dh, 0.085, dh);
+  ctx.fill();
+  // 천 차양 힌트(문명색)
+  ctx.fillStyle = c.acc;
+  ctx.fillRect(b.doorOff * w * 0.8 - w * 0.1, B.ay + 0.03, w * 0.22, 0.07);
+}
+
+function drawDetailRoundHutFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const h = b.h;
+  const rh = b.rh;
+  const rx = w * 0.5;
+  const ry = w * 0.21;
+  const cy0 = b.d * 0.14;
+  const topY = cy0 - h;
+  // 벽체
+  ctx.fillStyle = c.wall;
+  ctx.beginPath();
+  ctx.moveTo(-rx, topY);
+  ctx.lineTo(-rx, cy0);
+  ctx.ellipse(0, cy0, rx, ry, 0, Math.PI, 0, true);
+  ctx.lineTo(rx, topY);
+  ctx.closePath();
+  ctx.fill();
+  // 문
+  const dh = Math.min(h * 0.66, 0.16);
+  ctx.fillStyle = c.door;
+  ctx.fillRect((b.doorOff || 0) * rx - 0.05, cy0 + ry * 0.42 - dh, 0.1, dh);
+  // 원추 지붕
+  const ex = rx * 1.3;
+  const ey = ry * 1.2;
+  const apexY = topY - rh;
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.moveTo(-ex, topY + 0.012);
+  ctx.lineTo(0.015, apexY);
+  ctx.lineTo(ex, topY + 0.012);
+  ctx.ellipse(0, topY + 0.012, ex, ey, 0, 0, Math.PI, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath();
+  ctx.moveTo(0.015, apexY);
+  ctx.lineTo(ex, topY + 0.012);
+  ctx.ellipse(0, topY + 0.012, ex, ey, 0, 0, Math.PI * 0.5, false);
+  ctx.closePath();
+  ctx.fill();
+  if (b.banner) drawFlagFar(ctx, 0.015, apexY + 0.03, 0.3, 0.062, c.acc, c.accLt, animT, animate, 0.6);
+}
+
+function drawDetailTentFar(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const hw = w * 0.5;
+  const baseY = d * 0.22;
+  const apexY = -h - rh + 0.04;
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.moveTo(-hw, baseY);
+  ctx.lineTo(0, apexY);
+  ctx.lineTo(hw * 0.86, baseY);
+  ctx.quadraticCurveTo(0, baseY + d * 0.22, -hw, baseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  pathTri(ctx, 0.04, apexY, hw * 0.9, baseY - 0.01, -0.02, baseY + d * 0.2);
+  ctx.fill();
+  ctx.fillStyle = c.acc;
+  const ty = lerp(apexY, baseY, 0.44);
+  pathQuad(ctx, -hw * 0.4, ty + 0.02, hw * 0.36, ty + 0.02, hw * 0.34, ty - 0.045, -hw * 0.4, ty - 0.04);
+  ctx.fill();
+  ctx.fillStyle = c.door;
+  pathTri(ctx, -hw * 0.22, baseY + 0.016, hw * 0.18, baseY, 0, apexY + (baseY - apexY) * 0.42);
+  ctx.fill();
+}
+
+function drawDetailObeliskFar(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const h = b.h;
+  const d = b.d;
+  const bw = w * 0.5;
+  const tw = w * 0.27;
+  const baseY = d * 0.3;
+  const topY = -h * 0.84;
+  ctx.fillStyle = c.wall;
+  ctx.beginPath();
+  ctx.rect(-bw * 1.3, baseY - 0.16, bw * 2.6, 0.16);
+  ctx.fill();
+  ctx.fillStyle = c.trim;
+  ctx.fillRect(-bw * 1.35, baseY - 0.17, bw * 2.7, 0.03);
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, bw * 0.25, baseY - 0.16, bw, baseY - 0.16, tw, topY, tw * 0.25, topY);
+  ctx.fill();
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, -bw, baseY - 0.16, bw * 0.3, baseY - 0.16, tw, topY, -tw, topY);
+  ctx.fill();
+  ctx.fillStyle = '#e6c672';
+  pathTri(ctx, -tw * 1.08, topY + 0.004, tw * 1.08, topY + 0.004, 0.008, topY - 0.15);
+  ctx.fill();
+}
+
+function drawDetailFlatFar(ctx, b) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  const yt = B.ay;
+  // 평지붕
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, B.dx, B.dy, B.cx, B.cy, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  ctx.fillStyle = c.roofLt;
+  ctx.fillRect(-w * 0.5, yt - 0.024, w, 0.036);
+  // 창: 어두운 창 한 path + 불 켜진 창 한 path
+  const floors = b.floors || 5;
+  const cols = b.cols || 3;
+  const padX = w * 0.14;
+  const padTop = Math.max(0.05, h * 0.08);
+  const padBot = Math.min(h * 0.14, 0.13);
+  const gh = (h - padTop - padBot) / floors;
+  const gw = (w - padX * 2) / cols;
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  if (b.band) {
+    for (let f = 0; f < floors; f++) ctx.rect(-w * 0.5 + padX * 0.6, yt + padTop + f * gh + gh * 0.2, w - padX * 1.2, gh * 0.54);
+  } else {
+    for (let f = 0; f < floors; f++) {
+      const y = yt + padTop + f * gh + gh * 0.16;
+      for (let k = 0; k < cols; k++) ctx.rect(-w * 0.5 + padX + k * gw + gw * 0.16, y, gw * 0.68, gh * 0.6);
+    }
+  }
+  ctx.fill();
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  if (b.band) {
+    const bw = w - padX * 1.2;
+    for (let f = 0; f < floors; f++) {
+      for (let k = 0; k < cols; k++) {
+        if ((f * 5 + k * 11 + b.litSeed) % 23 >= b.litCut) continue;
+        ctx.rect(-w * 0.5 + padX * 0.6 + (k + 0.12) * (bw / cols), yt + padTop + f * gh + gh * 0.25, (bw / cols) * 0.74, gh * 0.44);
+      }
+    }
+  } else {
+    for (let f = 0; f < floors; f++) {
+      const y = yt + padTop + f * gh + gh * 0.16;
+      for (let k = 0; k < cols; k++) {
+        if ((f * 5 + k * 17 + b.litSeed * 3) % 29 < b.litCut) ctx.rect(-w * 0.5 + padX + k * gw + gw * 0.16, y, gw * 0.68, gh * 0.6);
+      }
+    }
+  }
+  ctx.fill();
+  if (b.band) {
+    ctx.fillStyle = c.acc;
+    ctx.fillRect(-w * 0.5, yt + 0.006, w, Math.max(0.036, h * 0.04));
+  }
+  // 현관
+  const dw = Math.min(w * 0.3, 0.15);
+  const dh = Math.min(0.14, h * 0.24);
+  ctx.fillStyle = c.door;
+  ctx.fillRect(-dw * 0.5, B.fly - dh, dw, dh);
+  // 옥상 설비
+  ctx.fillStyle = c.wall;
+  ctx.fillRect(skew * 0.3 + w * 0.06 - 0.085, -h - 0.1, 0.17, 0.085);
+}
+
+function drawDetailGlassFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  const yt = B.ay;
+  const floors = b.floors || 9;
+  const cols = b.cols || 4;
+  const padX = w * 0.1;
+  const padBot = Math.min(0.16, h * 0.16);
+  const gw = (w - padX * 2) / cols;
+  // 반사 띠 + 불 켜진 창 (2 path)
+  ctx.fillStyle = c.glass;
+  ctx.beginPath();
+  ctx.rect(-w * 0.5 + padX + gw * 0.92, yt + 0.05, gw * 0.9, h - 0.05 - padBot);
+  ctx.rect(-w * 0.5 + padX + gw * (cols - 1.35), yt + 0.05, gw * 0.55, h - 0.05 - padBot);
+  ctx.fill();
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  const gh = (h - 0.05 - padBot) / floors;
+  for (let f = 0; f < floors; f++) {
+    for (let k = 0; k < cols; k++) {
+      if ((f * 7 + k * 13 + b.litSeed * 5) % 31 >= b.litCut) continue;
+      ctx.rect(-w * 0.5 + padX + k * gw + 0.012, yt + 0.05 + f * gh + 0.014, gw - 0.024, gh - 0.03);
+    }
+  }
+  ctx.fill();
+  // 옆면 밝은 유리 한 줄
+  sideQuad(ctx, w, d, h, skew, 0.14, 0.5, 0.08, 0.86, c.side);
+  // 크라운 + 옥상
+  ctx.fillStyle = c.acc;
+  ctx.fillRect(-w * 0.5, yt - 0.004, w, Math.max(0.04, h * 0.034));
+  ctx.fillStyle = c.roof;
+  pathQuad(ctx, B.dx, B.dy, B.cx, B.cy, B.bx, B.by, B.ax, B.ay);
+  ctx.fill();
+  // 현관
+  const dw = Math.min(w * 0.4, 0.2);
+  const dh = Math.min(0.15, h * 0.15);
+  ctx.fillStyle = c.door;
+  ctx.fillRect(-dw * 0.5, B.fly - dh, dw, dh);
+  // 안테나 + 장애등
+  const mx = skew * 0.5;
+  ctx.strokeStyle = c.roofLine;
+  ctx.lineWidth = 0.03;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(mx, -h); ctx.lineTo(mx, -h - 0.18); ctx.stroke();
+  ctx.fillStyle = (animate ? Math.sin(animT * 2.6 + b.variant) > -0.3 : true) ? '#e8604f' : '#8a3f37';
+  ctx.beginPath(); ctx.arc(mx, -h - 0.19, 0.03, 0, TAU); ctx.fill();
+}
+
+function drawDetailColumnedFar(ctx, b, animT, animate, fine) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const colN = b.cols || 4;
+  // 기단
+  ctx.save();
+  ctx.translate(0, d * 0.12);
+  const Bp = drawWallsFar(ctx, w * 1.02, d * 0.8, 0.1, 0.02, c);
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, Bp.dx, Bp.dy, Bp.cx, Bp.cy, Bp.bx, Bp.by, Bp.ax, Bp.ay);
+  ctx.fill();
+  ctx.restore();
+  // 셀라 + 지붕
+  const cw = w * 0.68;
+  const cd = d * 0.46;
+  const ch = h * 0.74;
+  ctx.save();
+  ctx.translate(0, -d * 0.1);
+  drawWallsFar(ctx, cw, cd, ch, w * 0.035, c);
+  ctx.fillStyle = c.roofDk;
+  pathQuad(ctx, -cw * 0.5, cd * 0.5 - ch + 0.001, cw * 0.5, cd * 0.5 - ch + 0.001, cw * 0.5 + w * 0.035, -cd * 0.5 - ch, -cw * 0.5 + w * 0.035, -cd * 0.5 - ch);
+  ctx.fill();
+  ctx.restore();
+  // 열주(한 path) + 엔타블러처 + 박공
+  const colTop = d * 0.27 - h * 0.94;
+  const colBot = d * 0.31;
+  const span = w * 0.43;
+  const cwCol = Math.min(0.07, (w * 0.9) / colN * 0.46);
+  ctx.fillStyle = c.trim;
+  ctx.beginPath();
+  for (let k = 0; k < colN; k++) {
+    const cx0 = -span + (k / (colN - 1)) * span * 2;
+    ctx.rect(cx0 - cwCol * 0.5, colTop, cwCol, colBot - colTop);
+  }
+  ctx.fill();
+  const entY = colTop - 0.085;
+  ctx.fillStyle = c.wall;
+  ctx.fillRect(-w * 0.5, entY, w, 0.075);
+  ctx.fillStyle = c.acc;
+  ctx.fillRect(-w * 0.5, entY + 0.012, w, 0.022);
+  if (b.dome) {
+    const baseY = entY - 0.01;
+    ctx.fillStyle = c.roof;
+    ctx.beginPath();
+    ctx.ellipse(0, baseY - 0.04, w * 0.2, rh * 1.05, 0, Math.PI, 0, false);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = c.wall;
+    ctx.fillRect(-w * 0.17, baseY - 0.05, w * 0.34, 0.06);
+    drawFlagFar(ctx, 0, baseY - 0.1 - rh * 0.95, 0.22, 0.05, c.acc, c.accLt, animT, animate, 0.9);
+  } else {
+    const apexY = entY - rh * 1.05;
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, -w * 0.52, entY + 0.01, w * 0.52, entY + 0.01, 0, apexY);
+    ctx.fill();
+    ctx.fillStyle = c.acc;
+    pathTri(ctx, -w * 0.3, entY - 0.004, w * 0.3, entY - 0.004, 0, entY - rh * 0.62);
+    ctx.fill();
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(0, apexY, 0.05, 0, TAU); ctx.fill();
+    if (b.landmark) drawFlagFar(ctx, 0, apexY - 0.02, 0.24, 0.052, c.acc, c.accLt, animT, animate, 0.3);
+  }
+}
+
+function drawDetailDomeFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const colN = b.cols || 4;
+  const B = drawWallsFar(ctx, w, d, h, 0, c);
+  // 열주(한 path) + 문
+  const span = w * 0.3;
+  const colTop = B.fly - h * 0.92;
+  const cwCol = Math.min(0.064, (span * 2) / colN * 0.44);
+  ctx.fillStyle = c.door;
+  ctx.fillRect(-w * 0.09, B.fly - h * 0.68, w * 0.18, h * 0.68);
+  ctx.fillStyle = c.trim;
+  ctx.beginPath();
+  for (let k = 0; k < colN; k++) {
+    const cx0 = -span + (k / (colN - 1)) * span * 2;
+    ctx.rect(cx0 - cwCol * 0.5, colTop, cwCol, B.fly - colTop);
+  }
+  ctx.fill();
+  // 엔타블러처 + 박공
+  const entY = colTop - 0.075;
+  ctx.fillStyle = c.wall;
+  ctx.fillRect(-w * 0.4, entY, w * 0.8, 0.068);
+  ctx.fillStyle = c.acc;
+  ctx.fillRect(-w * 0.4, entY + 0.014, w * 0.8, 0.02);
+  ctx.fillStyle = c.roof;
+  pathTri(ctx, -w * 0.42, entY + 0.004, w * 0.42, entY + 0.004, 0, entY - 0.13);
+  ctx.fill();
+  // 드럼 + 돔
+  const drumW = w * 0.46;
+  const drumH = 0.17;
+  const drumTop = -h - drumH;
+  ctx.fillStyle = c.wall;
+  ctx.fillRect(-drumW * 0.5, drumTop, drumW, drumH + 0.01);
+  ctx.fillStyle = c.trim;
+  ctx.fillRect(-drumW * 0.56, drumTop - 0.03, drumW * 1.12, 0.04);
+  const dcy = drumTop - 0.03;
+  const drx = w * 0.31;
+  const dry = rh + 0.14;
+  ctx.fillStyle = c.roof;
+  ctx.beginPath();
+  ctx.ellipse(0, dcy, drx, dry, 0, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath();
+  ctx.ellipse(0, dcy, drx, dry, 0, Math.PI * 1.6, 0, false);
+  ctx.lineTo(drx, dcy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.accLt;
+  ctx.beginPath(); ctx.arc(0, dcy - dry - 0.06, 0.05, 0, TAU); ctx.fill();
+  drawFlagFar(ctx, 0, dcy - dry - 0.08, 0.28, 0.058, c.acc, c.accLt, animT, animate, 0.2);
+}
+
+function drawDetailTowerFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const skew = b.skew;
+  const B = drawWallsFar(ctx, w, d, h, skew, c);
+  if (b.clock) {
+    const cy0 = B.ay + h * 0.15;
+    const cr = Math.min(w * 0.3, 0.1);
+    ctx.fillStyle = c.trim; ctx.beginPath(); ctx.arc(0, cy0, cr * 1.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#f5eedb'; ctx.beginPath(); ctx.arc(0, cy0, cr, 0, TAU); ctx.fill();
+    ctx.fillStyle = c.lit;
+    ctx.fillRect(-w * 0.22, B.ay + h * 0.4 + h * 0.03, w * 0.18, h * 0.14);
+    ctx.fillStyle = c.door;
+    ctx.fillRect(-w * 0.17, B.fly - 0.135, w * 0.34, 0.135);
+  } else {
+    ctx.fillStyle = c.win;
+    ctx.beginPath();
+    ctx.rect(-w * 0.13, B.ay + h * 0.24, w * 0.26, h * 0.13);
+    ctx.rect(-w * 0.13, B.ay + h * 0.52, w * 0.26, h * 0.13);
+    ctx.rect(-w * 0.17, B.fly - 0.13, w * 0.34, 0.13);
+    ctx.fill();
+  }
+  const topY = -h;
+  if (b.crenel) {
+    ctx.fillStyle = c.wall;
+    ctx.fillRect(-w * 0.58, B.ay - 0.08, w * 1.16, 0.1);
+    ctx.fillStyle = c.roofDk;
+    ctx.fillRect(-w * 0.55, B.ay - 0.12, w * 0.24, 0.06);
+    ctx.fillRect(w * 0.31, B.ay - 0.12, w * 0.24, 0.06);
+    drawFlagFar(ctx, skew * 0.5, B.ay - 0.1, 0.3, 0.06, c.acc, c.accLt, animT, animate, 1.1);
+  } else {
+    ctx.fillStyle = c.trim;
+    ctx.fillRect(-w * 0.6, topY - 0.05, w * 1.2, 0.055);
+    const apexY = topY - rh * 1.34;
+    const ex = w * 0.6;
+    const cx0 = skew * 0.5;
+    ctx.fillStyle = c.roof;
+    pathTri(ctx, cx0 - ex, topY - 0.02, cx0 + skew * 0.2, topY - 0.02 - d * 0.08, cx0, apexY);
+    ctx.fill();
+    ctx.fillStyle = c.roofDk;
+    pathTri(ctx, cx0 + skew * 0.2, topY - 0.02 - d * 0.08, cx0 + ex, topY - 0.02, cx0, apexY);
+    ctx.fill();
+    ctx.fillStyle = c.accLt;
+    ctx.beginPath(); ctx.arc(cx0, apexY, 0.04, 0, TAU); ctx.fill();
+    drawFlagFar(ctx, cx0, apexY - 0.03, 0.2, 0.05, c.acc, c.accLt, animT, animate, 0.5);
+  }
+}
+
+function drawDetailFactoryFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  const rh = b.rh;
+  const B = drawWallsFar(ctx, w, d, h, 0, c);
+  // 창(한 path) + 문
+  const ww = w * 0.1;
+  const wh = h * 0.48;
+  const wy = B.ay + h * 0.15;
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) ctx.rect([-0.39, -0.25, 0.25, 0.39][k] * w - ww * 0.5, wy, ww, wh);
+  ctx.fill();
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  for (let k = 0; k < 4; k++) if (((k * 13 + b.litSeed * 3) % 29) < b.litCut + 5) ctx.rect([-0.39, -0.25, 0.25, 0.39][k] * w - ww * 0.5, wy, ww, wh);
+  ctx.fill();
+  const dw = w * 0.15;
+  const dh = h * 0.78;
+  ctx.fillStyle = c.door;
+  ctx.fillRect(-dw * 0.5, B.fly - dh, dw, dh);
+  // 톱니지붕: 어두운 경사(한 path) + 유리면(한 path)
+  ctx.fillStyle = c.roofDk;
+  ctx.beginPath();
+  const nT = 3;
+  const span = w * 0.9;
+  const x0 = -span * 0.5;
+  const tw = span / nT;
+  for (let k = 0; k < nT; k++) {
+    const sx0 = x0 + k * tw;
+    ctx.moveTo(sx0, -h + 0.012);
+    ctx.lineTo(sx0 + tw * 0.9, -h - rh);
+    ctx.lineTo(sx0 + tw - 0.012, -h + 0.012);
+  }
+  ctx.fill();
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  for (let k = 0; k < nT; k++) ctx.rect(x0 + k * tw + tw - 0.07, -h - rh * 0.86, 0.05, rh * 0.82);
+  ctx.fill();
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  for (let k = 0; k < nT; k++) {
+    if (((k * 7 + b.litSeed) % 23) < b.litCut + 4) ctx.rect(x0 + k * tw + tw - 0.07, -h - rh * 0.86, 0.05, rh * 0.82);
+  }
+  ctx.fill();
+  // 굴뚝
+  if (b.stacks) {
+    for (let k = 0; k < b.stacks.length; k++) {
+      const st = b.stacks[k];
+      ctx.fillStyle = c.wall;
+      pathQuad(ctx, st.x - st.w * 0.5, st.yBase, st.x + st.w * 0.5, st.yBase, st.x + st.w * 0.36, st.yTop, st.x - st.w * 0.36, st.yTop);
+      ctx.fill();
+      ctx.fillStyle = c.roofDk;
+      ctx.fillRect(st.x - st.w * 0.42, st.yTop - 0.014, st.w * 0.84, 0.05);
+    }
+  }
+}
+
+function drawDetailTvFar(ctx, b, animT, animate) {
+  const c = b.c;
+  const w = b.w;
+  const d = b.d;
+  const h = b.h;
+  // 기단 로비
+  const pw = w * 0.82;
+  const pd = d * 0.66;
+  const ph = 0.17;
+  ctx.save();
+  ctx.translate(0, d * 0.05);
+  const B = drawWallsFar(ctx, pw, pd, ph, 0, c);
+  ctx.fillStyle = c.acc;
+  ctx.fillRect(-pw * 0.5, B.ay + 0.005, pw, 0.026);
+  ctx.fillStyle = c.win;
+  ctx.beginPath();
+  ctx.rect(-pw * 0.39, B.ay + 0.045, pw * 0.3, ph * 0.46);
+  ctx.rect(pw * 0.09, B.ay + 0.045, pw * 0.3, ph * 0.46);
+  ctx.fill();
+  ctx.restore();
+  // 샤프트
+  const baseY = -ph + d * 0.02;
+  const topY = -h;
+  const hwB = 0.07;
+  const hwT = 0.026;
+  ctx.fillStyle = c.wall;
+  pathQuad(ctx, -hwB, baseY, hwB, baseY, hwT, topY, -hwT, topY);
+  ctx.fill();
+  ctx.fillStyle = c.side;
+  pathQuad(ctx, hwB * 0.25, baseY, hwB, baseY, hwT, topY, hwT * 0.25, topY);
+  ctx.fill();
+  // 문명색 고리
+  ctx.fillStyle = c.acc;
+  const r1 = lerp(baseY, topY, 0.34);
+  const r2 = lerp(baseY, topY, 0.56);
+  pathQuad(ctx, -0.056, r1, 0.056, r1, 0.05, r1 - 0.055, -0.05, r1 - 0.055);
+  ctx.fill();
+  pathQuad(ctx, -0.046, r2, 0.046, r2, 0.042, r2 - 0.048, -0.042, r2 - 0.048);
+  ctx.fill();
+  // 전망대 포드
+  const podY = lerp(baseY, topY, 0.73);
+  ctx.fillStyle = c.acc;
+  ctx.beginPath(); ctx.ellipse(0, podY + 0.03, 0.25, 0.1, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.wall;
+  ctx.beginPath(); ctx.ellipse(0, podY, 0.245, 0.1, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.win;
+  ctx.beginPath(); ctx.ellipse(0, podY - 0.01, 0.21, 0.058, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = c.lit;
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    if ((k * 5 + b.litSeed) % 23 >= b.litCut + 6) continue;
+    ctx.rect(-0.17 + k * 0.06, podY - 0.04, 0.042, 0.03);
+  }
+  ctx.fill();
+  // 안테나 + 장애등
+  ctx.strokeStyle = c.roofLine;
+  ctx.lineWidth = 0.034;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, podY - 0.05); ctx.lineTo(0, -h - 0.33); ctx.stroke();
+  ctx.fillStyle = (animate ? Math.sin(animT * 2.8 + b.variant) > -0.25 : true) ? '#ff6a55' : '#8f3b32';
+  ctx.beginPath(); ctx.arc(0, -h - 0.345, 0.04, 0, TAU); ctx.fill();
+}
+
+/** 원거리 LOD 디스패처: 흔한 아키타입은 간략 드로잉, 희귀 복합 건물은 기존 드로잉(세부 생략) 재사용 */
+function drawDetailBuildingFar(ctx, b, animT, animate) {
+  ctx.translate(b.x, b.y);
+  switch (b.arch) {
+    case 'gable': drawDetailGableFar(ctx, b, animT, animate); break;
+    case 'hip': drawDetailHipFar(ctx, b); break;
+    case 'mud': drawDetailMudFar(ctx, b); break;
+    case 'roundhut': drawDetailRoundHutFar(ctx, b, animT, animate); break;
+    case 'tent': drawDetailTentFar(ctx, b); break;
+    case 'flat': drawDetailFlatFar(ctx, b); break;
+    case 'glass': drawDetailGlassFar(ctx, b, animT, animate); break;
+    case 'columned': drawDetailColumnedFar(ctx, b, animT, animate, false); break;
+    case 'dome': drawDetailDomeFar(ctx, b, animT, animate); break;
+    case 'tower': drawDetailTowerFar(ctx, b, animT, animate); break;
+    case 'factory': drawDetailFactoryFar(ctx, b, animT, animate); break;
+    case 'tv': drawDetailTvFar(ctx, b, animT, animate); break;
+    case 'obelisk': drawDetailObeliskFar(ctx, b); break;
+    case 'church': drawDetailChurch(ctx, b, animT, animate, false); break;
+    case 'castle': drawDetailCastle(ctx, b, animT, animate, false); break;
+    case 'station': drawDetailStation(ctx, b, animT, animate, false); break;
+    case 'windmill': drawDetailWindmill(ctx, b, animT, animate, false); break;
+    case 'amphitheater': drawDetailAmphitheater(ctx, b, animT, animate, false); break;
+    default: break;
+  }
+  ctx.translate(-b.x, -b.y);
+}
+
+/* ============================================================================
+ * 9.1 정착지 지면 레이어: 밭·길·성벽·광장·항구·소품
+ * ========================================================================== */
+
+/** 줄무늬 밭(2~4개): 밭둑 + 이랑 + 작물 색 + (근거리) 울타리 기둥. 이랑은 한 path로 배치. */
+function drawDetailFields(ctx, fields, fine) {
+  ctx.lineCap = 'butt';
+  for (let k = 0; k < fields.length; k++) {
+    const f = fields[k];
+    const cs = Math.cos(f.rot);
+    const sn = Math.sin(f.rot);
+    const hw = f.w * 0.5;
+    const hh = f.h * 0.5;
+    const x = f.x;
+    const y = f.y;
+    // 밭둑(약간 확장한 어두운 사각형)
+    const ehw = hw + 0.045;
+    const ehh = hh + 0.045;
+    ctx.fillStyle = 'rgba(86,72,50,0.55)';
+    pathQuad(ctx,
+      x - ehw * cs + ehh * sn, y - ehw * sn - ehh * cs,
+      x + ehw * cs + ehh * sn, y + ehw * sn - ehh * cs,
+      x + ehw * cs - ehh * sn, y + ehw * sn + ehh * cs,
+      x - ehw * cs - ehh * sn, y - ehw * sn + ehh * cs);
+    ctx.fill();
+    // 밭 바탕
+    ctx.fillStyle = f.base;
+    pathQuad(ctx,
+      x - hw * cs + hh * sn, y - hw * sn - hh * cs,
+      x + hw * cs + hh * sn, y + hw * sn - hh * cs,
+      x + hw * cs - hh * sn, y + hw * sn + hh * cs,
+      x - hw * cs - hh * sn, y - hw * sn + hh * cs);
+    ctx.fill();
+    // 이랑(교차 줄무늬 밴드) — 한 path에 모아 한 번에 채움
+    const rows = f.rows;
+    const rowH = f.h / rows;
+    const ix = hw * 0.9;
+    ctx.fillStyle = f.stripe;
+    ctx.beginPath();
+    for (let r = 0; r < rows; r++) {
+      const ya = -hh + (r + 0.22) * rowH;
+      const yb = -hh + (r + 0.74) * rowH;
+      ctx.moveTo(x - ix * cs + ya * sn, y - ix * sn - ya * cs);
+      ctx.lineTo(x + ix * cs + ya * sn, y + ix * sn - ya * cs);
+      ctx.lineTo(x + ix * cs + yb * sn, y + ix * sn - yb * cs);
+      ctx.lineTo(x - ix * cs + yb * sn, y - ix * sn - yb * cs);
+      ctx.closePath();
+    }
+    ctx.fill();
+    if (!fine) continue;
+    // 밝은 마루 하이라이트
+    ctx.strokeStyle = f.edge;
+    ctx.lineWidth = 0.028;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let r = 0; r < rows; r++) {
+      const ya = -hh + (r + 0.08) * rowH;
+      ctx.moveTo(x - ix * 0.9 * cs + ya * sn, y - ix * 0.9 * sn - ya * cs);
+      ctx.lineTo(x + ix * 0.9 * cs + ya * sn, y + ix * 0.9 * sn - ya * cs);
+    }
+    ctx.stroke();
+    // 울타리(기둥 + 가로대)
+    if (f.fence) {
+      const ax = hw * 0.86;
+      ctx.strokeStyle = 'rgba(96,74,48,0.8)';
+      ctx.lineWidth = 0.03;
+      ctx.beginPath();
+      for (let s = -1; s <= 1; s += 2) {
+        const ly = s * (hh + 0.035);
+        ctx.moveTo(x - ax * cs - ly * sn, y - ax * sn + ly * cs);
+        ctx.lineTo(x + ax * cs - ly * sn, y + ax * sn + ly * cs);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#8a6a44';
+      ctx.beginPath();
+      for (let s = -1; s <= 1; s += 2) {
+        const ly = s * (hh + 0.035);
+        for (let p = -1; p <= 1; p++) {
+          const lx = p * hw * 0.76;
+          const px = x + lx * cs - ly * sn;
+          const py = y + lx * sn + ly * cs;
+          ctx.rect(px - 0.02, py - 0.055, 0.04, 0.075);
+        }
+      }
+      ctx.fill();
+    }
+  }
+}
+
+/** 마을 길: 흙길(0) / 아스팔트(1) / 자갈·포석(2) */
+function drawDetailRoads(ctx, roads, fine) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // 종류별로 한 path에 모아 strokes (도시당 2~4회 스트로크): 0 흙길, 1 아스팔트, 2 자갈·포석
+  for (let kind = 0; kind < 3; kind++) {
+    let any = false;
+    let maxW = 0;
+    for (let k = 0; k < roads.length; k++) {
+      if (roads[k].kind !== kind) continue;
+      any = true;
+      if (roads[k].w > maxW) maxW = roads[k].w;
+    }
+    if (!any) continue;
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      for (let k = 0; k < roads.length; k++) {
+        const r = roads[k];
+        if (r.kind !== kind) continue;
+        const pts = r.pts;
+        ctx.moveTo(pts[0], pts[1]);
+        if (pts.length === 6) ctx.quadraticCurveTo(pts[2], pts[3], pts[4], pts[5]);
+        else ctx.lineTo(pts[2], pts[3]);
+      }
+      if (kind === 1) {
+        if (pass === 0) { ctx.strokeStyle = 'rgba(54,58,62,0.7)'; ctx.lineWidth = maxW + 0.035; }
+        else { ctx.strokeStyle = 'rgba(110,114,118,0.86)'; ctx.lineWidth = maxW; }
+      } else if (kind === 2) {
+        if (pass === 0) { ctx.strokeStyle = 'rgba(82,70,54,0.58)'; ctx.lineWidth = maxW + 0.032; }
+        else { ctx.strokeStyle = 'rgba(188,172,144,0.9)'; ctx.lineWidth = maxW * 0.84; }
+      } else {
+        if (pass === 0) { ctx.strokeStyle = 'rgba(96,76,50,0.52)'; ctx.lineWidth = maxW + 0.035; }
+        else { ctx.strokeStyle = 'rgba(192,164,120,0.93)'; ctx.lineWidth = maxW * 0.84; }
+      }
+      ctx.stroke();
+    }
+  }
+  // 아스팔트 중앙 점선 (근거리)
+  if (fine) {
+    ctx.strokeStyle = 'rgba(234,228,206,0.55)';
+    ctx.lineWidth = 0.024;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    for (let k = 0; k < roads.length; k++) {
+      const r = roads[k];
+      if (r.kind !== 1) continue;
+      const pts = r.pts;
+      const ax = pts[0];
+      const ay = pts[1];
+      const bx = pts[pts.length - 2];
+      const by = pts[pts.length - 1];
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 0.3) continue;
+      const ux = (bx - ax) / len;
+      const uy = (by - ay) / len;
+      for (let s = 0.24; s < len - 0.14; s += 0.2) {
+        ctx.moveTo(ax + ux * s, ay + uy * s);
+        ctx.lineTo(ax + ux * Math.min(len - 0.08, s + 0.09), ay + uy * Math.min(len - 0.08, s + 0.09));
+      }
+    }
+    ctx.stroke();
+  }
+}
+
+/** 성벽/목책 링 + 총안 + 성문 양쪽 망루 (배치 시 계산한 세그먼트만 사용) */
+function drawDetailWalls(ctx, walls, far) {
+  const cols = walls.cols;
+  const segs = walls.segs;
+  const st = walls.style;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // 바깥 어두운 테두리
+  ctx.strokeStyle = cols.dk;
+  ctx.lineWidth = st === 0 ? 0.095 : 0.15;
+  ctx.beginPath();
+  for (let k = 0; k < segs.length; k += 4) { ctx.moveTo(segs[k], segs[k + 1]); ctx.lineTo(segs[k + 2], segs[k + 3]); }
+  ctx.stroke();
+  // 본체
+  ctx.strokeStyle = cols.base;
+  ctx.lineWidth = st === 0 ? 0.062 : 0.1;
+  ctx.beginPath();
+  for (let k = 0; k < segs.length; k += 4) { ctx.moveTo(segs[k], segs[k + 1]); ctx.lineTo(segs[k + 2], segs[k + 3]); }
+  ctx.stroke();
+  // 윗면 하이라이트
+  ctx.strokeStyle = cols.lt;
+  ctx.lineWidth = st === 0 ? 0.022 : 0.03;
+  ctx.beginPath();
+  for (let k = 0; k < segs.length; k += 4) { ctx.moveTo(segs[k], segs[k + 1] - 0.024); ctx.lineTo(segs[k + 2], segs[k + 3] - 0.024); }
+  ctx.stroke();
+  // 목책: 말뚝 사이 어두운 홈
+  if (st === 0) {
+    ctx.strokeStyle = cols.dk;
+    ctx.lineWidth = 0.026;
+    ctx.beginPath();
+    for (let k = 0; k < segs.length; k += 8) {
+      const mx = (segs[k] + segs[k + 2]) * 0.5;
+      const my = (segs[k + 1] + segs[k + 3]) * 0.5;
+      ctx.moveTo(mx, my - 0.04); ctx.lineTo(mx, my + 0.03);
+    }
+    ctx.stroke();
+  }
+  // 총안(석조/중세)
+  if (walls.crenels.length) {
+    ctx.fillStyle = cols.lt;
+    ctx.beginPath();
+    for (let k = 0; k < walls.crenels.length; k += 8) {
+      ctx.moveTo(walls.crenels[k], walls.crenels[k + 1]);
+      ctx.lineTo(walls.crenels[k + 2], walls.crenels[k + 3]);
+      ctx.lineTo(walls.crenels[k + 4], walls.crenels[k + 5]);
+      ctx.lineTo(walls.crenels[k + 6], walls.crenels[k + 7]);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+  // 성문 양쪽 망루
+  if (far) {
+    // 원거리 LOD: 망루를 작은 사각 실루엣으로 일괄 배치 (드로우 콜 절감)
+    ctx.fillStyle = cols.postDk;
+    ctx.beginPath();
+    for (let k = 0; k < walls.posts.length; k += 2) ctx.rect(walls.posts[k] - 0.095, walls.posts[k + 1] - 0.21, 0.21, 0.31);
+    ctx.fill();
+    ctx.fillStyle = cols.roof;
+    ctx.beginPath();
+    for (let k = 0; k < walls.posts.length; k += 2) ctx.rect(walls.posts[k] - 0.085, walls.posts[k + 1] - 0.35, 0.18, 0.17);
+    ctx.fill();
+    return;
+  }
+  const pal = { wall: cols.post, side: cols.postDk, shade: 'rgba(10,14,18,0.2)' };
+  for (let k = 0; k < walls.posts.length; k += 2) {
+    ctx.save();
+    ctx.translate(walls.posts[k], walls.posts[k + 1]);
+    const B = drawBoxWalls(ctx, 0.15, 0.13, 0.19, 0.02, pal);
+    if (st === 2) {
+      ctx.fillStyle = cols.postDk;
+      pathTri(ctx, -0.095, B.ay + 0.01, 0.105, B.by + 0.01, 0.02, B.ay - 0.13); ctx.fill();
+      ctx.fillStyle = cols.roof;
+      pathTri(ctx, 0.0, B.by + 0.006, 0.105, B.by + 0.01, 0.02, B.ay - 0.13); ctx.fill();
+    } else {
+      ctx.fillStyle = cols.roof;
+      pathRect(ctx, -0.095, B.ay - 0.05, 0.19, 0.06); ctx.fill();
+      ctx.fillStyle = cols.roofLt;
+      pathRect(ctx, -0.095, B.ay - 0.056, 0.19, 0.018); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+/** 중심 광장(시대별 포장 패턴). 도시 마커가 그 위에 중심 문장처럼 얹힌다. */
+function drawDetailPlaza(ctx, plaza) {
+  const r = plaza.r;
+  const x = plaza.x;
+  const y = plaza.y;
+  ctx.fillStyle = plaza.fill;
+  ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.78, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = plaza.rim;
+  ctx.lineWidth = 0.03;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.strokeStyle = plaza.inner;
+  ctx.lineWidth = 0.022;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 0.68, r * 0.52, 0, 0, TAU);
+  if (plaza.style === 3) {
+    // 현대: 십자 줄눈
+    ctx.moveTo(x - r * 0.88, y); ctx.lineTo(x + r * 0.88, y);
+    ctx.moveTo(x, y - r * 0.7); ctx.lineTo(x, y + r * 0.7);
+  } else if (plaza.style === 0) {
+    // 흙 광장: 조약돌 점
+    ctx.moveTo(x - r * 0.3 + 0.024, y - r * 0.1);
+    ctx.arc(x - r * 0.3, y - r * 0.1, 0.024, 0, TAU);
+    ctx.moveTo(x + r * 0.32 + 0.02, y + r * 0.12);
+    ctx.arc(x + r * 0.32, y + r * 0.12, 0.02, 0, TAU);
+  } else {
+    // 조약돌: 4갈래 방사선
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI * 0.5 + 0.42;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * r * 0.66, y + Math.sin(a) * r * 0.5);
+    }
+  }
+  ctx.stroke();
+}
+
+/** 항구 라이브 요소(잔물결 + 배): 스프라이트 캐시 모드에서도 배 흔들림/뱃사공/증기를 살리기 위해 분리 */
+function drawDetailHarborLive(ctx, hb, layout, animT, animate, fine, showPeople) {
+  const colCss = layout.colCss;
+  const era = layout.era;
+  // 잔물결
+  ctx.strokeStyle = 'rgba(196,230,240,0.36)';
+  ctx.lineWidth = 0.026;
+  ctx.lineCap = 'round';
+  const rp = animate ? Math.sin(animT * 1.6 + hb.boatX * 2.3) * 0.014 : 0;
+  ctx.beginPath();
+  ctx.ellipse(hb.boatX + 0.05, hb.boatY + 0.11 + rp, 0.34, 0.115, 0, 0.2, Math.PI - 0.2);
+  ctx.stroke();
+  const bob = animate ? Math.sin(animT * 1.25 + hb.boatX * 3.1) * 0.018 : 0;
+  const tilt = animate ? Math.sin(animT * 1.05 + 0.7 + hb.boatY) * 0.05 : 0;
+  if (fine) drawDetailBoat(ctx, hb.boatX, hb.boatY + bob, hb.boatAng, tilt, era, colCss, animT, animate, showPeople);
+  else drawDetailBoatFar(ctx, hb.boatX, hb.boatY + bob, hb.boatAng, tilt, era, colCss, animT, animate);
+}
+
+/** 항구: 물결 + 부두 + 크레인 + 등대 + 배(레벨 2에서 흔들림/뱃사공/증기). _detailBake 중에는 정적 요소만 굽는다. */
+function drawDetailHarbor(ctx, hb, layout, animT, animate, fine, showPeople) {
+  const colCss = layout.colCss;
+  const baking = _detailBake != null;
+  if (!baking) {
+    // 잔물결
+    ctx.strokeStyle = 'rgba(196,230,240,0.36)';
+    ctx.lineWidth = 0.026;
+    ctx.lineCap = 'round';
+    const rp = animate ? Math.sin(animT * 1.6 + hb.boatX * 2.3) * 0.014 : 0;
+    ctx.beginPath();
+    ctx.ellipse(hb.boatX + 0.05, hb.boatY + 0.11 + rp, 0.34, 0.115, 0, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  }
+  // 부두 그림자 + 목재 본체
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = 'rgba(5,15,21,0.36)';
+  ctx.lineWidth = 0.17;
+  ctx.beginPath(); ctx.moveTo(hb.x0 + 0.032, hb.y0 + 0.042); ctx.lineTo(hb.x1 + 0.032, hb.y1 + 0.042); ctx.stroke();
+  ctx.strokeStyle = '#6b5035';
+  ctx.lineWidth = 0.14;
+  ctx.beginPath(); ctx.moveTo(hb.x0, hb.y0); ctx.lineTo(hb.x1, hb.y1); ctx.stroke();
+  ctx.strokeStyle = '#b28e61';
+  ctx.lineWidth = 0.088;
+  ctx.beginPath(); ctx.moveTo(hb.x0, hb.y0); ctx.lineTo(hb.x1, hb.y1); ctx.stroke();
+  // 판자 이음선
+  if (fine) {
+    const dx = hb.x1 - hb.x0;
+    const dy = hb.y1 - hb.y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    ctx.strokeStyle = 'rgba(74,54,32,0.62)';
+    ctx.lineWidth = 0.018;
+    ctx.beginPath();
+    for (let s = 0.14; s < len - 0.04; s += 0.12) {
+      const cx0 = hb.x0 + ux * s;
+      const cy0 = hb.y0 + uy * s;
+      ctx.moveTo(cx0 - uy * 0.056, cy0 + ux * 0.056);
+      ctx.lineTo(cx0 + uy * 0.056, cy0 - ux * 0.056);
+    }
+    ctx.stroke();
+  }
+  // 작은 크레인(근세/산업 항구)
+  if (hb.crane) {
+    const cx0 = lerp(hb.x0, hb.x1, 0.26);
+    const cy0 = lerp(hb.y0, hb.y1, 0.26);
+    ctx.strokeStyle = '#5a4028';
+    ctx.lineWidth = 0.042;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx0, cy0); ctx.lineTo(cx0, cy0 - 0.46);
+    ctx.lineTo(cx0 + 0.25, cy0 - 0.34);
+    ctx.stroke();
+    if (fine) {
+      ctx.beginPath();
+      ctx.moveTo(cx0, cy0 - 0.39); ctx.lineTo(cx0 + 0.16, cy0 - 0.325);
+      ctx.stroke();
+      const sw = (animate && !baking) ? Math.sin(animT * 0.9 + 0.8) * 0.02 : 0;
+      ctx.strokeStyle = 'rgba(40,32,24,0.88)';
+      ctx.lineWidth = 0.02;
+      ctx.beginPath(); ctx.moveTo(cx0 + 0.25, cy0 - 0.34); ctx.lineTo(cx0 + 0.25 + sw, cy0 - 0.145); ctx.stroke();
+      ctx.fillStyle = '#7b5b39';
+      pathRect(ctx, cx0 + 0.25 + sw - 0.045, cy0 - 0.145, 0.09, 0.075); ctx.fill();
+      ctx.fillStyle = '#6a4d30';
+      pathRect(ctx, cx0 + 0.25 + sw - 0.045, cy0 - 0.145, 0.09, 0.02); ctx.fill();
+    }
+  }
+  // 등대(부두 끝 작은 바위섬)
+  if (hb.light) drawDetailLighthouse(ctx, hb.light.x, hb.light.y, colCss, animT, animate && !baking, fine);
+  // 배 (스프라이트 굽기 중에는 라이브 오버레이가 그린다)
+  if (!baking) {
+    const bob = animate ? Math.sin(animT * 1.25 + hb.boatX * 3.1) * 0.018 : 0;
+    const tilt = animate ? Math.sin(animT * 1.05 + 0.7 + hb.boatY) * 0.05 : 0;
+    const era = layout.era;
+    if (fine) drawDetailBoat(ctx, hb.boatX, hb.boatY + bob, hb.boatAng, tilt, era, colCss, animT, animate, showPeople);
+    else drawDetailBoatFar(ctx, hb.boatX, hb.boatY + bob, hb.boatAng, tilt, era, colCss, animT, animate);
+  }
+}
+
+const SMOKE_DARK = ['rgba(62,56,52,0.46)', 'rgba(72,66,62,0.32)', 'rgba(86,80,76,0.2)', 'rgba(100,94,90,0.09)'];
+const SMOKE_LIGHT = ['rgba(240,236,226,0.42)', 'rgba(238,234,224,0.28)', 'rgba(234,230,222,0.16)', 'rgba(230,226,220,0.07)'];
+
+/** 부두 끝 등대(원뿔대 + 문명색 띠 + 등불) */
+function drawDetailLighthouse(ctx, x, y, colCss, animT, animate, fine) {
+  ctx.fillStyle = 'rgba(5,15,21,0.36)';
+  ctx.beginPath(); ctx.ellipse(x + 0.03, y + 0.07, 0.16, 0.075, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#74746e';
+  ctx.beginPath(); ctx.ellipse(x, y + 0.035, 0.135, 0.062, 0, 0, TAU); ctx.fill();
+  const h = 0.52;
+  const topY = y + 0.02 - h;
+  if (!fine) {
+    // 원거리 LOD: 탑신 + 띠 + 지붕 실루엣만
+    ctx.fillStyle = '#ece4d2';
+    pathQuad(ctx, x - 0.08, y + 0.02, x + 0.08, y + 0.02, x + 0.05, topY, x - 0.05, topY); ctx.fill();
+    ctx.fillStyle = colCss.main;
+    pathQuad(ctx, x - 0.07, y - 0.15, x + 0.07, y - 0.15, x + 0.062, y - 0.33, x - 0.062, y - 0.33); ctx.fill();
+    ctx.fillStyle = '#ffe08f';
+    pathRect(ctx, x - 0.04, topY - 0.075, 0.08, 0.07); ctx.fill();
+    ctx.fillStyle = colCss.main;
+    pathTri(ctx, x - 0.085, topY - 0.075, x + 0.085, topY - 0.075, x, topY - 0.2); ctx.fill();
+    return;
+  }
+  ctx.fillStyle = '#ece4d2';
+  pathQuad(ctx, x - 0.078, y + 0.02, x + 0.078, y + 0.02, x + 0.045, topY, x - 0.045, topY); ctx.fill();
+  ctx.fillStyle = 'rgba(40,44,50,0.24)';
+  pathQuad(ctx, x + 0.02, y + 0.02, x + 0.078, y + 0.02, x + 0.045, topY, x + 0.02, topY); ctx.fill();
+  // 문명색 띠 2줄
+  ctx.fillStyle = colCss.main;
+  pathQuad(ctx, x - 0.066, y - 0.17, x + 0.066, y - 0.17, x + 0.06, y - 0.245, x - 0.06, y - 0.245); ctx.fill();
+  pathQuad(ctx, x - 0.074, y - 0.3, x + 0.074, y - 0.3, x + 0.069, y - 0.36, x - 0.069, y - 0.36); ctx.fill();
+  // 등대실 + 지붕
+  ctx.fillStyle = '#2f3a42';
+  pathRect(ctx, x - 0.06, topY - 0.09, 0.12, 0.095); ctx.fill();
+  ctx.fillStyle = '#ffd98a';
+  pathRect(ctx, x - 0.034, topY - 0.072, 0.068, 0.055); ctx.fill();
+  ctx.fillStyle = '#e9dfc8';
+  pathRect(ctx, x - 0.075, topY - 0.1, 0.15, 0.022); ctx.fill();
+  ctx.fillStyle = colCss.main;
+  pathTri(ctx, x - 0.078, topY - 0.1, x + 0.078, topY - 0.1, x, topY - 0.2); ctx.fill();
+  // 불빛 잔광
+  ctx.fillStyle = 'rgba(255,224,150,0.2)';
+  ctx.beginPath();
+  ctx.arc(x, topY - 0.045, 0.14 + (animate ? Math.sin(animT * 2.2 + x * 3) * 0.018 : 0), 0, TAU);
+  ctx.fill();
+}
+
+/** 원거리 LOD 배: 선체·돛·연돌 실루엣만 (흔들림/뱃사공은 근거리에서) */
+function drawDetailBoatFar(ctx, x, y, ang, tilt, era, colCss, animT, animate) {
+  const s = era === 0 ? 0.8 : (era === 6 ? 0.9 : 1.0);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang + tilt);
+  ctx.scale(s, s);
+  ctx.fillStyle = era === 6 ? '#e4e7e4' : '#6b4a2e';
+  ctx.beginPath();
+  ctx.moveTo(-0.28, 0);
+  ctx.quadraticCurveTo(-0.12, -0.13, 0.2, -0.073);
+  ctx.quadraticCurveTo(0.31, -0.02, 0.31, 0);
+  ctx.quadraticCurveTo(0.31, 0.02, 0.2, 0.073);
+  ctx.quadraticCurveTo(-0.12, 0.13, -0.28, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = era === 6 ? '#7da7bd' : (era === 5 ? '#5a6068' : '#a88155');
+  ctx.fillRect(-0.2, -0.04, 0.4, 0.08);
+  ctx.restore();
+  if (era >= 1 && era <= 4) {
+    const mastH = (era >= 3 ? 0.62 : 0.46) * s;
+    ctx.fillStyle = '#efe6d0';
+    pathTri(ctx, x - 0.016 * s, y - mastH + 0.03 * s, x + 0.18 * s, y - mastH * 0.34, x - 0.016 * s, y - mastH * 0.22); ctx.fill();
+    ctx.fillStyle = colCss.main;
+    ctx.fillRect(x - 0.016 * s, y - mastH * 0.56, 0.13 * s, 0.07 * s);
+    ctx.strokeStyle = '#3c2c1e';
+    ctx.lineWidth = 0.036 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 0.02 * s, y - 0.02 * s); ctx.lineTo(x - 0.02 * s, y - mastH); ctx.stroke();
+  } else if (era === 5) {
+    ctx.fillStyle = '#3e4248';
+    ctx.fillRect(x - 0.11 * s, y - 0.22 * s, 0.09 * s, 0.19 * s);
+  }
+  if (era === 5 && animate) {
+    for (let k = 0; k < 2; k++) {
+      const ph = ((animT * 0.42 + k * 0.5 + x) % 1 + 1) % 1;
+      ctx.fillStyle = SMOKE_LIGHT[Math.min(3, Math.floor(ph * 4))];
+      ctx.beginPath(); ctx.arc(x - 0.066 * s - ph * 0.16, y - 0.22 * s - ph * 0.32, (0.04 + ph * 0.06) * s, 0, TAU); ctx.fill();
+    }
+  }
+}
+
+/** 항구의 배: 시대별 선체/돛/연돌/모터보트 + 뱃사공(레벨 2) */
+function drawDetailBoat(ctx, x, y, ang, tilt, era, colCss, animT, animate, showPeople) {
+  const s = era === 0 ? 0.8 : (era === 6 ? 0.9 : 1.0);
+  // 물결 호
+  ctx.strokeStyle = 'rgba(196,230,240,0.44)';
+  ctx.lineWidth = 0.026;
+  ctx.lineCap = 'round';
+  const rp = animate ? Math.sin(animT * 1.9 + x * 2.1) * 0.014 : 0;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 0.075, 0.29 * s, 0.09 * s, ang, 0.2, Math.PI - 0.2);
+  if (rp > 0) ctx.stroke(); else ctx.stroke();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang + tilt);
+  ctx.scale(s, s);
+  // 선체
+  ctx.fillStyle = era === 6 ? '#d9dcda' : '#6b4a2e';
+  ctx.beginPath();
+  ctx.moveTo(-0.28, 0);
+  ctx.quadraticCurveTo(-0.12, -0.128, 0.2, -0.072);
+  ctx.quadraticCurveTo(0.31, -0.02, 0.31, 0);
+  ctx.quadraticCurveTo(0.31, 0.02, 0.2, 0.072);
+  ctx.quadraticCurveTo(-0.12, 0.128, -0.28, 0);
+  ctx.closePath();
+  ctx.fill();
+  // 갑판
+  ctx.fillStyle = era === 6 ? '#7da7bd' : (era === 5 ? '#5a6068' : '#a88155');
+  ctx.beginPath();
+  ctx.moveTo(-0.2, 0);
+  ctx.quadraticCurveTo(-0.08, -0.076, 0.17, -0.046);
+  ctx.quadraticCurveTo(0.24, -0.012, 0.24, 0);
+  ctx.quadraticCurveTo(0.24, 0.012, 0.17, 0.046);
+  ctx.quadraticCurveTo(-0.08, 0.076, -0.2, 0);
+  ctx.closePath();
+  ctx.fill();
+  if (era === 6) {
+    ctx.fillStyle = '#c9d2d6';
+    pathRect(ctx, -0.1, -0.042, 0.16, 0.084); ctx.fill();
+    ctx.fillStyle = '#f2cf7e';
+    pathRect(ctx, -0.07, -0.026, 0.1, 0.052); ctx.fill();
+  } else if (era === 0) {
+    // 카누: 작은 짐단
+    ctx.fillStyle = '#c9b28c';
+    pathRect(ctx, -0.08, -0.04, 0.08, 0.07); ctx.fill();
+  }
+  ctx.restore();
+  // 돛/연돌은 화면 수직으로
+  if (era >= 1 && era <= 4) {
+    const mastH = (era >= 3 ? 0.62 : 0.46) * s;
+    ctx.strokeStyle = '#3c2c1e';
+    ctx.lineWidth = 0.034 * s;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - 0.02 * s, y - 0.02 * s);
+    ctx.lineTo(x - 0.02 * s, y - mastH);
+    ctx.stroke();
+    const bil = animate ? Math.sin(animT * 2.2 + x * 5.3) * 0.03 * s : 0.018 * s;
+    // 돛
+    ctx.fillStyle = '#efe6d0';
+    ctx.beginPath();
+    ctx.moveTo(x - 0.016 * s, y - mastH + 0.03 * s);
+    ctx.quadraticCurveTo(x + 0.19 * s + bil, y - mastH * 0.74, x + 0.17 * s + bil, y - mastH * 0.34);
+    ctx.quadraticCurveTo(x + 0.1 * s, y - mastH * 0.24, x - 0.016 * s, y - mastH * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    // 문명색 띠
+    ctx.fillStyle = colCss.main;
+    ctx.beginPath();
+    ctx.moveTo(x - 0.016 * s, y - mastH * 0.56);
+    ctx.quadraticCurveTo(x + 0.1 * s + bil, y - mastH * 0.54, x + 0.186 * s + bil, y - mastH * 0.5);
+    ctx.lineTo(x + 0.18 * s + bil, y - mastH * 0.38);
+    ctx.quadraticCurveTo(x + 0.09 * s, y - mastH * 0.34, x - 0.016 * s, y - mastH * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    // 돛대 끝 깃발
+    ctx.fillStyle = colCss.bright;
+    pathTri(ctx, x - 0.02 * s, y - mastH, x + 0.1 * s + bil, y - mastH + 0.026 * s, x - 0.02 * s, y - mastH + 0.07 * s); ctx.fill();
+  } else if (era === 5) {
+    // 증기선 연돌 + 연기
+    ctx.fillStyle = '#3e4248';
+    pathRect(ctx, x - 0.11 * s, y - 0.22 * s, 0.088 * s, 0.19 * s); ctx.fill();
+    ctx.fillStyle = colCss.main;
+    pathRect(ctx, x - 0.11 * s, y - 0.19 * s, 0.088 * s, 0.036 * s); ctx.fill();
+    if (animate) {
+      for (let k = 0; k < 3; k++) {
+        const ph = ((animT * 0.42 + k / 3 + x) % 1 + 1) % 1;
+        ctx.fillStyle = SMOKE_LIGHT[Math.min(3, Math.floor(ph * 4))];
+        ctx.beginPath();
+        ctx.arc(x - 0.066 * s - ph * 0.17, y - 0.22 * s - ph * 0.34, (0.035 + ph * 0.06) * s, 0, TAU);
+        ctx.fill();
+      }
+    }
+  } else if (era === 0) {
+    // 노
+    ctx.strokeStyle = '#5c4229';
+    ctx.lineWidth = 0.032 * s;
+    ctx.lineCap = 'round';
+    const nv = animate ? Math.sin(animT * 1.8 + x * 4) * 0.02 : 0;
+    ctx.beginPath();
+    ctx.moveTo(x + 0.04 * s, y + 0.01 * s);
+    ctx.lineTo(x + 0.27 * s, y + 0.14 * s + nv);
+    ctx.stroke();
+  }
+  if (showPeople) {
+    // 뱃사공: 작은 3/4 피규어
+    const man = {
+      h: 0.36, top: era === 6 ? '#3e4f5c' : (era >= 5 ? '#4c4a47' : '#7a5a3a'), bottom: '#3c3a3a',
+      accent: colCss.bright, skin: '#e5b88f', hair: '#3b2a1d',
+      hat: era >= 1 && era <= 4 ? 2 : 1, prop: era >= 1 && era <= 2 ? 2 : 0,
+      dress: 0, cloak: 0, kind: 'adult', mode: 'stand', phase: x * 5, face: 1,
+    };
+    const sway = animate ? Math.sin(animT * 1.9 + x * 4.1) * 0.012 : 0;
+    drawDetailFigure(ctx, man, x - 0.085 * s + sway, y - 0.03 * s, 1, false, 0, animT, !animate, 0.8, false);
+  }
+}
+
+/** 광장 분수 */
+function drawDetailFountain(ctx, f, animT, animate, far) {
+  if (_detailBake) {
+    _detailBake.fountain.push({ x: f.x, y: f.y, r: f.r, modern: f.modern });
+    return;
+  }
+  ctx.translate(f.x, f.y);
+  if (far) {
+    ctx.fillStyle = f.modern ? '#9aa1a6' : '#c3b79f';
+    ctx.beginPath(); ctx.ellipse(0, 0, f.r * 1.16, f.r * 0.84, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = f.modern ? '#6fa9c4' : '#7fb3c7';
+    ctx.beginPath(); ctx.ellipse(0, -0.01, f.r * 0.84, f.r * 0.56, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = f.modern ? '#c6d9e2' : '#d8cbb2';
+    ctx.lineWidth = 0.036;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, -0.01); ctx.lineTo(0, -f.r * 1.08); ctx.stroke();
+    ctx.translate(-f.x, -f.y);
+    return;
+  }
+  ctx.fillStyle = 'rgba(7,11,13,0.26)';
+  ctx.beginPath(); ctx.ellipse(0.012, 0.04, f.r * 1.28, f.r * 0.8, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = f.modern ? '#9aa1a6' : '#c3b79f';
+  ctx.beginPath(); ctx.ellipse(0, 0, f.r * 1.16, f.r * 0.84, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = f.modern ? '#6fa9c4' : '#7fb3c7';
+  ctx.beginPath(); ctx.ellipse(0, -0.01, f.r * 0.86, f.r * 0.58, 0, 0, TAU); ctx.fill();
+  const wv = animate ? Math.sin(animT * 3.1 + f.x * 11) * 0.014 : 0;
+  ctx.fillStyle = f.modern ? '#b4dcec' : '#c0e0ea';
+  ctx.beginPath(); ctx.ellipse(wv, -0.014, f.r * 0.34, f.r * 0.19, 0, 0, TAU); ctx.fill();
+  // 물줄기
+  ctx.strokeStyle = f.modern ? '#c6d9e2' : '#d8cbb2';
+  ctx.lineWidth = 0.03;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -0.01); ctx.lineTo(0, -f.r * 1.08); ctx.stroke();
+  ctx.strokeStyle = 'rgba(214,238,246,0.8)';
+  ctx.lineWidth = 0.02;
+  ctx.beginPath();
+  ctx.moveTo(0, -f.r * 0.98); ctx.quadraticCurveTo(f.r * 0.5, -f.r * 0.86 + wv, f.r * 0.72, -f.r * 0.12);
+  ctx.moveTo(0, -f.r * 0.98); ctx.quadraticCurveTo(-f.r * 0.5, -f.r * 0.86 - wv, -f.r * 0.72, -f.r * 0.12);
+  ctx.stroke();
+  ctx.fillStyle = '#d6eef6';
+  ctx.beginPath(); ctx.arc(0, -f.r * 1.12, 0.026, 0, TAU); ctx.fill();
+  ctx.translate(-f.x, -f.y);
+}
+
+/** 시장 천막(줄무늬 차양 + 판매대 + 상품) */
+function drawDetailStall(ctx, st, far) {
+  ctx.translate(st.x, st.y);
+  const f = st.flip ? -1 : 1;
+  if (far) {
+    // 원거리 LOD: 판매대 + 차양 2색 + 상품 1덩어리
+    ctx.fillStyle = '#8a663f';
+    ctx.fillRect(-0.15, -0.02, 0.3, 0.1);
+    ctx.fillStyle = st.col;
+    pathQuad(ctx, -0.17, -0.205, 0.17, -0.205, 0.19, -0.11, -0.19, -0.11); ctx.fill();
+    ctx.fillStyle = st.col2;
+    pathQuad(ctx, -0.07, -0.205, 0.07, -0.205, 0.075, -0.11, -0.075, -0.11); ctx.fill();
+    ctx.fillStyle = '#c9a25a';
+    ctx.fillRect(-0.1 * f - 0.05, -0.05, 0.11, 0.045);
+    ctx.translate(-st.x, -st.y);
+    return;
+  }
+  ctx.fillStyle = 'rgba(7,11,13,0.28)';
+  ctx.beginPath(); ctx.ellipse(0.02, 0.075, 0.17, 0.07, 0, 0, TAU); ctx.fill();
+  // 기둥
+  ctx.strokeStyle = '#5c4229';
+  ctx.lineWidth = 0.03;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-0.125, 0.06); ctx.lineTo(-0.125, -0.17);
+  ctx.moveTo(0.125, 0.06); ctx.lineTo(0.125, -0.17);
+  ctx.stroke();
+  // 판매대
+  ctx.fillStyle = '#8a663f';
+  ctx.fillRect(-0.145, -0.02, 0.29, 0.078);
+  ctx.fillStyle = '#6b4c2d';
+  ctx.fillRect(-0.145, 0.035, 0.29, 0.03);
+  // 상품(바구니/과일/채소) — 한 path
+  ctx.fillStyle = '#c9a25a';
+  ctx.beginPath();
+  ctx.moveTo(-0.07 * f + 0.034, -0.022);
+  ctx.arc(-0.07 * f, -0.022, 0.034, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#a8633f';
+  ctx.beginPath(); ctx.arc(0.05 * f, -0.024, 0.032, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#7f9a58';
+  ctx.beginPath(); ctx.arc(-0.005 * f, -0.04, 0.024, 0, TAU); ctx.fill();
+  // 줄무늬 차양: A/B 두 색을 각각 한 path로
+  const aw = 0.36;
+  const x0 = -aw * 0.5;
+  const yTop = -0.215;
+  const yBot = -0.125;
+  const qw = aw * 0.25;
+  ctx.fillStyle = st.col;
+  ctx.beginPath();
+  ctx.moveTo(x0 * 0.86, yTop); ctx.lineTo((x0 + qw * 0.9) * 0.86, yTop); ctx.lineTo(x0 + qw * 0.9, yBot); ctx.lineTo(x0, yBot);
+  ctx.moveTo((x0 + qw * 2) * 0.86, yTop); ctx.lineTo((x0 + qw * 2.9) * 0.86, yTop); ctx.lineTo(x0 + qw * 2.9, yBot); ctx.lineTo(x0 + qw * 2, yBot);
+  ctx.fill();
+  ctx.fillStyle = st.col2;
+  ctx.beginPath();
+  ctx.moveTo((x0 + qw) * 0.86, yTop); ctx.lineTo((x0 + qw * 1.9) * 0.86, yTop); ctx.lineTo(x0 + qw * 1.9, yBot); ctx.lineTo(x0 + qw, yBot);
+  ctx.moveTo((x0 + qw * 3) * 0.86, yTop); ctx.lineTo((x0 + qw * 3.9) * 0.86, yTop); ctx.lineTo(x0 + qw * 3.9, yBot); ctx.lineTo(x0 + qw * 3, yBot);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20,16,12,0.4)';
+  ctx.lineWidth = 0.02;
+  ctx.beginPath(); ctx.moveTo(x0, yBot); ctx.lineTo(x0 + aw, yBot); ctx.stroke();
+  ctx.translate(-st.x, -st.y);
+}
+
+/** 현대 도시 공원: 잔디 타원 + 산책로 + 작은 나무 2그루 (정적 요소 — 스프라이트에 함께 구움) */
+function drawDetailPark(ctx, p) {
+  ctx.translate(p.x, p.y);
+  ctx.fillStyle = 'rgba(7,11,13,0.22)';
+  ctx.beginPath(); ctx.ellipse(0.02, 0.05, 0.3, 0.19, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#7f9d63';
+  ctx.beginPath(); ctx.ellipse(0, 0.02, 0.28, 0.18, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#93b074';
+  ctx.beginPath(); ctx.ellipse(-0.03, 0.0, 0.2, 0.12, 0, 0, TAU); ctx.fill();
+  // 산책로
+  ctx.strokeStyle = '#d9cfb6';
+  ctx.lineWidth = 0.04;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-0.2, 0.07);
+  ctx.quadraticCurveTo(0, -0.02, 0.21, 0.06);
+  ctx.stroke();
+  // 나무 2그루
+  const tx1 = -0.1 + p.seed * 0.05;
+  const ty1 = -0.04;
+  const tx2 = 0.1 - p.seed * 0.04;
+  const ty2 = -0.05;
+  ctx.fillStyle = '#6b4d30';
+  ctx.fillRect(tx1 - 0.016, ty1, 0.032, 0.07);
+  ctx.fillRect(tx2 - 0.016, ty2, 0.032, 0.07);
+  ctx.fillStyle = '#4c7a4f';
+  ctx.beginPath();
+  ctx.moveTo(tx1 + 0.075, ty1 - 0.02);
+  ctx.arc(tx1, ty1 - 0.02, 0.075, 0, TAU);
+  ctx.moveTo(tx2 + 0.062, ty2 - 0.02);
+  ctx.arc(tx2, ty2 - 0.02, 0.062, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#6e9c62';
+  ctx.beginPath();
+  ctx.moveTo(tx1 - 0.02 + 0.04, ty1 - 0.04);
+  ctx.arc(tx1 - 0.02, ty1 - 0.04, 0.04, 0, TAU);
+  ctx.moveTo(tx2 - 0.016 + 0.032, ty2 - 0.036);
+  ctx.arc(tx2 - 0.016, ty2 - 0.036, 0.032, 0, TAU);
+  ctx.fill();
+  ctx.translate(-p.x, -p.y);
+}
+
+/** 여명기 모닥불(장작 + 일렁이는 불꽃) */
+function drawDetailCampfire(ctx, cf, animT, animate, far) {
+  if (_detailBake) {
+    _detailBake.fire.push({ x: cf.x, y: cf.y });
+    return;
+  }
+  ctx.translate(cf.x, cf.y);
+  const fl = animate ? 0.82 + 0.24 * Math.sin(animT * 9 + cf.x * 13) : 1;
+  const sw = animate ? Math.sin(animT * 7 + 1.3) * 0.022 : 0;
+  if (far) {
+    ctx.fillStyle = '#8d867a';
+    ctx.beginPath(); ctx.ellipse(0, 0.02, 0.13, 0.075, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e97a34';
+    ctx.beginPath();
+    ctx.moveTo(-0.06, 0.01);
+    ctx.quadraticCurveTo(-0.064, -0.095 * fl, 0.01 + sw, -0.185 * fl);
+    ctx.quadraticCurveTo(0.064, -0.085 * fl, 0.06, 0.01);
+    ctx.fill();
+    ctx.fillStyle = '#f7c14f';
+    pathTri(ctx, -0.03, 0.006, 0.03, 0.006, 0.005 + sw * 0.6, -0.105 * fl); ctx.fill();
+    ctx.translate(-cf.x, -cf.y);
+    return;
+  }
+  ctx.fillStyle = 'rgba(7,11,13,0.26)';
+  ctx.beginPath(); ctx.ellipse(0, 0.025, 0.14, 0.078, 0, 0, TAU); ctx.fill();
+  // 돌 테두리 (한 path에 5개)
+  ctx.fillStyle = '#8d867a';
+  ctx.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const a = k * 1.256 + 0.4;
+    const sx = Math.cos(a) * 0.092;
+    const sy = Math.sin(a) * 0.058 + 0.012;
+    ctx.moveTo(sx + 0.025, sy);
+    ctx.arc(sx, sy, 0.025, 0, TAU);
+  }
+  ctx.fill();
+  // 장작
+  ctx.strokeStyle = '#5a4128';
+  ctx.lineWidth = 0.032;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-0.075, 0.02); ctx.lineTo(0.075, -0.02);
+  ctx.moveTo(-0.065, -0.026); ctx.lineTo(0.07, 0.026);
+  ctx.stroke();
+  // 불꽃
+  ctx.fillStyle = 'rgba(240,140,60,0.22)';
+  ctx.beginPath(); ctx.arc(0, -0.07, 0.14 * fl, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#e97a34';
+  ctx.beginPath();
+  ctx.moveTo(-0.058, 0.004);
+  ctx.quadraticCurveTo(-0.064, -0.095 * fl, 0.01 + sw, -0.185 * fl);
+  ctx.quadraticCurveTo(0.064, -0.085 * fl, 0.058, 0.004);
+  ctx.fill();
+  ctx.fillStyle = '#f7c14f';
+  ctx.beginPath();
+  ctx.moveTo(-0.032, 0.004);
+  ctx.quadraticCurveTo(-0.032, -0.052 * fl, 0.005 + sw * 0.6, -0.112 * fl);
+  ctx.quadraticCurveTo(0.036, -0.05 * fl, 0.032, 0.004);
+  ctx.fill();
+  ctx.translate(-cf.x, -cf.y);
+}
+
+/** 연기·증기 퍼프 (레벨 2): 시간 기반 상승/확산/소멸, reducedMotion이면 고정 자세 */
+function drawDetailSmoke(ctx, emitters, animT, animate) {
+  for (let k = 0; k < emitters.length; k++) {
+    const e = emitters[k];
+    const cols = e.dark ? SMOKE_DARK : SMOKE_LIGHT;
+    for (let j = 0; j < 3; j++) {
+      let ph;
+      if (animate) ph = ((animT * e.rate + e.off + j / 3) % 1 + 1) % 1;
+      else ph = 0.14 + j * 0.26;
+      const sway = animate ? Math.sin(animT * 1.3 + e.off * 9 + j * 1.7) * 0.03 : 0;
+      const px = e.x + ph * (e.dark ? 0.18 : 0.08) + sway * (0.3 + ph);
+      const py = e.y - ph * (e.dark ? 0.64 : 0.42);
+      const rr = e.size * (0.55 + ph * 1.55);
+      ctx.fillStyle = cols[Math.min(3, Math.floor(ph * 4))];
+      ctx.beginPath();
+      ctx.arc(px, py, rr, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+/* ============================================================================
+ * 9.2 사람들: 작은 3/4 탑뷰 피규어 (그림자·다리·몸통·머리·모자·소품)
+ *  - 키 0.30~0.42타일(레벨 2 임계값 13.4px/tile에서 약 4.4~5.6px, 최대 배율에서 11~15px)
+ *  - 걷기(다리 흔들림+몸 bob+방향), 서기(호흡+고개 돌림), 작업(괭이/망치질) 모두 this.time 결정론적
+ * ========================================================================== */
+
+const _PPOS = { x: 0, y: 0, face: 1, moving: false, walk: 0 };
+
+/** 경로 위 위치/방향 계산 (할당 없음). staticMode면 이동 위상 고정 */
+function detailPersonPosition(p, t, staticMode, out) {
+  out.face = p.face || 1;
+  if (!p.path || !(p.total > 0)) {
+    out.x = p.x;
+    out.y = p.y;
+    out.moving = false;
+    out.walk = 0;
+    return;
+  }
+  const total = p.total;
+  let s;
+  let dir = 1;
+  if (p.closed) {
+    s = ((t * p.speed + p.phase) % total + total) % total;
+  } else {
+    const u = ((t * p.speed + p.phase) % (2 * total) + 2 * total) % (2 * total);
+    if (u <= total) { s = u; dir = 1; } else { s = 2 * total - u; dir = -1; }
+  }
+  const cum = p.cum;
+  const pts = p.path;
+  const n = pts.length >> 1;
+  const m = p.closed ? n : n - 1;
+  let seg = 0;
+  for (let k = 1; k <= m; k++) {
+    if (s <= cum[k]) { seg = k - 1; break; }
+    seg = k - 1;
+  }
+  const segLen = Math.max(1e-6, cum[seg + 1] - cum[seg]);
+  const f = clamp((s - cum[seg]) / segLen, 0, 1);
+  const a = (seg % n) * 2;
+  const b = ((seg + 1) % n) * 2;
+  const x0 = pts[a];
+  const y0 = pts[a + 1];
+  const dx = pts[b] - x0;
+  const dy = pts[b + 1] - y0;
+  out.x = x0 + dx * f;
+  out.y = y0 + dy * f;
+  out.moving = !staticMode;
+  out.walk = s * 11.5;
+  if (Math.abs(dx) > 0.004) out.face = (dx * dir) > 0 ? 1 : -1;
+}
+
+/**
+ * 3/4 탑뷰 피규어. px,py = 발 밑 중심. scale = 피규어 배율(뱃사공 등).
+ * mode: 'stand' | 'path' | 'work' (p.mode), p.hat/p.prop/p.dress/p.cloak 로 외형 결정.
+ */
+function drawDetailFigure(ctx, p, px, py, face, moving, walk, animT, staticMode, scale, shadow, farMode) {
+  const h = p.h * scale;
+  const top = p.top;
+  const bottom = p.bottom;
+  const skin = p.skin;
+  // 접지 그림자
+  if (shadow) {
+    ctx.fillStyle = 'rgba(6,10,12,0.30)';
+    ctx.beginPath();
+    ctx.ellipse(px + 0.012, py + 0.012, h * 0.21, h * 0.085, 0, 0, TAU);
+    ctx.fill();
+  }
+  let bob = 0;
+  let legSwing = 0;
+  let lean = 0;
+  let headTurn = 0;
+  let workSwing = 0;
+  if (p.mode === 'work') {
+    workSwing = staticMode ? 0.35 : Math.sin(animT * 2.7 + p.phase);
+    lean = workSwing * 0.026;
+  } else if (moving && !staticMode) {
+    legSwing = Math.sin(walk) * h * 0.052;
+    bob = Math.abs(Math.sin(walk)) * h * 0.03;
+  } else {
+    bob = staticMode ? 0 : Math.sin(animT * 1.7 + p.phase) * h * 0.012;
+    headTurn = staticMode ? 0 : Math.sin(animT * 0.55 + p.phase * 1.7) * h * 0.02 * face;
+  }
+  const by = py - bob;
+  const legLen = p.dress ? h * 0.22 : h * 0.34;
+  const hipY = by - legLen;
+  const tx = px + lean * face;
+  if (farMode) {
+    // 원거리 LOD 피규어: 그림자 + 다리 한 획 + 몸통 + 머리 + 모자/머리카락 한 겹 (약 5~7 드로우)
+    const shYf = hipY - h * 0.37;
+    if (!p.dress) {
+      ctx.strokeStyle = bottom;
+      ctx.lineWidth = Math.max(0.042, h * 0.1);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(px - h * 0.055, hipY); ctx.lineTo(px - h * 0.06 + legSwing, by);
+      ctx.moveTo(px + h * 0.055, hipY); ctx.lineTo(px + h * 0.06 - legSwing, by);
+      ctx.stroke();
+    }
+    ctx.fillStyle = top;
+    if (p.dress) {
+      pathQuad(ctx, tx - h * 0.15, shYf, tx + h * 0.15, shYf, tx + h * 0.2, by - h * 0.03, tx - h * 0.2, by - h * 0.03);
+    } else {
+      pathQuad(ctx, tx - h * 0.16, shYf, tx + h * 0.16, shYf, tx + h * 0.13, hipY + h * 0.04, tx - h * 0.13, hipY + h * 0.04);
+    }
+    ctx.fill();
+    const headR = h * 0.18;
+    const hx = tx + headTurn;
+    const hy = shYf - headR * 0.55;
+    ctx.fillStyle = skin;
+    ctx.beginPath(); ctx.arc(hx, hy, headR, 0, TAU); ctx.fill();
+    const hat = p.hat || 0;
+    if (hat === 0) {
+      ctx.fillStyle = p.hair;
+      ctx.beginPath(); ctx.arc(hx, hy - headR * 0.12, headR * 0.96, Math.PI, TAU); ctx.fill();
+    } else if (hat === 2) {
+      ctx.fillStyle = '#d9bf7a';
+      ctx.beginPath(); ctx.ellipse(hx, hy - headR * 0.56, headR * 1.5, headR * 0.46, 0, 0, TAU); ctx.fill();
+    } else if (hat === 4) {
+      ctx.fillStyle = '#a9b1b7';
+      ctx.beginPath(); ctx.arc(hx, hy - headR * 0.1, headR * 1.06, Math.PI, TAU); ctx.fill();
+    } else if (hat === 6) {
+      ctx.fillStyle = '#2e2a28';
+      ctx.fillRect(hx - headR * 0.72, hy - headR * 1.5, headR * 1.44, headR * 1.0);
+    } else if (hat === 7) {
+      ctx.fillStyle = '#e8b240';
+      ctx.beginPath(); ctx.arc(hx, hy - headR * 0.14, headR * 1.08, Math.PI, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = hat === 3 ? top : p.accent;
+      ctx.beginPath(); ctx.arc(hx, hy - headR * 0.12, headR * 1.04, Math.PI * 0.94, Math.PI * 2.06); ctx.closePath(); ctx.fill();
+    }
+    if (p.prop === 3) {
+      // 깃발병: 깃대 + 페넌트 실루엣 유지
+      const fx0 = tx + face * h * 0.2;
+      ctx.strokeStyle = 'rgba(30,22,16,0.92)';
+      ctx.lineWidth = 0.052;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(fx0, by); ctx.lineTo(fx0, by - h * 1.75); ctx.stroke();
+      ctx.fillStyle = p.accent;
+      const wx = staticMode ? 0 : Math.sin(animT * 5 + p.phase) * h * 0.1;
+      pathTri(ctx, fx0, by - h * 1.75, fx0 + face * h * 0.74 + wx, by - h * 1.55, fx0, by - h * 1.42);
+      ctx.fill();
+    }
+    return;
+  }
+  // 다리 / 발
+  if (!p.dress) {
+    ctx.strokeStyle = bottom;
+    ctx.lineWidth = Math.max(0.022, h * 0.09);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px - h * 0.062, hipY);
+    ctx.lineTo(px - h * 0.068 + legSwing, by - Math.max(0, legSwing) * 0.45);
+    ctx.moveTo(px + h * 0.062, hipY);
+    ctx.lineTo(px + h * 0.068 - legSwing, by - Math.max(0, -legSwing) * 0.45);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = bottom;
+    const fs = Math.max(0.026, h * 0.07);
+    pathRect(ctx, px - h * 0.07 - legSwing * 0.4, by - h * 0.04, fs, h * 0.045); ctx.fill();
+    pathRect(ctx, px + h * 0.01 + legSwing * 0.4, by - h * 0.04, fs, h * 0.045); ctx.fill();
+  }
+  // 망토(뒤)
+  if (p.cloak) {
+    ctx.fillStyle = p.accent;
+    ctx.beginPath();
+    ctx.moveTo(tx - h * 0.15, hipY - h * 0.3);
+    ctx.lineTo(tx + h * 0.15, hipY - h * 0.3);
+    ctx.lineTo(tx + h * 0.2 - face * h * 0.04, hipY + h * 0.2);
+    ctx.lineTo(tx - h * 0.2 - face * h * 0.04, hipY + h * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const shY = hipY - h * 0.37;
+  // 몸통(옷)
+  ctx.fillStyle = top;
+  if (p.dress) {
+    ctx.beginPath();
+    ctx.moveTo(tx - h * 0.14, shY + h * 0.02);
+    ctx.lineTo(tx + h * 0.14, shY + h * 0.02);
+    ctx.lineTo(tx + h * 0.1, hipY);
+    ctx.lineTo(tx + h * 0.185, by - h * 0.03);
+    ctx.lineTo(tx - h * 0.185, by - h * 0.03);
+    ctx.lineTo(tx - h * 0.1, hipY);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(tx - h * 0.15, shY + h * 0.025);
+    ctx.quadraticCurveTo(tx - h * 0.165, hipY - h * 0.14, tx - h * 0.12, hipY + h * 0.035);
+    ctx.lineTo(tx + h * 0.12, hipY + h * 0.035);
+    ctx.quadraticCurveTo(tx + h * 0.165, hipY - h * 0.14, tx + h * 0.15, shY + h * 0.025);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // 허리띠(문명색 포인트)
+  ctx.strokeStyle = p.accent;
+  ctx.lineWidth = Math.max(0.02, h * 0.052);
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(tx - h * 0.12, hipY - h * 0.035);
+  ctx.lineTo(tx + h * 0.12, hipY - h * 0.035);
+  ctx.stroke();
+  // 팔 + 손 + 소품 위치
+  const prop = p.prop || 0;
+  let handX;
+  let handY;
+  if (prop === 4) {
+    handX = tx + face * h * (0.24 + workSwing * 0.06);
+    handY = shY + h * (0.2 - workSwing * 0.08);
+  } else if (prop === 2 || prop === 3) {
+    handX = tx + face * h * 0.19;
+    handY = shY + h * 0.17;
+  } else if (prop === 9) {
+    handX = tx + face * h * 0.2;
+    handY = shY + h * (0.16 - (p.mode === 'work' ? workSwing * 0.08 : 0));
+  } else {
+    const sw = (moving && !staticMode) ? Math.sin(walk) * h * 0.055 : 0;
+    handX = tx + face * h * 0.15 + sw;
+    handY = shY + h * 0.21;
+  }
+  // 반대쪽 팔
+  ctx.strokeStyle = top;
+  ctx.lineWidth = Math.max(0.03, h * 0.08);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tx - face * h * 0.11, shY + h * 0.07);
+  ctx.lineTo(tx - face * h * 0.14, shY + h * 0.22);
+  ctx.stroke();
+  // 앞쪽 팔
+  ctx.beginPath();
+  ctx.moveTo(tx + face * h * 0.085, shY + h * 0.07);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  // 손
+  ctx.fillStyle = skin;
+  ctx.beginPath(); ctx.arc(handX, handY, Math.max(0.018, h * 0.052), 0, TAU); ctx.fill();
+  // 머리
+  const headR = h * 0.162;
+  const hx = tx + headTurn;
+  const hy = shY - headR * 0.66;
+  ctx.fillStyle = skin;
+  ctx.beginPath(); ctx.arc(hx, hy, headR, 0, TAU); ctx.fill();
+  const hat = p.hat || 0;
+  // 머리카락
+  if (hat !== 3 && hat !== 4 && hat !== 7) {
+    ctx.fillStyle = p.hair;
+    ctx.beginPath();
+    ctx.arc(hx, hy - headR * 0.14, headR * 0.98, Math.PI * 0.98, Math.PI * 2.02);
+    ctx.quadraticCurveTo(hx + face * headR * 0.3, hy - headR * 0.1, hx - face * headR * 0.62, hy + headR * 0.42);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // 모자: 1 비니/캡 · 2 밀짚모자 · 3 두건 · 4 투구 · 6 신사 모자 · 7 안전모
+  if (hat === 1) {
+    ctx.fillStyle = p.accent;
+    ctx.beginPath(); ctx.arc(hx, hy - headR * 0.18, headR * 1.0, Math.PI * 1.04, Math.PI * 1.96); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = top;
+    pathRect(ctx, hx + face * headR * 0.24, hy - headR * 0.36, headR * 0.78, headR * 0.24); ctx.fill();
+  } else if (hat === 2) {
+    ctx.fillStyle = '#d9bf7a';
+    ctx.beginPath(); ctx.ellipse(hx, hy - headR * 0.56, headR * 1.5, headR * 0.42, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#c2a45c';
+    ctx.beginPath(); ctx.ellipse(hx, hy - headR * 0.72, headR * 0.82, headR * 0.48, 0, Math.PI, TAU); ctx.fill();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = Math.max(0.016, h * 0.036);
+    ctx.beginPath(); ctx.moveTo(hx - headR * 0.8, hy - headR * 0.66); ctx.lineTo(hx + headR * 0.8, hy - headR * 0.66); ctx.stroke();
+  } else if (hat === 3) {
+    ctx.fillStyle = top;
+    ctx.beginPath();
+    ctx.arc(hx, hy - headR * 0.06, headR * 1.15, Math.PI * 0.82, Math.PI * 2.24);
+    ctx.quadraticCurveTo(hx + face * headR * 0.55, hy + headR * 0.18, hx + face * headR * 0.36, hy + headR * 0.86);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = Math.max(0.014, h * 0.03);
+    ctx.beginPath();
+    ctx.arc(hx, hy, headR * 0.94, Math.PI * 1.86, Math.PI * 2.14);
+    ctx.stroke();
+  } else if (hat === 4) {
+    ctx.fillStyle = '#a9b1b7';
+    ctx.beginPath();
+    ctx.arc(hx, hy - headR * 0.1, headR * 1.06, Math.PI * 0.94, Math.PI * 2.06);
+    ctx.lineTo(hx + face * headR * 0.86, hy + headR * 0.1);
+    ctx.lineTo(hx - face * headR * 0.86, hy + headR * 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = p.accent;
+    pathRect(ctx, hx - headR * 0.1 - face * headR * 0.14, hy - headR * 1.3, headR * 0.2, headR * 0.28); ctx.fill();
+    ctx.strokeStyle = '#d6dbde';
+    ctx.lineWidth = Math.max(0.016, h * 0.036);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hx + face * headR * 0.7, hy - headR * 0.55); ctx.lineTo(hx + face * headR * 0.84, hy + headR * 0.22); ctx.stroke();
+  } else if (hat === 6) {
+    ctx.fillStyle = '#2e2a28';
+    ctx.beginPath(); ctx.ellipse(hx, hy - headR * 0.58, headR * 1.36, headR * 0.3, 0, 0, TAU); ctx.fill();
+    pathRect(ctx, hx - headR * 0.72, hy - headR * 1.62, headR * 1.44, headR * 1.08); ctx.fill();
+    ctx.fillStyle = p.accent;
+    pathRect(ctx, hx - headR * 0.72, hy - headR * 0.86, headR * 1.44, headR * 0.22); ctx.fill();
+  } else if (hat === 7) {
+    ctx.fillStyle = '#e8b240';
+    ctx.beginPath(); ctx.arc(hx, hy - headR * 0.16, headR * 1.08, Math.PI, TAU); ctx.closePath(); ctx.fill();
+    pathRect(ctx, hx - headR * 1.2, hy - headR * 0.24, headR * 2.4, headR * 0.2); ctx.fill();
+  }
+  // 소품
+  if (prop === 2) {
+    // 창
+    ctx.strokeStyle = '#6b4d30';
+    ctx.lineWidth = Math.max(0.022, h * 0.055);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(handX, handY - h * 0.16); ctx.lineTo(handX, by + 0.01); ctx.stroke();
+    ctx.fillStyle = '#cfd6da';
+    pathTri(ctx, handX - h * 0.06, handY - h * 0.16, handX + h * 0.06, handY - h * 0.16, handX, handY - h * 0.42); ctx.fill();
+  } else if (prop === 3) {
+    // 긴 깃발
+    drawFlag(ctx, handX, by + 0.006, h * 1.66, Math.max(0.042, h * 0.156), p.accent, p.accent, animT, !staticMode, p.phase);
+  } else if (prop === 4) {
+    // 괭이: 자루 + 날
+    const hlen = h * 1.02;
+    const ex = handX + face * h * 0.3;
+    const ey = handY + h * 0.62;
+    ctx.strokeStyle = '#6b4d30';
+    ctx.lineWidth = Math.max(0.024, h * 0.06);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(handX - (ex - handX) * 0.28, handY - (ey - handY) * 0.28);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.strokeStyle = '#b9c0c4';
+    ctx.lineWidth = Math.max(0.036, h * 0.092);
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - face * h * 0.12, ey + h * 0.2);
+    ctx.stroke();
+  } else if (prop === 5) {
+    // 바구니 (채소/과일)
+    ctx.fillStyle = '#b08a52';
+    pathRect(ctx, handX - h * 0.1, handY + h * 0.02, h * 0.2, h * 0.16); ctx.fill();
+    ctx.fillStyle = '#d7b16b';
+    pathRect(ctx, handX - h * 0.1, handY + h * 0.02, h * 0.2, h * 0.048); ctx.fill();
+    ctx.fillStyle = '#c95f4a';
+    ctx.beginPath(); ctx.arc(handX - h * 0.025, handY + h * 0.015, h * 0.045, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#7f9a58';
+    ctx.beginPath(); ctx.arc(handX + h * 0.045, handY + h * 0.02, h * 0.04, 0, TAU); ctx.fill();
+  } else if (prop === 6) {
+    // 나르는 상자
+    ctx.fillStyle = '#a57e4e';
+    pathRect(ctx, handX - h * 0.1, handY - h * 0.05, h * 0.24, h * 0.22); ctx.fill();
+    ctx.fillStyle = '#7c5c36';
+    pathRect(ctx, handX - h * 0.1, handY + h * 0.065, h * 0.24, h * 0.03); ctx.fill();
+    ctx.strokeStyle = '#7c5c36';
+    ctx.lineWidth = Math.max(0.018, h * 0.04);
+    ctx.beginPath(); ctx.moveTo(handX + h * 0.02, handY - h * 0.05); ctx.lineTo(handX + h * 0.02, handY + h * 0.17); ctx.stroke();
+  } else if (prop === 7) {
+    // 가방 (어깨끈)
+    ctx.fillStyle = '#6f5138';
+    pathRect(ctx, handX - h * 0.08, handY - h * 0.01, h * 0.17, h * 0.19); ctx.fill();
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = Math.max(0.018, h * 0.04);
+    ctx.beginPath(); ctx.moveTo(handX, handY + h * 0.01); ctx.lineTo(tx + face * h * 0.02, shY + h * 0.03); ctx.stroke();
+  } else if (prop === 8) {
+    // 지팡이
+    ctx.strokeStyle = '#6b4d30';
+    ctx.lineWidth = Math.max(0.022, h * 0.052);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(handX, handY - h * 0.04); ctx.lineTo(handX + face * h * 0.04, by + 0.008); ctx.stroke();
+  } else if (prop === 9) {
+    // 망치
+    const ang = p.mode === 'work' ? workSwing * 0.65 - 0.5 : -0.85;
+    const ex = handX + Math.sin(ang) * face * h * 0.3;
+    const ey = handY - Math.cos(ang) * h * 0.3;
+    ctx.strokeStyle = '#6b4d30';
+    ctx.lineWidth = Math.max(0.022, h * 0.05);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(handX, handY); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.fillStyle = '#8d979e';
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(ang * face);
+    pathRect(ctx, -h * 0.085, -h * 0.05, h * 0.17, h * 0.1);
+    ctx.fill();
+    ctx.restore();
   }
 }

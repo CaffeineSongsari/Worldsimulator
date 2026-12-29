@@ -129,6 +129,21 @@ function formatCause(cause) {
   return CAUSE_MAP[s.toLowerCase()] || s;
 }
 
+/** 한글 이름 끝 글자의 받침 여부(조사 선택용). 숫자는 한국어 읽기를 따른다. */
+function hasBatchim(value) {
+  const s = String(value ?? '').trim();
+  if (!s) return false;
+  const code = s.charCodeAt(s.length - 1);
+  if (code >= 0xAC00 && code <= 0xD7A3) return (code - 0xAC00) % 28 !== 0;
+  const digit = code - 0x30;
+  if (digit >= 0 && digit <= 9) return [false, true, false, true, false, false, true, true, true, false][digit];
+  return false;
+}
+
+function topicParticle(word) {
+  return hasBatchim(word) ? '은' : '는';
+}
+
 function formatRegen(regen) {
   const n = Number(regen);
   if (!Number.isFinite(n)) return '0';
@@ -436,6 +451,17 @@ export class GameUI {
         if (Number.isFinite(x) && Number.isFinite(y) && this.h.onFocusPoint) this.h.onFocusPoint(x, y);
         return;
       }
+      // 땅과 백성을 이어받은 나라(새 후계 국가 또는 흡수한 이웃 문명) 칩 — 속성명은 하위 호환 유지
+      const heirBtn = e.target.closest('[data-successor-id]');
+      if (heirBtn) {
+        const id = Number(heirBtn.dataset.successorId);
+        if (Number.isFinite(id) && this.h.onSelectCiv) {
+          // 모바일에서는 카드가 그 자리에서 이어받은 나라로 바뀌도록 시트를 유지한다.
+          const focus = !this._isMobileViewport();
+          this.h.onSelectCiv(id, { source: 'lineage', focus });
+        }
+        return;
+      }
       const evBtn = e.target.closest('.civ-event-btn[data-event-id]');
       if (evBtn) {
         const ev = this._findEvent(evBtn.dataset.eventId);
@@ -468,6 +494,15 @@ export class GameUI {
     this.el.btnHelpClose.addEventListener('click', () => this.closeHelp());
     this.el.btnHelpDone.addEventListener('click', () => this.closeHelp());
     document.addEventListener('keydown', (e) => this._onModalKeydown(e), true);
+  }
+
+  _isMobileViewport() {
+    if (typeof this.h.isMobile === 'function') {
+      try { return !!this.h.isMobile(); } catch (err) { /* fall through */ }
+    }
+    return typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 900px)').matches;
   }
 
   _onModalKeydown(e) {
@@ -1244,13 +1279,51 @@ export class GameUI {
   }
 
   _getCiv(civId) {
-    const sim = this._sim;
-    if (!sim) return null;
-    if (typeof sim.getCiv === 'function') {
-      const c = sim.getCiv(civId);
-      if (c) return c;
+    return this._civById(this._sim, civId);
+  }
+
+  /** sim.civs[id] 를 우선 조회하고, 없으면 getCiv/find 로 방어적으로 찾는다. */
+  _civById(sim, civId) {
+    if (!sim || civId == null) return null;
+    const id = Number(civId);
+    if (!Number.isFinite(id)) return null;
+    if (Array.isArray(sim.civs)) {
+      const indexed = sim.civs[id];
+      if (indexed && (indexed.id == null || Number(indexed.id) === id)) return indexed;
     }
-    return (sim.civs || []).find((c) => c && c.id === civId) || null;
+    if (typeof sim.getCiv === 'function') {
+      try {
+        const c = sim.getCiv(id);
+        if (c) return c;
+      } catch (err) { /* ignore */ }
+    }
+    if (Array.isArray(sim.civs)) {
+      const found = sim.civs.find((c) => c && Number(c.id) === id);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /**
+   * 땅과 백성을 실제로 이어받은 나라 id 목록(숫자 정규화·중복 제거).
+   * heirIds 를 우선 사용하고, 필드가 없는 이전 시뮬레이션/스냅샷은 successorIds 로 하위 호환한다.
+   * (새 후계 국가: heirIds === successorIds / 이웃 흡수: successorIds [] + heirIds [이웃 id들] / 정복·분열: [])
+   */
+  _heirIds(civ) {
+    if (!civ) return [];
+    const raw = Array.isArray(civ.heirIds) ? civ.heirIds : (Array.isArray(civ.successorIds) ? civ.successorIds : []);
+    const out = [];
+    for (const v of raw) {
+      if (v == null || v === '') continue;
+      const id = Number(v);
+      if (Number.isInteger(id) && id >= 0 && !out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+
+  /** 하위 호환 별칭. */
+  _successorIds(civ) {
+    return this._heirIds(civ);
   }
 
   _showOverview(resetScroll = true) {
@@ -1292,6 +1365,7 @@ export class GameUI {
             <span class="civ-status-badge" data-f="status"></span>
           </div>
           <div class="civ-sub">
+            <span class="civ-lineage-badge" data-f="lineageBadge" hidden></span>
             <span class="civ-trait" data-f="trait"></span>
             <span class="civ-colorname"><i data-f="colorDot"></i><span data-f="colorNameText"></span></span>
           </div>
@@ -1303,6 +1377,16 @@ export class GameUI {
         ${icon('decline')}
         <div class="civ-death-body"><strong>멸망함</strong><span data-f="deathLine"></span></div>
       </div>
+      <section class="civ-legacy" data-f="legacy" aria-label="땅과 백성의 계승" hidden>
+        <div class="civ-legacy-head">
+          <span class="civ-legacy-ico" aria-hidden="true">${icon('seed')}</span>
+          <div class="civ-legacy-body">
+            <strong class="civ-legacy-title">땅과 백성은 이어졌습니다</strong>
+            <span class="civ-legacy-note" data-f="legacyNote"></span>
+          </div>
+        </div>
+        <div class="civ-legacy-chips" data-f="legacyChips" role="group" aria-label="땅과 백성을 이어받은 나라"></div>
+      </section>
       <div class="civ-badges" data-f="badges"></div>
       <section class="civ-block">
         <div class="block-head"><span class="block-label">${icon('spark')}시대</span><strong class="era-strong" data-f="eraName"></strong></div>
@@ -1385,6 +1469,72 @@ export class GameUI {
       setText(f.life, `${born} 건국 · ${died} 멸망`);
       f.death.hidden = false;
       setText(f.deathLine, `${formatCause(civ.causeOfDeath)} · ${died}`);
+    }
+
+    /* lineage badge: 살아 있는 후계 문명이면 옛 문명 이름을 명시 */
+    const predId = civ.predecessorId != null ? Number(civ.predecessorId) : NaN;
+    const pred = alive && Number.isFinite(predId) ? this._civById(sim, predId) : null;
+    const predName = pred ? (pred.name || `문명 ${predId}`) : '';
+    const predColor = pred && pred.color && pred.color.main ? pred.color.main : '#54b7a9';
+    const lineageSig = pred ? `${predId}|${predName}|${predColor}` : '';
+    if (this.state.civSigs.lineage !== lineageSig) {
+      this.state.civSigs.lineage = lineageSig;
+      if (pred) {
+        f.lineageBadge.innerHTML = `${icon('split')}<span>${escapeHtml(predName)}의 후계</span>`;
+        f.lineageBadge.style.setProperty('--lc', predColor);
+        f.lineageBadge.title = `옛 문명 ‘${predName}’의 땅과 백성을 이어받은 후계 문명입니다`;
+        f.lineageBadge.hidden = false;
+      } else {
+        f.lineageBadge.innerHTML = '';
+        f.lineageBadge.removeAttribute('title');
+        f.lineageBadge.hidden = true;
+      }
+    }
+
+    /* legacy: 멸망한 문명의 땅과 백성을 이어받은 나라 안내
+     *  - 새 후계 국가(heirIds === successorIds): "후계" 표시
+     *  - 상한 포화 시 국경을 맞댄 이웃 문명의 흡수(heirIds = 이웃 id들, successorIds = []): "이웃 흡수" 표시
+     *  - 흡수한 이웃이 그 뒤에 멸망했어도 sim.civs 에 남아 있으므로 이름/색/클릭 이동이 그대로 동작한다. */
+    const successorIds = Array.isArray(civ.successorIds) ? civ.successorIds.map((v) => Number(v)).filter((v) => Number.isInteger(v)) : [];
+    const heirs = (!alive ? this._heirIds(civ) : []).map((id) => {
+      const hc = this._civById(sim, id);
+      // 새 후계 국가: successorIds 에 포함 / predecessorId 가 이 문명을 가리킴. 흡수한 이웃: 둘 다 아님.
+      const isSuccessor = successorIds.includes(id)
+        || (successorIds.length === 0 && !!(hc && hc.predecessorId != null && Number(hc.predecessorId) === Number(civ.id)));
+      return {
+        id,
+        name: hc && hc.name ? hc.name : `문명 ${id}`,
+        color: (hc && hc.color && hc.color.main) || '#8fa3ad',
+        kind: hc ? (isSuccessor ? '후계' : '이웃 흡수') : '',
+      };
+    });
+    const oldName = civ.name || `문명 ${civ.id}`;
+    const legacySig = heirs.length === 0
+      ? ''
+      : `${oldName}|` + heirs.map((h) => `${h.id}:${h.name}:${h.color}:${h.kind}`).join('|');
+    if (this.state.civSigs.legacy !== legacySig) {
+      this.state.civSigs.legacy = legacySig;
+      if (heirs.length === 0) {
+        f.legacy.hidden = true;
+        setText(f.legacyNote, '');
+        f.legacyChips.innerHTML = '';
+      } else {
+        const heirPhrase = heirs.length > 1 ? '이어받은 나라들에서' : '이어받은 나라에서';
+        setText(f.legacyNote, `국가로서의 ‘${oldName}’${topicParticle(oldName)} 멸망했지만, 도시와 백성은 ${heirPhrase} 계속 살아갑니다.`);
+        f.legacyChips.innerHTML = heirs.map((h) => {
+          const kindHtml = h.kind
+            ? `<span class="civ-legacy-kind${h.kind === '후계' ? ' is-successor' : ' is-absorbed'}">${escapeHtml(h.kind)}</span>`
+            : '';
+          return `
+          <button class="civ-legacy-chip" type="button" data-successor-id="${escapeHtml(String(h.id))}" style="--lc:${escapeHtml(h.color)}" aria-label="${escapeHtml(h.name)} — ${escapeHtml(h.kind || '이어받은 나라')}, 이어받은 나라 살펴보기" title="${escapeHtml(h.name)} — 땅과 백성을 이어받은 나라 (${escapeHtml(h.kind || '계승')}) 선택">
+            <i class="civ-legacy-dot" aria-hidden="true"></i>
+            <span class="civ-legacy-name">${escapeHtml(h.name)}</span>
+            ${kindHtml}
+            <span class="civ-legacy-go" aria-hidden="true">›</span>
+          </button>`;
+        }).join('');
+        f.legacy.hidden = false;
+      }
     }
 
     /* badges: war / golden age */

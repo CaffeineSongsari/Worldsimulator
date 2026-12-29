@@ -71,29 +71,33 @@ export const TUNING = Object.freeze({
   ERA_BONUS_CULTURE: 8,
 
   // Stability
-  ADMIN_BASE: 58,
-  ADMIN_ERA: 24,
-  ADMIN_INGENUITY: 22,
-  ADMIN_CULTURE: 0.3,
-  ADMIN_CULTURE_MAX: 70,
-  ADMIN_CITY: 3.5,
-  ADMIN_TECH: 0.0012,
-  OVER_STRENGTH: 10, // penalty per 1.0 land beyond admin capacity
-  OVER_MAX: 26,
+  // Territory now persists through internal collapse (society survives the polity), so settled
+  // land per active civ roughly doubles; admin capacity / imperial rot are scaled accordingly.
+  // L-12: admin capacity raised and over-extension / size rot eased so huge successor empires
+  // no longer collapse within a few decades of inheriting their land.
+  ADMIN_BASE: 66,
+  ADMIN_ERA: 84,
+  ADMIN_INGENUITY: 25,
+  ADMIN_CULTURE: 0.38,
+  ADMIN_CULTURE_MAX: 120,
+  ADMIN_CITY: 4.5,
+  ADMIN_TECH: 0.0015,
+  OVER_STRENGTH: 8, // penalty per 1.0 land beyond admin capacity
+  OVER_MAX: 20,
   DECLINE_START: 95, // years without renewal before decline begins
   DECLINE_RATE: 0.03,
   DECLINE_MAX: 22,
-  SIZE_ROT_START: 260, // peak land beyond which imperial rot sets in
-  SIZE_ROT_RATE: 0.016,
-  SIZE_ROT_MAX: 8,
-  GOLDEN_STAB: 80,
+  SIZE_ROT_START: 340, // peak land beyond which imperial rot sets in
+  SIZE_ROT_RATE: 0.011,
+  SIZE_ROT_MAX: 5.0,
+  GOLDEN_STAB: 82,
   GOLDEN_POP: 650,
   GOLDEN_CULTURE: 28,
   GOLDEN_COOLDOWN: 58,
   GOLDEN_DURATION: 28,
 
   // Crisis / rise & fall
-  INDEP_STAB: 36,
+  INDEP_STAB: 47,
   INDEP_BASE_RATE: 0.0026,
   COLLAPSE_STAB: 16,
   COLLAPSE_BASE: 0.035,
@@ -106,9 +110,39 @@ export const TUNING = Object.freeze({
   CAP_PRESSURE_RAMP: 0.016,
   CAP_FRAGILE_BASE: 55,
 
+  // Succession reconstruction grace (L-12): a newly created successor — and a neighbour that
+  // absorbed a collapsed polity — cannot collapse from internal strife for 18..25 years.
+  // Conquest collapse is never blocked by this grace (it is resolved when the last city falls).
+  COLLAPSE_GRACE_MIN: 18,
+  COLLAPSE_GRACE_MAX: 25,
+
+  // Cap absorption (L-02): at the active-civ cap (slotsAfter === 1) an internal/calamity collapse
+  // may hand every old city to bordering neighbours instead of creating one replacement polity.
+  // That frees a slot (active 12 → 11) so multi-successor splits, rebirth and the seed tool breathe.
+  ABSORB_CHANCE_ONE: 0.38, // exactly one bordering neighbour
+  ABSORB_CHANCE_MANY: 0.58, // two or more bordering neighbours
+  ABSORB_BURDEN_CITY: 14, // tile-equivalent penalty per city already assigned to a neighbour
+  ABSORB_BURDEN_POP: 0.012, // tile-equivalent penalty per person already assigned
+  ABSORB_TARGET_SHARE: 0.28, // soft pop/land share used as a penalty while balancing cities
+  ABSORB_MAX_POP_SHARE: 0.32, // abort absorption if a neighbour would exceed this pop share
+  ABSORB_MAX_LAND_SHARE: 0.32, // ... or this land share
+  // After an absorption frees a slot, rebirth/independence hold off for this many years so the
+  // 11-civ window actually exists (a collapse during it splits into a natural k=2 successor pair).
+  ABSORB_SLOT_HOLD_YEARS: 28,
+  // Slot-refill rates near the cap (L-02): slow enough that absorbed slots do not snap back to 12.
+  INDEP_NEAR_CAP_TOP: 0.35, // active === MAX_ACTIVE_CIVS - 1
+  INDEP_NEAR_CAP_MID: 0.6, // active === MAX_ACTIVE_CIVS - 2
+  REBIRTH_RATE_10: 0.004, // active === INITIAL_CIVS + 4
+  REBIRTH_RATE_11: 0.0025, // active === INITIAL_CIVS + 5
+  // Hegemony unrest (L-02 guard): a polity holding a disproportionate share of world population
+  // or settled land suffers extra stability drain, keeping the top share safely under 35%.
+  HEGEMONY_POP_START: 0.27,
+  HEGEMONY_LAND_START: 0.29,
+  HEGEMONY_PRESSURE: 18,
+
   // Diplomacy & war
   CONTACT_INTERVAL: 3,
-  WAR_BASE: 0.0036,
+  WAR_BASE: 0.0019,
   GRACE_YEARS: 9,
   WAR_SCORE_RATE: 1.3,
   CONQUEST_SCORE: 6.5,
@@ -323,6 +357,7 @@ export class Simulation {
     this._lastWarActivityYear = 0; // last year with an active or newly declared war
     this._capStreak = 0; // consecutive years at MAX_ACTIVE_CIVS
     this._capPressureTargetId = -1; // fragile civ currently squeezed by cap pressure
+    this._slotHoldUntil = -1; // L-02: hold rebirth/independence after an absorption freed a slot
     this._warCounts = new Map(); // pairKey -> number of past declarations (text rotation)
 
     this._foundInitialCivs();
@@ -700,7 +735,28 @@ export class Simulation {
         }
         if (doomed) {
           this._collapseCiv(civ, '대재앙');
-          message = `${city.name}에 재앙이 내렸고, ${josa(civ.name, '이', '가')} 무너졌습니다.`;
+          const successors = civ.successorIds
+            .map((sid) => this.civs[sid])
+            .filter((sc) => sc && sc.alive);
+          // Absorption (L-02): no new successors, existing neighbours inherited instead.
+          const heirs = successors.length
+            ? successors
+            : (Array.isArray(civ.heirIds) ? civ.heirIds : [])
+                .map((hid) => this.civs[hid])
+                .filter((hc) => hc && hc.alive);
+          if (heirs.length === 0) {
+            message = `${city.name}에 재앙이 내렸고, ${josa(civ.name, '이', '가')} 무너졌습니다.`;
+          } else {
+            const names = heirs.map((sc) => sc.name);
+            let who;
+            if (names.length === 1) {
+              who = `${names[0]}에게`;
+            } else {
+              const head = names.slice(0, -1).map((n) => josa(n, '과', '와')).join(' ');
+              who = `${head} ${names[names.length - 1]}에게`;
+            }
+            message = `${city.name}에 재앙이 내렸고, ${josa(civ.name, '이', '가')} 무너졌습니다. 땅과 백성은 ${who} 이어졌습니다.`;
+          }
         }
       }
     } else if (toolId === 'seed') {
@@ -955,6 +1011,9 @@ export class Simulation {
       bornYear: this.year,
       diedYear: null,
       causeOfDeath: null,
+      predecessorId: null,
+      successorIds: [],
+      heirIds: [],
       capitalCityId: -1,
       capitalX: x,
       capitalY: y,
@@ -986,6 +1045,7 @@ export class Simulation {
       _hasCoast: false,
       _goldenCount: 0,
       _graceUntil: this.year + TUNING.GRACE_YEARS,
+      _collapseGraceUntil: -1,
     };
     civ.traitLabel = this._traitLabel(trait);
     civ.era = getEraForTech(civ.tech);
@@ -1062,11 +1122,16 @@ export class Simulation {
     return clamp(q, 0.12, 1.35);
   }
 
-  _recalcCityCapacity(city, civ) {
+  /** Capacity a city would have under `civ` without mutating state (used by absorption projection). */
+  _capacityFor(city, civ) {
     let mult = 1 + TUNING.CAP_ERA * civ.era;
     if (civ._blessUntil > this.year) mult *= TUNING.BLESS_CAP;
     if (city.calUntil > this.year) mult *= TUNING.CALAMITY_CAP;
-    city.capacity = Math.max(40, Math.round(city.baseCapacity * mult));
+    return Math.max(40, Math.round(city.baseCapacity * mult));
+  }
+
+  _recalcCityCapacity(city, civ) {
+    city.capacity = this._capacityFor(city, civ);
   }
 
   _foundCity(civ, x, y, pop, opts = {}) {
@@ -1211,45 +1276,8 @@ export class Simulation {
     if (civ.power > civ.peakPower) civ.peakPower = civ.power;
   }
 
-  _collapseCiv(civ, cause, killer = null, fallenCity = null) {
-    if (!civ.alive) return;
-    const lastCapX = civ.capitalX;
-    const lastCapY = civ.capitalY;
-    const lastCity = fallenCity || this.cities[civ.capitalCityId] || this.cities[civ.cityIds[0]] || null;
-    const lastName = lastCity ? lastCity.name : null;
-    const doomed = new Set(civ.cityIds);
-    for (const cid of civ.cityIds) {
-      const c = this.cities[cid];
-      if (!c || !c.alive) continue;
-      this.ruins.push({ x: c.x, y: c.y, name: c.name, year: this.year, ownerName: civ.name });
-      c.alive = false;
-      c.pop = 0;
-      c.isCapital = false;
-      c.tiles = 0;
-      this._aliveCities.delete(c);
-      // ownerId is kept as the historical last owner
-    }
-    if (this.ruins.length > 60) this.ruins.splice(0, this.ruins.length - 60);
-
-    // Free every tile owned by the fallen cities and let neighbours move in.
-    const { N } = this;
-    for (let i = 0; i < N; i += 1) {
-      const cid = this.cityTile[i];
-      if (cid < 0 || !doomed.has(cid)) continue;
-      this.tileOwner[i] = -1;
-      this.cityTile[i] = -1;
-      const base = i * 8;
-      for (let d = 0; d < 8; d += 1) {
-        const ni = this._nbr[base + d];
-        if (ni < 0) continue;
-        const o = this.tileOwner[ni];
-        if (o >= 0 && o !== civ.id) {
-          const nc = this.civs[o];
-          if (nc && nc.alive) this._frontierAdd(nc, i);
-        }
-      }
-    }
-
+  /** Retire a civilization from history (shared by conquest and internal collapse). */
+  _retireCiv(civ, cause, lastCapX, lastCapY) {
     for (const [key, war] of Array.from(this._wars.entries())) {
       if (war.a === civ.id || war.b === civ.id) this._wars.delete(key);
     }
@@ -1269,22 +1297,273 @@ export class Simulation {
     civ._frontier = [];
     civ._crisisYears = 0;
     civ._expAcc = 0;
+    // Lineage fields (successorIds / heirIds) are intentionally left intact as history.
+    // A collapse is a change of regime, not a reason to keep squeezing the same slot:
+    // restart cap-pressure accumulation so the replacement is not immediately crushed.
+    if (this._capPressureTargetId === civ.id) this._capPressureTargetId = -1;
+    this._capStreak = 0;
     this._contactDirty = true;
     for (const c of this.civs) if (c.alive) this._syncWars(c);
+  }
+
+  _collapseCiv(civ, cause, killer = null, fallenCity = null) {
+    if (!civ.alive) return;
+    const lastCapX = civ.capitalX;
+    const lastCapY = civ.capitalY;
+    const lastCity = fallenCity || this.cities[civ.capitalCityId] || this.cities[civ.cityIds[0]] || null;
+    const lastName = lastCity ? lastCity.name : null;
+
+    // --- Conquest: the last city has already passed to the conqueror; no successor inherits.
+    if (cause === '정복') {
+      const doomed = new Set(civ.cityIds);
+      for (const cid of civ.cityIds) {
+        const c = this.cities[cid];
+        if (!c || !c.alive) continue;
+        this.ruins.push({ x: c.x, y: c.y, name: c.name, year: this.year, ownerName: civ.name });
+        c.alive = false;
+        c.pop = 0;
+        c.isCapital = false;
+        c.tiles = 0;
+        this._aliveCities.delete(c);
+        // ownerId is kept as the historical last owner
+      }
+      if (this.ruins.length > 60) this.ruins.splice(0, this.ruins.length - 60);
+
+      // Free every tile owned by the fallen cities and let neighbours move in.
+      const { N } = this;
+      for (let i = 0; i < N; i += 1) {
+        const cid = this.cityTile[i];
+        if (cid < 0 || !doomed.has(cid)) continue;
+        this.tileOwner[i] = -1;
+        this.cityTile[i] = -1;
+        const base = i * 8;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0) continue;
+          const o = this.tileOwner[ni];
+          if (o >= 0 && o !== civ.id) {
+            const nc = this.civs[o];
+            if (nc && nc.alive) this._frontierAdd(nc, i);
+          }
+        }
+      }
+
+      this._retireCiv(civ, cause, lastCapX, lastCapY);
+      let title;
+      let text;
+      if (killer) {
+        title = `멸망 — ${civ.name}, ${killer.name}의 손에 스러지다`;
+        text = lastName
+          ? `${killer.name}의 군대가 마지막 도읍 ${josa(lastName, '을', '를')} 함락시켰다. ${civ.name}의 이름은 이제 연대기 속에만 남는다.`
+          : `${killer.name}의 군대가 ${civ.name}의 마지막 도읍을 함락시켰다. ${civ.name}의 이름은 이제 연대기 속에만 남는다.`;
+      } else {
+        title = `멸망 — ${civ.name}, 전란 속에 스러지다`;
+        text = `${civ.name}의 마지막 도읍이 함락되었다. ${civ.name}의 이름은 이제 연대기 속에만 남는다.`;
+      }
+      this._emitEvent('collapse', {
+        title,
+        text,
+        civId: civ.id,
+        x: lastCapX,
+        y: lastCapY,
+        importance: 3,
+        involved: killer ? [civ.id, killer.id] : [civ.id],
+        heirIds: [],
+      });
+      return;
+    }
+
+    // --- Internal collapse / calamity: separate the end of the polity from the survival of society.
+    const livingCities = [];
+    const seen = new Set();
+    for (const cid of civ.cityIds) {
+      const c = this.cities[cid];
+      if (!c || !c.alive || c.ownerId !== civ.id || seen.has(cid)) continue;
+      seen.add(cid);
+      livingCities.push(c);
+    }
+
+    if (livingCities.length === 0) {
+      // Defensive fallback: should not occur for non-conquest collapse.
+      this._retireCiv(civ, cause, lastCapX, lastCapY);
+      const title = cause === '대재앙'
+        ? `멸망 — ${civ.name}, 하늘의 분노에 스러지다`
+        : `멸망 — ${civ.name}, 혼란과 쇠퇴 끝에 스러지다`;
+      const text = cause === '대재앙'
+        ? `거듭된 재앙 앞에 ${civ.name}의 도읍은 불에 타 무너졌다. 살아남은 이들은 뿔뿔이 흩어지고, 그 자리에는 폐허만 남았다.`
+        : `오랜 내란과 흉년, 권력의 부패로 ${civ.name}의 도읍들은 하나둘 불길에 휩싸였다. 마지막 불꽃이 꺼지고 황야가 도읍을 삼켰다.`;
+      this._emitEvent('collapse', {
+        title,
+        text,
+        civId: civ.id,
+        x: lastCapX,
+        y: lastCapY,
+        importance: 3,
+        involved: [civ.id],
+        successorIds: [],
+        heirIds: [],
+      });
+      return;
+    }
+
+    // Old capital (or largest city) anchors the first successor.
+    let oldCapital = null;
+    for (const c of livingCities) {
+      if (c.id === civ.capitalCityId) {
+        oldCapital = c;
+        break;
+      }
+    }
+    if (!oldCapital) {
+      oldCapital = livingCities.reduce((best, c) => {
+        if (!best) return c;
+        if (c.pop > best.pop) return c;
+        if (c.pop === best.pop && c.id < best.id) return c;
+        return best;
+      }, null);
+    }
+
+    const activeCount = this.getActiveCivs().length;
+    const slotsAfter = Math.max(1, MAX_ACTIVE_CIVS - (activeCount - 1));
+
+    // L-02: at the cap (slotsAfter === 1) bordering neighbours may absorb the old cities instead
+    // of a single successor taking everything. No new civ is created, so the active count drops
+    // (12 → 11) and the freed slot lets multi-successor splits / rebirth / the seed tool breathe.
+    if (slotsAfter === 1) {
+      const borderIds = this._findBorderNeighbors(civ);
+      if (borderIds.length > 0) {
+        const absorbChance =
+          borderIds.length === 1 ? TUNING.ABSORB_CHANCE_ONE : TUNING.ABSORB_CHANCE_MANY;
+        if (
+          this.rng.chance(absorbChance) &&
+          this._tryAbsorbCiv(civ, livingCities, cause, borderIds, lastCapX, lastCapY)
+        ) {
+          return;
+        }
+      }
+    }
+
+    const n = livingCities.length;
+    let k;
+    if (n <= 2 || slotsAfter === 1) {
+      k = 1;
+    } else {
+      k = 2;
+      if (n >= 4 && slotsAfter >= 3 && this.rng.chance(0.5)) k = 3;
+    }
+    k = Math.min(k, slotsAfter, n, 3);
+
+    // Closest cities stay with the main successor; farthest cities become separate successors.
+    const rest = livingCities.filter((c) => c.id !== oldCapital.id);
+    rest.sort((a, b) => {
+      const da = Math.hypot(a.x - oldCapital.x, a.y - oldCapital.y);
+      const db = Math.hypot(b.x - oldCapital.x, b.y - oldCapital.y);
+      if (da !== db) return da - db;
+      if (a.pop !== b.pop) return b.pop - a.pop;
+      return a.id - b.id;
+    });
+    const mainCount = n - (k - 1);
+    const groups = [[oldCapital, ...rest.slice(0, mainCount - 1)]];
+    const remote = rest.slice(mainCount - 1).reverse();
+    for (const c of remote) groups.push([c]);
+
+    const created = [];
+    for (let gi = 0; gi < groups.length; gi += 1) {
+      const opts = {
+        legacy: true,
+        popFactor: 0.86 + this.rng.next() * 0.06,
+        techRatio: 0.74 + this.rng.next() * 0.10,
+        cultureRatio: 0.48 + this.rng.next() * 0.12,
+        stabilityMin: 58,
+        stabilityMax: 68,
+        graceYears: 15 + this.rng.int(0, 5),
+        collapseGraceYears:
+          TUNING.COLLAPSE_GRACE_MIN +
+          this.rng.int(0, TUNING.COLLAPSE_GRACE_MAX - TUNING.COLLAPSE_GRACE_MIN),
+      };
+      if (gi === 0) {
+        // Color continuity: the main successor keeps the old banner.
+        opts.color = {
+          main: civ.color.main,
+          bright: civ.color.bright,
+          dark: civ.color.dark,
+          name: civ.colorName,
+        };
+      }
+      created.push(this._createSuccessorCiv(civ, groups[gi], opts));
+    }
+
+    // Defensive: every tile of the old polity must now belong to a successor.
+    const { N } = this;
+    let leftover = 0;
+    for (let i = 0; i < N; i += 1) {
+      if (this.tileOwner[i] !== civ.id) continue;
+      leftover += 1;
+      const cid = this.cityTile[i];
+      const c = cid >= 0 ? this.cities[cid] : null;
+      if (c && c.alive && c.ownerId !== civ.id) {
+        this.tileOwner[i] = c.ownerId;
+        c.tiles += 1;
+      } else {
+        let best = null;
+        let bestD = Infinity;
+        const x = i % this.W;
+        const y = (i / this.W) | 0;
+        for (const sc of created) {
+          for (const scid of sc.cityIds) {
+            const cc = this.cities[scid];
+            if (!cc || !cc.alive) continue;
+            const d = (cc.x - x) * (cc.x - x) + (cc.y - y) * (cc.y - y);
+            if (d < bestD) {
+              bestD = d;
+              best = cc;
+            }
+          }
+        }
+        if (!best) {
+          throw new Error(`Simulation: collapsed civilization ${civ.id} owns tile ${i} with no successor`);
+        }
+        this.tileOwner[i] = best.ownerId;
+        this.cityTile[i] = best.id;
+        best.tiles += 1;
+      }
+    }
+    if (leftover > 0) for (const sc of created) this._recalcCiv(sc);
+    for (let i = 0; i < N; i += 1) {
+      if (this.tileOwner[i] === civ.id) {
+        throw new Error(`Simulation: collapsed civilization ${civ.id} still owns tile ${i}`);
+      }
+    }
+
+    this._retireCiv(civ, cause, lastCapX, lastCapY);
+
+    const successorIds = created.map((c) => c.id);
+    civ.heirIds = successorIds.slice();
+    const mainSucc = created[0];
+    const oldCapName = oldCapital.name;
+    const remoteBits = [];
+    for (let j = 1; j < created.length; j += 1) {
+      const sc = created[j];
+      const cap = sc.capitalCityId >= 0 ? this.cities[sc.capitalCityId] : null;
+      remoteBits.push(`${cap ? cap.name : oldCapName} 등지에는 ${josa(sc.name, '이', '가')}`);
+    }
 
     let title;
     let text;
-    if (cause === '정복' && killer) {
-      title = `멸망 — ${civ.name}, ${killer.name}의 손에 스러지다`;
-      text = lastName
-        ? `${killer.name}의 군대가 마지막 도읍 ${josa(lastName, '을', '를')} 함락시켰다. ${civ.name}의 이름은 이제 연대기 속에만 남는다.`
-        : `${killer.name}의 군대가 ${civ.name}의 마지막 도읍을 함락시켰다. ${civ.name}의 이름은 이제 연대기 속에만 남는다.`;
-    } else if (cause === '대재앙') {
+    if (cause === '대재앙') {
       title = `멸망 — ${civ.name}, 하늘의 분노에 스러지다`;
-      text = `거듭된 재앙 앞에 ${civ.name}의 도읍은 불에 타 무너졌다. 살아남은 이들은 뿔뿔이 흩어지고, 그 자리에는 폐허만 남았다.`;
+      if (created.length === 1) {
+        text = `거듭된 재앙으로 ${civ.name}의 도읍 ${josa(oldCapName, '이', '가')} 불에 탔다. 그러나 살아남은 백성은 땅을 떠나지 않았다. 옛 도읍 ${josa(oldCapName, '을', '를')} 중심으로 ${josa(mainSucc.name, '이', '가')} 새 깃발을 올리고 땅과 사람들을 이어받았다.`;
+      } else {
+        text = `거듭된 재앙으로 ${civ.name}의 도읍이 불에 탔지만, 살아남은 이들은 땅을 떠나지 않았다. 옛 영토는 여러 후계 국가로 나뉘어 옛 도읍 ${oldCapName}의 ${josa(mainSucc.name, '이', '가')} 백성과 땅을 이어받았고, ${remoteBits.join(', ')} 새 깃발을 올렸다.`;
+      }
     } else {
       title = `멸망 — ${civ.name}, 혼란과 쇠퇴 끝에 스러지다`;
-      text = `오랜 내란과 흉년, 권력의 부패로 ${civ.name}의 도읍들은 하나둘 불길에 휩싸였다. 마지막 불꽃이 꺼지고 황야가 도읍을 삼켰다.`;
+      if (created.length === 1) {
+        text = `오랜 내란과 흉년 끝에 ${civ.name}의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 ${josa(oldCapName, '을', '를')} 중심으로 ${josa(mainSucc.name, '이', '가')} 새 깃발을 올리고 땅과 사람들을 이어받았다.`;
+      } else {
+        text = `${civ.name}의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 옛 도읍 ${oldCapName}의 ${josa(mainSucc.name, '이', '가')} 백성과 땅을 이어받았고, ${remoteBits.join(', ')} 새 깃발을 올렸다.`;
+      }
     }
     this._emitEvent('collapse', {
       title,
@@ -1293,17 +1572,398 @@ export class Simulation {
       x: lastCapX,
       y: lastCapY,
       importance: 3,
-      involved: killer ? [civ.id, killer.id] : [civ.id],
+      involved: [civ.id, ...successorIds],
+      successorIds,
+      heirIds: successorIds,
     });
   }
 
-  _createSuccessorCiv(parent, cities) {
+  /** Alive civilizations sharing a tile border (8-neighbourhood) with `civ`. Sorted by id. */
+  _findBorderNeighbors(civ) {
+    const found = new Set();
+    const { N } = this;
+    for (let i = 0; i < N; i += 1) {
+      if (this.tileOwner[i] !== civ.id) continue;
+      const base = i * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = this._nbr[base + d];
+        if (ni < 0) continue;
+        const o = this.tileOwner[ni];
+        if (o < 0 || o === civ.id) continue;
+        const other = this.civs[o];
+        if (other && other.alive && other.id !== civ.id && other.cityCount > 0) found.add(o);
+      }
+    }
+    return Array.from(found).sort((a, b) => a - b);
+  }
+
+  /**
+   * L-02 cap absorption: hand every city of `civ` to its bordering `neighborIds` (split as evenly
+   * and geographically as possible). Returns true when absorbed; returns false without touching
+   * state if the projected shares would create a monopoly (caller then falls back to a successor).
+   */
+  _tryAbsorbCiv(civ, livingCities, cause, neighborIds, lastCapX, lastCapY) {
+    const neighbors = neighborIds
+      .map((id) => this.civs[id])
+      .filter((n) => n && n.alive && n.cityCount > 0 && n.id !== civ.id);
+    if (!neighbors.length) return false;
+    const cities = livingCities.slice();
+    if (!cities.length) return false;
+    const nCount = neighbors.length;
+    const { W, N } = this;
+
+    // Nearest owned tile distance from every old city to every neighbour's realm.
+    const distSq = new Map();
+    for (const c of cities) {
+      const row = new Map();
+      for (const n of neighbors) row.set(n.id, Infinity);
+      distSq.set(c.id, row);
+    }
+    const neighborSet = new Set(neighbors.map((n) => n.id));
+    for (let i = 0; i < N; i += 1) {
+      const o = this.tileOwner[i];
+      if (!neighborSet.has(o)) continue;
+      const x = i % W;
+      const y = (i / W) | 0;
+      for (const c of cities) {
+        const dx = c.x - x;
+        const dy = c.y - y;
+        const d2 = dx * dx + dy * dy;
+        const row = distSq.get(c.id);
+        if (d2 < row.get(o)) row.set(o, d2);
+      }
+    }
+    const dist = (c, n) => {
+      const d2 = distSq.get(c.id).get(n.id);
+      return Number.isFinite(d2) ? Math.sqrt(d2) : 1e6;
+    };
+
+    // Population factor per city (same 0.86..0.92 range as legacy successors).
+    const popFactor = new Map();
+    for (const c of cities) popFactor.set(c.id, 0.86 + this.rng.next() * 0.06);
+
+    // Projected totals after absorption (old polity disappears, its cities go to neighbours).
+    let basePop = 0;
+    let baseLand = 0;
+    for (const c of this.civs) {
+      if (!c.alive || c.id === civ.id) continue;
+      basePop += c.pop;
+      baseLand += c.land;
+    }
+    let estPop = basePop;
+    for (const c of cities) estPop += c.pop * 0.89;
+    const totalLandAfter = baseLand + civ.land;
+
+    const assignment = new Map(); // neighborId -> City[]
+    const assignedCount = new Map();
+    const assignedPop = new Map();
+    const assignedLand = new Map();
+    for (const n of neighbors) {
+      assignment.set(n.id, []);
+      assignedCount.set(n.id, 0);
+      assignedPop.set(n.id, 0);
+      assignedLand.set(n.id, 0);
+    }
+    const projectedPopOf = (c, n) => {
+      // Keep the full 0.86..0.92 inheritance ratio: an absorbed city may temporarily sit above
+      // a lower-era neighbour's capacity and then shrink naturally via logistic growth.
+      return Math.max(1, c.pop * popFactor.get(c.id));
+    };
+    const place = (c, n) => {
+      assignment.get(n.id).push(c);
+      assignedCount.set(n.id, assignedCount.get(n.id) + 1);
+      assignedPop.set(n.id, assignedPop.get(n.id) + projectedPopOf(c, n));
+      assignedLand.set(n.id, assignedLand.get(n.id) + c.tiles);
+    };
+    const chooseNeighborFor = (c) => {
+      let best = null;
+      let bestScore = Infinity;
+      for (const n of neighbors) {
+        const projPop = n.pop + assignedPop.get(n.id) + projectedPopOf(c, n);
+        const projLand = n.land + assignedLand.get(n.id) + c.tiles;
+        let score =
+          dist(c, n) +
+          assignedCount.get(n.id) * TUNING.ABSORB_BURDEN_CITY +
+          assignedPop.get(n.id) * TUNING.ABSORB_BURDEN_POP;
+        if (estPop > 0 && projPop / estPop > TUNING.ABSORB_TARGET_SHARE) score += 5000;
+        if (totalLandAfter > 0 && projLand / totalLandAfter > TUNING.ABSORB_TARGET_SHARE) score += 5000;
+        if (score < bestScore) {
+          bestScore = score;
+          best = n;
+        }
+      }
+      return best;
+    };
+
+    if (nCount > 1 && cities.length >= nCount) {
+      // Guarantee every neighbour at least one city: greedy minimum-distance matching.
+      const pairs = [];
+      for (const c of cities) {
+        for (const n of neighbors) pairs.push({ c, n, d: dist(c, n) });
+      }
+      pairs.sort((a, b) => a.d - b.d || a.n.id - b.n.id || a.c.id - b.c.id);
+      const takenCities = new Set();
+      const assignedNeighbors = new Set();
+      for (const p of pairs) {
+        if (assignedNeighbors.has(p.n.id) || takenCities.has(p.c.id)) continue;
+        assignedNeighbors.add(p.n.id);
+        takenCities.add(p.c.id);
+        place(p.c, p.n);
+      }
+      const rest = cities.filter((c) => !takenCities.has(c.id));
+      rest.sort((a, b) => b.pop - a.pop || a.id - b.id);
+      for (const c of rest) place(c, chooseNeighborFor(c));
+    } else {
+      const ordered = cities.slice().sort((a, b) => b.pop - a.pop || a.id - b.id);
+      for (const c of ordered) place(c, chooseNeighborFor(c));
+    }
+
+    // Firm monopoly guard on the projected outcome.
+    let totalPopAfter = basePop;
+    for (const n of neighbors) totalPopAfter += assignedPop.get(n.id);
+    for (const n of neighbors) {
+      const projPop = n.pop + assignedPop.get(n.id);
+      const projLand = n.land + assignedLand.get(n.id);
+      if (totalPopAfter > 0 && projPop / totalPopAfter > TUNING.ABSORB_MAX_POP_SHARE + 1e-9) return false;
+      if (totalLandAfter > 0 && projLand / totalLandAfter > TUNING.ABSORB_MAX_LAND_SHARE + 1e-9) return false;
+    }
+
+    const absorbedIds = neighbors.filter((n) => assignment.get(n.id).length > 0).map((n) => n.id);
+    if (!absorbedIds.length) return false;
+
+    // --- Commit: transfer cities (population, capacity, owners) and every old tile.
+    for (const n of neighbors) {
+      for (const c of assignment.get(n.id)) {
+        const oi = civ.cityIds.indexOf(c.id);
+        if (oi >= 0) civ.cityIds.splice(oi, 1);
+        if (!n.cityIds.includes(c.id)) n.cityIds.push(c.id);
+        c.ownerId = n.id;
+        c.lastOwnerId = civ.id;
+        c.isCapital = false;
+        c.pop = Math.max(1, c.pop * popFactor.get(c.id));
+        this._recalcCityCapacity(c, n);
+      }
+    }
+    const movedCities = new Set(cities.map((c) => c.id));
+    for (let i = 0; i < N; i += 1) {
+      const cid = this.cityTile[i];
+      if (cid < 0 || !movedCities.has(cid)) continue;
+      const c = this.cities[cid];
+      const n = this.civs[c.ownerId];
+      this.tileOwner[i] = n.id;
+      const base = i * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = this._nbr[base + d];
+        if (ni < 0) continue;
+        if (this.tileOwner[ni] === -1) {
+          if (this._land[ni]) this._frontierAdd(n, ni);
+        } else if (this.tileOwner[ni] !== n.id) {
+          this._contactDirty = true;
+        }
+      }
+    }
+    // Defensive: no tile of the old polity may stay unowned/owned by the dead civ.
+    for (let i = 0; i < N; i += 1) {
+      if (this.tileOwner[i] !== civ.id) continue;
+      const x = i % W;
+      const y = (i / W) | 0;
+      let bestCity = null;
+      let bestD = Infinity;
+      for (const n of neighbors) {
+        for (const ncid of n.cityIds) {
+          const nc = this.cities[ncid];
+          if (!nc || !nc.alive || nc.ownerId !== n.id) continue;
+          const dd = (nc.x - x) * (nc.x - x) + (nc.y - y) * (nc.y - y);
+          if (dd < bestD) {
+            bestD = dd;
+            bestCity = nc;
+          }
+        }
+      }
+      if (!bestCity) {
+        throw new Error(`Simulation: collapsed civilization ${civ.id} owns tile ${i} with no neighbour heir`);
+      }
+      this.tileOwner[i] = bestCity.ownerId;
+      this.cityTile[i] = bestCity.id;
+      bestCity.tiles += 1;
+    }
+
+    const grace =
+      TUNING.COLLAPSE_GRACE_MIN +
+      this.rng.int(0, TUNING.COLLAPSE_GRACE_MAX - TUNING.COLLAPSE_GRACE_MIN);
+    for (const nid of absorbedIds) {
+      const n = this.civs[nid];
+      this._recalcCiv(n);
+      n._collapseGraceUntil = Math.max(n._collapseGraceUntil || -1, this.year + grace);
+    }
+    for (let i = 0; i < N; i += 1) {
+      if (this.tileOwner[i] === civ.id) {
+        throw new Error(`Simulation: absorbed civilization ${civ.id} still owns tile ${i}`);
+      }
+    }
+
+    this._contactDirty = true;
+    this._slotHoldUntil = Math.max(this._slotHoldUntil || -1, this.year + TUNING.ABSORB_SLOT_HOLD_YEARS);
+    this._retireCiv(civ, cause, lastCapX, lastCapY);
+    civ.heirIds = absorbedIds.slice();
+
+    const { title, text } = this._buildAbsorbEventText(civ, absorbedIds, assignment, cause);
+    this._emitEvent('collapse', {
+      title,
+      text,
+      civId: civ.id,
+      x: lastCapX,
+      y: lastCapY,
+      importance: 3,
+      involved: [civ.id, ...absorbedIds],
+      successorIds: [],
+      heirIds: absorbedIds,
+    });
+    return true;
+  }
+
+  /** Natural Korean chronicle text for a cap absorption collapse (title ≤ 80, text ≤ 200). */
+  _buildAbsorbEventText(civ, absorbedIds, assignment, cause) {
+    const base =
+      cause === '대재앙'
+        ? '거듭된 재앙으로 중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. '
+        : '중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. ';
+    const shortBase =
+      cause === '대재앙'
+        ? '거듭된 재앙으로 권력이 무너지자 이웃들이 도시를 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. '
+        : '중앙 권력이 무너지자 이웃들이 도시를 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. ';
+    const title =
+      cause === '대재앙'
+        ? `멸망 — ${civ.name}, 재앙 뒤 이웃 나라들에 흡수되다`
+        : `멸망 — ${civ.name}, 이웃 나라들에 흡수되다`;
+    const build = (baseText, listCities) => {
+      const parts = [];
+      for (const nid of absorbedIds) {
+        const n = this.civs[nid];
+        const cs = assignment.get(nid);
+        let label;
+        if (!listCities || listCities === 'all') {
+          label = cs.map((c) => c.name).join('·');
+        } else if (listCities === 'two') {
+          label =
+            cs.length <= 2
+              ? cs.map((c) => c.name).join('·')
+              : `${cs.slice(0, 2).map((c) => c.name).join('·')} 등 ${cs.length}개 도시`;
+        } else {
+          label = `${cs.length}개 도시`;
+        }
+        parts.push(`${josa(n.name, '이', '가')} ${josa(label, '을', '를')}`);
+      }
+      return `${baseText}${parts.join(', ')} 이어받았다.`;
+    };
+    const candidates = [
+      build(base, 'all'),
+      build(base, 'two'),
+      build(shortBase, 'two'),
+      build(shortBase, 'count'),
+    ];
+    for (const t of candidates) if (t.length <= 200) return { title, text: t };
+    // Extremely many neighbours: names only (still names every heir and stays grammatical).
+    const names = absorbedIds.map((nid) => josa(this.civs[nid].name, '이', '가')).join(', ');
+    const fallback = `${shortBase}${names} 땅과 백성을 나누어 이어받았다.`;
+    return { title, text: fallback.length <= 200 ? fallback : `${shortBase}${names} 이어받았다.`.slice(0, 200) };
+  }
+
+  /**
+   * Spawn a successor/breakaway civilization from `cities` of `parent`.
+   * Defaults preserve the independence-split behavior; `opts` overrides color, inheritance
+   * ratios, stability range, grace period, population factor, and predecessor linkage.
+   */
+  _createSuccessorCiv(parent, cities, opts = {}) {
     const id = this.civs.length;
     const name = this._pickCivName();
     this._usedCivNames.add(name);
-    const col = this._pickColor();
+    let col;
+    if (opts.color) {
+      const oc = opts.color;
+      col = {
+        main: oc.main,
+        bright: oc.bright,
+        dark: oc.dark,
+        name:
+          oc.name !== undefined
+            ? oc.name
+            : oc.colorName !== undefined
+              ? oc.colorName
+              : opts.colorName !== undefined
+                ? opts.colorName
+                : parent.colorName,
+      };
+    } else {
+      col = this._pickColor();
+    }
     const trait = this._makeTrait();
-    const tech = Math.max(1, parent.tech * (0.58 + this.rng.next() * 0.1));
+    const drawRatio = (v, defMin, defMax) => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      if (Array.isArray(v) && v.length >= 2) return v[0] + this.rng.next() * (v[1] - v[0]);
+      if (v && typeof v === 'object' && Number.isFinite(v.min) && Number.isFinite(v.max)) {
+        return v.min + this.rng.next() * (v.max - v.min);
+      }
+      return defMin + this.rng.next() * (defMax - defMin);
+    };
+    const techRatio = drawRatio(opts.techRatio, 0.58, 0.68);
+    let cultureRatio;
+    if (typeof opts.cultureRatio === 'number' && Number.isFinite(opts.cultureRatio)) {
+      cultureRatio = opts.cultureRatio;
+    } else if (Array.isArray(opts.cultureRatio) && opts.cultureRatio.length >= 2) {
+      cultureRatio = opts.cultureRatio[0] + this.rng.next() * (opts.cultureRatio[1] - opts.cultureRatio[0]);
+    } else if (
+      opts.cultureRatio &&
+      typeof opts.cultureRatio === 'object' &&
+      Number.isFinite(opts.cultureRatio.min) &&
+      Number.isFinite(opts.cultureRatio.max)
+    ) {
+      cultureRatio = opts.cultureRatio.min + this.rng.next() * (opts.cultureRatio.max - opts.cultureRatio.min);
+    } else {
+      cultureRatio = 0.35;
+    }
+    let popFactor;
+    if (typeof opts.popFactor === 'number' && Number.isFinite(opts.popFactor)) {
+      popFactor = opts.popFactor;
+    } else if (Array.isArray(opts.popFactor) && opts.popFactor.length >= 2) {
+      popFactor = opts.popFactor[0] + this.rng.next() * (opts.popFactor[1] - opts.popFactor[0]);
+    } else if (
+      opts.popFactor &&
+      typeof opts.popFactor === 'object' &&
+      Number.isFinite(opts.popFactor.min) &&
+      Number.isFinite(opts.popFactor.max)
+    ) {
+      popFactor = opts.popFactor.min + this.rng.next() * (opts.popFactor.max - opts.popFactor.min);
+    } else {
+      popFactor = 1;
+    }
+    let sMin = opts.stabilityMin;
+    let sMax = opts.stabilityMax;
+    if (sMin === undefined && typeof opts.stabilityBase === 'number') {
+      sMin = opts.stabilityBase;
+      sMax = opts.stabilityBase + 10;
+    }
+    if (sMin === undefined) sMin = 55;
+    if (sMax === undefined) sMax = 65;
+    if (sMax < sMin) {
+      const tmp = sMin;
+      sMin = sMax;
+      sMax = tmp;
+    }
+    const stability = clamp(sMin + this.rng.next() * (sMax - sMin), 0, 100);
+    let graceYears = TUNING.GRACE_YEARS;
+    if (typeof opts.graceYears === 'number' && Number.isFinite(opts.graceYears)) {
+      graceYears = opts.graceYears;
+    } else if (Array.isArray(opts.graceYears) && opts.graceYears.length >= 2) {
+      graceYears = opts.graceYears[0] + this.rng.next() * (opts.graceYears[1] - opts.graceYears[0]);
+    }
+    let collapseGraceYears = 0;
+    if (typeof opts.collapseGraceYears === 'number' && Number.isFinite(opts.collapseGraceYears)) {
+      collapseGraceYears = Math.max(0, opts.collapseGraceYears);
+    } else if (Array.isArray(opts.collapseGraceYears) && opts.collapseGraceYears.length >= 2) {
+      collapseGraceYears = Math.max(0, opts.collapseGraceYears[0] + this.rng.next() * (opts.collapseGraceYears[1] - opts.collapseGraceYears[0]));
+    }
+    const tech = Math.max(1, parent.tech * techRatio);
     const civ = {
       id,
       name,
@@ -1313,12 +1973,15 @@ export class Simulation {
       bornYear: this.year,
       diedYear: null,
       causeOfDeath: null,
+      predecessorId: null,
+      successorIds: [],
+      heirIds: [],
       capitalCityId: -1,
       capitalX: cities[0].x,
       capitalY: cities[0].y,
       tech,
-      culture: parent.culture * 0.35,
-      stability: 55 + this.rng.next() * 10,
+      culture: parent.culture * cultureRatio,
+      stability,
       era: 0,
       goldenAgeUntil: -1,
       cityIds: [],
@@ -1342,11 +2005,17 @@ export class Simulation {
       _recentCalamityYear: -999,
       _hasCoast: false,
       _goldenCount: 0,
-      _graceUntil: this.year + TUNING.GRACE_YEARS,
+      _graceUntil: this.year + graceYears,
+      _collapseGraceUntil: collapseGraceYears > 0 ? this.year + collapseGraceYears : -1,
     };
     civ.traitLabel = this._traitLabel(trait);
     civ.era = getEraForTech(tech);
     this.civs.push(civ);
+    if (opts.legacy) {
+      civ.predecessorId = parent.id;
+      if (!Array.isArray(parent.successorIds)) parent.successorIds = [];
+      parent.successorIds.push(civ.id);
+    }
 
     const transfer = new Set();
     let capital = null;
@@ -1356,10 +2025,12 @@ export class Simulation {
       c.ownerId = id;
       c.lastOwnerId = parent.id;
       c.isCapital = false;
+      c.pop = Math.max(1, c.pop * popFactor);
       civ.cityIds.push(c.id);
       transfer.add(c.id);
-      if (!capital || c.pop > capital.pop) capital = c;
       this._recalcCityCapacity(c, civ);
+      if (c.pop > c.capacity) c.pop = c.capacity;
+      if (!capital || c.pop > capital.pop) capital = c;
     }
     const { N } = this;
     for (let i = 0; i < N; i += 1) {
@@ -2453,6 +3124,21 @@ export class Simulation {
     }
     delta -= overPenalty * 0.2;
     delta -= decline * 0.155;
+    // Hegemony unrest (L-02 guard): prevents one empire from monopolising population or land.
+    let activePop = 0;
+    let activeLand = 0;
+    for (let i = 0; i < this.civs.length; i += 1) {
+      const oc = this.civs[i];
+      if (!oc.alive) continue;
+      activePop += oc.pop;
+      activeLand += oc.land;
+    }
+    const popShare = activePop > 0 ? civ.pop / activePop : 0;
+    const landShare = activeLand > 0 ? civ.land / activeLand : 0;
+    const hegemony =
+      Math.max(0, popShare - TUNING.HEGEMONY_POP_START) +
+      Math.max(0, landShare - TUNING.HEGEMONY_LAND_START);
+    if (hegemony > 0) delta -= hegemony * TUNING.HEGEMONY_PRESSURE;
     if (civ._blessUntil > this.year) delta += 0.5;
     // Cap pressure (L-02): a world stuck at MAX_ACTIVE_CIVS squeezes its most fragile member.
     if (this._capPressureTargetId === civ.id && this._capStreak >= TUNING.CAP_PRESSURE_START) {
@@ -2496,7 +3182,8 @@ export class Simulation {
         Math.min(10, age * 0.02) +
         Math.min(8, over * 5) +
         (c.wars.length > 0 ? 3 : 0) -
-        (c._blessUntil > this.year ? 8 : 0);
+        (c._blessUntil > this.year ? 8 : 0) -
+        (this.year < (c._collapseGraceUntil || -1) ? 60 : 0);
       if (score > bestScore) {
         bestScore = score;
         best = c;
@@ -2511,15 +3198,19 @@ export class Simulation {
     if (stab >= TUNING.INDEP_STAB) return false;
     const active = this.getActiveCivs().length;
     if (active >= MAX_ACTIVE_CIVS) return false;
+    if (this.year < this._slotHoldUntil) return false;
     let risk = (TUNING.INDEP_STAB - stab) * TUNING.INDEP_BASE_RATE;
     if (overRatio > 1.2) risk += Math.min(0.045, (overRatio - 1.2) * 0.022);
     if (decline > 7) risk += (decline - 7) * 0.004;
     if (civ.wars.length > 0) risk += 0.008;
     risk *= 0.8 + civ.trait.expansion * 0.45;
-    if (active >= MAX_ACTIVE_CIVS - 1) risk *= 0.06;
-    else if (active >= MAX_ACTIVE_CIVS - 2) risk *= 0.2;
-    else if (active >= MAX_ACTIVE_CIVS - 3) risk *= 0.4;
-    else if (active >= INITIAL_CIVS + 2) risk *= 0.7;
+    // Because internal collapse now replaces a polity in place, a freed slot near the cap is
+    // the main chance for a breakaway state to be born; slow that refill near the cap (L-02)
+    // so absorbed slots stay open long enough for a collapse to split into k=2 successors.
+    if (active >= MAX_ACTIVE_CIVS - 1) risk *= TUNING.INDEP_NEAR_CAP_TOP;
+    else if (active >= MAX_ACTIVE_CIVS - 2) risk *= TUNING.INDEP_NEAR_CAP_MID;
+    else if (active >= MAX_ACTIVE_CIVS - 3) risk *= 0.9;
+    else if (active >= INITIAL_CIVS + 2) risk *= 0.95;
     if (this.rng.next() >= risk) return false;
     return this._spawnIndependence(civ, stab < 20 && civ.cityCount >= 4);
   }
@@ -2603,6 +3294,12 @@ export class Simulation {
   }
 
   _checkCollapse(civ) {
+    // L-12: reconstruction grace for fresh successors and neighbours that absorbed a collapsed
+    // polity — internal collapse is impossible while the grace lasts (conquest is unaffected).
+    if (this.year < (civ._collapseGraceUntil || -1)) {
+      civ._crisisYears = 0;
+      return false;
+    }
     const s = civ.stability;
     if (s < 20) civ._crisisYears += 1;
     else civ._crisisYears = Math.max(0, civ._crisisYears - 1);
@@ -2659,6 +3356,7 @@ export class Simulation {
     const active = this.getActiveCivs();
     const n = active.length;
     if (n >= MAX_ACTIVE_CIVS) return;
+    if (this.year < this._slotHoldUntil) return;
     let p;
     if (n <= 3) p = 0.12;
     else if (n < INITIAL_CIVS) p = 0.06;
@@ -2666,8 +3364,8 @@ export class Simulation {
     else if (n === INITIAL_CIVS + 1) p = 0.015;
     else if (n === INITIAL_CIVS + 2) p = 0.01;
     else if (n === INITIAL_CIVS + 3) p = 0.008;
-    else if (n === INITIAL_CIVS + 4) p = 0.007;
-    else p = 0.01;
+    else if (n === INITIAL_CIVS + 4) p = TUNING.REBIRTH_RATE_10;
+    else p = TUNING.REBIRTH_RATE_11;
     if (this.rng.next() >= p) return;
     const site = this._findRebirthSite();
     if (!site) return;
@@ -2704,6 +3402,8 @@ export class Simulation {
     if (fields.y !== undefined && fields.y !== null) ev.y = fields.y;
     ev.importance = fields.importance || 1;
     if (fields.involved) ev.involved = fields.involved.slice();
+    if (Array.isArray(fields.successorIds)) ev.successorIds = fields.successorIds.slice();
+    if (Array.isArray(fields.heirIds)) ev.heirIds = fields.heirIds.slice();
     this.events.push(ev);
     this._lastEventYear = this.year;
     return ev;

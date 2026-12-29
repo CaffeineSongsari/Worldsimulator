@@ -1,31 +1,31 @@
 {
-  "generatedAt": "2026-12-29T08:38:57.323Z",
-  "startedAt": "2026-12-29T08:33:39.229Z",
-  "durationSec": 318.1,
+  "generatedAt": "2026-12-29T12:28:51.514Z",
+  "startedAt": "2026-12-29T12:21:14.836Z",
+  "durationSec": 456.7,
   "env": {
     "node": "v24.22.1",
     "platform": "win32",
     "chrome": "159.0.8154.113",
     "headless": true,
     "viewportBase": "1440x900",
-    "baseUrl": "http://127.0.0.1:52304/repo/",
+    "baseUrl": "http://127.0.0.1:62149/repo/",
     "prefix": "/repo/",
     "chromePath": "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "snapshotHashes": {
       "index.html": {
-        "bytes": 30564,
-        "sha1": "b062ffe6033a379d7b7b002c8ad646d0cd369904",
-        "mtime": "2026-12-29T07:10:26.406Z"
+        "bytes": 30944,
+        "sha1": "6bbf2581db04501d69ca89e1e7f85ed9d930e2c8",
+        "mtime": "2026-12-29T10:51:44.563Z"
       },
       "css/style.css": {
-        "bytes": 96462,
-        "sha1": "331adf0d19351db7fa444c9ac779624a83977424",
-        "mtime": "2026-12-29T08:07:56.845Z"
+        "bytes": 101132,
+        "sha1": "a60ee5ef3ebc2bd51660f80ffbe9cc91e7650ad4",
+        "mtime": "2026-12-29T10:52:30.997Z"
       },
       "js/app.js": {
-        "bytes": 44395,
-        "sha1": "16685151540427fea6d3cb7b70a70c4f54b9513f",
-        "mtime": "2026-12-29T07:30:28.487Z"
+        "bytes": 50107,
+        "sha1": "54ac0f23426edba23dfca055798696a4a8c3053f",
+        "mtime": "2026-12-29T11:02:15.137Z"
       },
       "js/chart.js": {
         "bytes": 42930,
@@ -38,9 +38,9 @@
         "mtime": "2026-12-29T05:16:44.912Z"
       },
       "js/renderer.js": {
-        "bytes": 189887,
-        "sha1": "2fabc14fac427d7f8a25cbc4d98dc51db5fd4fbe",
-        "mtime": "2026-12-29T07:13:09.607Z"
+        "bytes": 412201,
+        "sha1": "510a83d65a9f4f7cfeb3004da891497389a9266f",
+        "mtime": "2026-12-29T11:30:32.542Z"
       },
       "js/rng.js": {
         "bytes": 3747,
@@ -48,14 +48,14 @@
         "mtime": "2026-12-29T04:10:16.942Z"
       },
       "js/simulation.js": {
-        "bytes": 109096,
-        "sha1": "a73753a796374a8d8eccb7bbf9a3ab24de6d4924",
-        "mtime": "2026-12-29T06:01:47.345Z"
+        "bytes": 139165,
+        "sha1": "92339e1dea881467bad153f0879f9b197d2204c5",
+        "mtime": "2026-12-29T12:18:30.672Z"
       },
       "js/ui.js": {
-        "bytes": 72682,
-        "sha1": "764f2dc67d4dc5a155ce318f9d326156589dc0bf",
-        "mtime": "2026-12-29T07:27:44.889Z"
+        "bytes": 80172,
+        "sha1": "ca1df2fc03a2b5ab280b93b4a7c0f89bd378ba2c",
+        "mtime": "2026-12-29T11:03:50.280Z"
       },
       "js/world.js": {
         "bytes": 41675,
@@ -99,111 +99,334 @@
           "importance": 2
         },
         "era": {
-          "year": 67,
-          "title": "솔바리아, 고대에 들어서다",
+          "year": 75,
+          "title": "타라세나, 고대에 들어서다",
+          "importance": 2
+        },
+        "golden": {
+          "year": 166,
+          "title": "황금기, 타라세나의 시대가 열리다",
           "importance": 2
         },
         "war": {
-          "year": 209,
+          "year": 188,
           "title": "타라세나, 노르하임에 원정 함대를 보내다",
           "importance": 2
         },
         "peace": {
-          "year": 227,
+          "year": 206,
           "title": "평화 — 타라세나와 노르하임, 전쟁을 끝내다",
           "importance": 2
         },
-        "independence": {
-          "year": 251,
-          "title": "대분열 — 베르단이 둘로 갈라서다",
-          "importance": 2
-        },
-        "golden": {
-          "year": 331,
-          "title": "황금기, 오렌티스의 시대가 열리다",
-          "importance": 2
-        },
         "conquest": {
-          "year": 342,
-          "title": "카이렌 함락",
+          "year": 440,
+          "title": "카르사 함락",
+          "importance": 2
+        },
+        "independence": {
+          "year": 440,
+          "title": "대분열 — 카이로스가 둘로 갈라서다",
           "importance": 2
         },
         "collapse": {
-          "year": 484,
-          "title": "멸망 — 노르하임, 혼란과 쇠퇴 끝에 스러지다",
+          "year": 588,
+          "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
           "importance": 3
         }
       },
       "milestones": {
         "war": {
-          "year": 209,
+          "year": 188,
           "pairs": [
             {
               "a": 3,
               "b": 4,
               "years": 0,
-              "score": 0.71
+              "score": 0.83
             }
           ]
         },
         "multiWar": {
-          "year": 328,
-          "targetId": 5,
-          "targetName": "로한",
+          "year": 439,
+          "targetId": 7,
+          "targetName": "카이로스",
           "wars": 2,
-          "nonWarId": 2,
-          "nonWarName": "칼리반",
+          "nonWarId": 0,
+          "nonWarName": "베르단",
           "pairs": 2
         },
         "collapse": {
-          "year": 484,
-          "civId": 4,
-          "name": "노르하임",
-          "diedYear": 484,
-          "cause": "내란과 쇠퇴",
-          "preYear": 479,
-          "postYear": 489
+          "kind": "conquest",
+          "year": 588,
+          "eventYear": 588,
+          "civId": 9,
+          "name": "네레이아",
+          "diedYear": 588,
+          "cause": "정복",
+          "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
+          "text": "오로라의 군대가 마지막 도읍 하르비를 함락시켰다. 네레이아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "동백",
+          "colorMain": "#cc7d8d",
+          "preYear": 583,
+          "postYear": 593
         },
-        "firstMajorChartYear": 351
+        "firstConquestCollapse": {
+          "kind": "conquest",
+          "year": 588,
+          "eventYear": 588,
+          "civId": 9,
+          "name": "네레이아",
+          "diedYear": 588,
+          "cause": "정복",
+          "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
+          "text": "오로라의 군대가 마지막 도읍 하르비를 함락시켰다. 네레이아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "동백",
+          "colorMain": "#cc7d8d",
+          "preYear": 585,
+          "postYear": 590
+        },
+        "firstSuccessorCollapse": {
+          "kind": "successor",
+          "year": 816,
+          "eventYear": 816,
+          "civId": 0,
+          "name": "베르단",
+          "diedYear": 816,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 베르단, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "오랜 내란과 흉년 끝에 베르단의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 노바라를 중심으로 엘리시움이 새 깃발을 올리고 땅과 사람들을 이어받았다.",
+          "successorIds": [
+            14
+          ],
+          "heirIds": [
+            14
+          ],
+          "heirs": [
+            {
+              "id": 14,
+              "name": "엘리시움",
+              "alive": true,
+              "predecessorId": 0,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": true,
+              "colorInherited": true
+            }
+          ],
+          "colorName": "풀잎",
+          "colorMain": "#7bcf8b",
+          "preYear": 813,
+          "postYear": 818
+        },
+        "firstAbsorbCollapse": {
+          "kind": "absorb",
+          "year": 1024,
+          "eventYear": 1024,
+          "civId": 7,
+          "name": "카이로스",
+          "diedYear": 1024,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 카이로스, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 노르하임이 실라스를 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            4
+          ],
+          "heirs": [
+            {
+              "id": 4,
+              "name": "노르하임",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "쪽빛",
+              "colorMain": "#6fa6c9",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "옥색",
+          "colorMain": "#57c5d8",
+          "preYear": 1021,
+          "postYear": 1026,
+          "laterDeadHeirs": [
+            {
+              "id": 4,
+              "name": "노르하임",
+              "diedYear": 1120
+            }
+          ]
+        },
+        "firstMajorChartYear": 305
       },
       "checks": {},
       "at1301": {
         "year": 1301,
-        "events": 504,
-        "active": 9,
-        "totalCivs": 21,
-        "dead": 12,
+        "events": 400,
+        "active": 12,
+        "totalCivs": 22,
+        "dead": 10,
         "historyLen": 1302,
-        "imp3": 57,
+        "imp3": 52,
         "types": {
-          "found": 12,
-          "city": 162,
-          "disaster": 60,
-          "era": 45,
-          "war": 84,
-          "peace": 77,
-          "independence": 7,
-          "golden": 24,
-          "conquest": 21,
-          "collapse": 12
+          "found": 9,
+          "city": 73,
+          "disaster": 64,
+          "era": 43,
+          "golden": 36,
+          "war": 74,
+          "peace": 63,
+          "conquest": 18,
+          "independence": 10,
+          "collapse": 10
         }
       },
       "initialCivs": 6,
       "hashAbc": 482950588,
-      "firstMajorChartYear": 351
+      "eraFirstYear": {
+        "1": 100,
+        "3": 292,
+        "4": 477,
+        "5": 777,
+        "6": 1229
+      },
+      "eraSamples": {
+        "1": {
+          "era": 1,
+          "year": 100,
+          "civId": 3,
+          "civName": "타라세나",
+          "cityId": 3,
+          "cityName": "코르텐",
+          "x": 131,
+          "y": 11,
+          "pop": 1496
+        },
+        "3": {
+          "era": 3,
+          "year": 292,
+          "civId": 0,
+          "civName": "베르단",
+          "cityId": 0,
+          "cityName": "노바라",
+          "x": 91,
+          "y": 74,
+          "pop": 5571
+        },
+        "4": {
+          "era": 4,
+          "year": 477,
+          "civId": 3,
+          "civName": "타라세나",
+          "cityId": 3,
+          "cityName": "코르텐",
+          "x": 131,
+          "y": 11,
+          "pop": 8583
+        },
+        "5": {
+          "era": 5,
+          "year": 777,
+          "civId": 4,
+          "civName": "노르하임",
+          "cityId": 4,
+          "cityName": "미르나",
+          "x": 90,
+          "y": 28,
+          "pop": 9769
+        },
+        "6": {
+          "era": 6,
+          "year": 1229,
+          "civId": 1,
+          "civName": "솔바리아",
+          "cityId": 1,
+          "cityName": "미르겐",
+          "x": 53,
+          "y": 24,
+          "pop": 10158
+        }
+      },
+      "multiHeirShowcases": {
+        "multiSuccessor": {
+          "seed": 2,
+          "year": 740,
+          "postYear": 742,
+          "civId": 1,
+          "name": "제피로스",
+          "heirIds": [
+            13,
+            14
+          ],
+          "heirs": [
+            {
+              "id": 13,
+              "name": "카르타엔"
+            },
+            {
+              "id": 14,
+              "name": "칼리반"
+            }
+          ],
+          "title": "멸망 — 제피로스, 혼란과 쇠퇴 끝에 스러지다",
+          "successorIds": [
+            13,
+            14
+          ]
+        },
+        "multiAbsorb": {
+          "seed": 987654,
+          "year": 928,
+          "postYear": 930,
+          "civId": 12,
+          "name": "엘바렌",
+          "heirIds": [
+            1,
+            2,
+            5,
+            11
+          ],
+          "heirs": [
+            {
+              "id": 1,
+              "name": "벨루니아"
+            },
+            {
+              "id": 2,
+              "name": "벨페곤"
+            },
+            {
+              "id": 5,
+              "name": "티탄디아"
+            },
+            {
+              "id": 11,
+              "name": "솔바리아"
+            }
+          ],
+          "title": "멸망 — 엘바렌, 이웃 나라들에 흡수되다",
+          "successorIds": []
+        }
+      },
+      "firstMajorChartYear": 305
     }
   },
   "totals": {
-    "total": 61,
-    "passed": 61,
+    "total": 66,
+    "passed": 66,
     "failed": 0,
     "fatal": false
   },
   "fatal": null,
   "metrics": {
     "initialLoad": {
-      "readyMs": 616,
-      "dclMs": 141,
+      "readyMs": 533,
+      "dclMs": 125,
       "sameOriginRequests": 11
     },
     "spaceShortcut": {
@@ -267,27 +490,27 @@
           "focus": "world-canvas",
           "playing": true,
           "speed": 4,
-          "seed": 530001,
+          "seed": 198738,
           "busy": false,
           "helpHidden": true,
           "modalOpen": false,
           "loadingHidden": true,
           "toasts": 1,
-          "year": 107
+          "year": 105
         },
         "afterSpace": {
           "focus": "world-canvas",
           "playing": false,
           "speed": 4,
-          "seed": 530001,
+          "seed": 198738,
           "busy": false,
           "helpHidden": true,
           "modalOpen": false,
           "loadingHidden": true,
           "toasts": 1,
-          "year": 107
+          "year": 105
         },
-        "seedBefore": 530001,
+        "seedBefore": 198738,
         "previousSeed": 70417
       },
       "keyboardFocus": {
@@ -295,25 +518,25 @@
           "focus": "world-canvas",
           "playing": true,
           "speed": 4,
-          "seed": 530001,
+          "seed": 198738,
           "busy": false,
           "helpHidden": true,
           "modalOpen": false,
           "loadingHidden": true,
           "toasts": 1,
-          "year": 109
+          "year": 107
         },
         "afterSpace": {
           "focus": "world-canvas",
           "playing": false,
           "speed": 4,
-          "seed": 530001,
+          "seed": 198738,
           "busy": false,
           "helpHidden": true,
           "modalOpen": false,
           "loadingHidden": true,
           "toasts": 1,
-          "year": 109
+          "year": 107
         }
       },
       "keyboardFocusWorks": true
@@ -321,9 +544,9 @@
     "speeds": {
       "rates": {
         "1": 2,
-        "2": 3.99,
+        "2": 4,
         "4": 7.97,
-        "8": 14.85
+        "8": 14.77
       },
       "nominal": {
         "1": 2,
@@ -338,81 +561,81 @@
       "tools": [
         {
           "name": "축복",
-          "top": 400.2,
-          "bottom": 476.6,
+          "top": 420.1,
+          "bottom": 496.4,
           "fullyVisibleOnOpen": true,
           "text": "축복 | 祝福 | 18 | 30년간 풍요와 안정을 내립니다. 거듭 시전하면 기간이 연장됩니다. | 대상 · 문명의 영토"
         },
         {
           "name": "계시",
-          "top": 400.2,
-          "bottom": 476.6,
+          "top": 420.1,
+          "bottom": 496.4,
           "fullyVisibleOnOpen": true,
           "text": "계시 | 啓示 | 30 | 기술과 문화가 도약하고 20년간 황금기를 누립니다. 거듭 시전하면 황금기가 연장됩니다. | 대상 · 문명의 영토"
         },
         {
           "name": "중재",
-          "top": 482.6,
-          "bottom": 544.2,
+          "top": 502.4,
+          "bottom": 564,
           "fullyVisibleOnOpen": true,
           "text": "중재 | 仲裁 | 16 | 선택한 문명이 벌이는 모든 전쟁을 멈춥니다. | 대상 · 전쟁 중인 문명의 영토"
         },
         {
           "name": "재앙",
-          "top": 482.6,
-          "bottom": 544.2,
+          "top": 502.4,
+          "bottom": 564,
           "fullyVisibleOnOpen": true,
           "text": "재앙 | 災殃 | 26 | 하늘에서 불이 떨어져 도시를 무너뜨립니다. | 대상 · 도시 또는 도시 주변 영토"
         },
         {
           "name": "씨앗",
-          "top": 550.2,
-          "bottom": 611.8,
+          "top": 570,
+          "bottom": 631.6,
           "fullyVisibleOnOpen": true,
           "text": "씨앗 | 種子 | 40 | 황야에 새로운 문명의 씨앗을 심습니다. | 대상 · 문명 없는 비옥한 땅"
         }
       ],
       "body": {
-        "sh": 735,
+        "sh": 755,
         "ch": 600,
         "st": 0,
-        "top": 151.4,
+        "top": 151.5,
         "bottom": 751
       }
     },
     "helpScrolled": {
-      "scrollTop": 135,
-      "scrollHeight": 735,
+      "scrollTop": 155,
+      "scrollHeight": 755,
       "clientHeight": 600,
       "tools": [
         {
           "name": "축복",
-          "top": 265.2,
-          "bottom": 341.6,
+          "top": 265,
+          "bottom": 341.4,
           "visible": true
         },
         {
           "name": "계시",
-          "top": 265.2,
-          "bottom": 341.6,
+          "top": 265,
+          "bottom": 341.4,
           "visible": true
         },
         {
           "name": "중재",
-          "top": 347.6,
-          "bottom": 409.2,
+          "top": 347.4,
+          "bottom": 409,
           "visible": true
         },
         {
           "name": "재앙",
-          "top": 347.6,
-          "bottom": 409.2,
+          "top": 347.4,
+          "bottom": 409,
           "visible": true
         },
         {
           "name": "씨앗",
-          "top": 415.2,
-          "bottom": 476.8,
+          "top": 415,
+          "bottom": 476.6,
           "visible": true
         }
       ],
@@ -424,9 +647,9 @@
     },
     "chartTooltipLowCiv": {
       "low": {
-        "id": 4,
-        "name": "노르하임",
-        "pop": 986
+        "id": 5,
+        "name": "로한",
+        "pop": 689
       },
       "hidden": false,
       "rows": 5,
@@ -459,176 +682,268 @@
     },
     "fps": {
       "paused": {
+        "frames": 54,
+        "avgMs": 46.29,
+        "fps": 21.6,
+        "p50": 50,
+        "p95": 50.1,
+        "max": 83.4,
+        "over100": 0
+      },
+      "oneX": {
         "frames": 52,
         "avgMs": 47.43,
         "fps": 21.1,
         "p50": 50,
         "p95": 50.1,
-        "max": 66.7,
-        "over100": 0
-      },
-      "oneX": {
-        "frames": 50,
-        "avgMs": 50,
-        "fps": 20,
-        "p50": 50,
-        "p95": 66.6,
-        "max": 66.7,
+        "max": 83.3,
         "over100": 0
       },
       "eightX": {
-        "frames": 47,
-        "avgMs": 53.19,
-        "fps": 18.8,
+        "frames": 49,
+        "avgMs": 51.02,
+        "fps": 19.6,
         "p50": 50,
-        "p95": 66.7,
-        "max": 100.1,
-        "over100": 1
+        "p95": 83.3,
+        "max": 83.4,
+        "over100": 0
       },
       "note": "헤드리스 Chrome + --disable-gpu 소프트웨어 래스터 환경. 일시정지 상태에서도 ~20fps 상한 → GPU 가속 실제 브라우저 수치는 별도 확인 필요"
     },
     "longRun": {
       "start": {
-        "year": 105,
-        "events": 40
+        "year": 104,
+        "events": 39
       },
       "t20": {
-        "year": 423,
-        "elapsedInPage": 24.4,
-        "active": 11,
-        "events": 144,
+        "year": 428,
+        "elapsedInPage": 24.2,
+        "active": 8,
+        "events": 140,
         "chronDom": 140,
-        "chartMarkers": 8,
+        "chartMarkers": 6,
         "wars": 0,
-        "elapsedWall": 22.14
+        "elapsedWall": 22.08
       },
-      "delta20": 318,
-      "yearRate20": 14.36,
+      "delta20": 324,
+      "yearRate20": 14.67,
       "firstWar": {
-        "elapsed": 7.01,
-        "year": 209,
+        "elapsed": 5.77,
+        "year": 190,
         "wars": [
           "3-4"
         ]
       },
+      "phase1": {
+        "year": 465,
+        "events": 153,
+        "types": {
+          "found": 9,
+          "city": 64,
+          "disaster": 30,
+          "era": 23,
+          "golden": 5,
+          "war": 10,
+          "peace": 9,
+          "conquest": 2,
+          "independence": 1
+        },
+        "active": 10,
+        "totalCivs": 10,
+        "dead": 0,
+        "chronDom": 140,
+        "chronCountText": "총 153건",
+        "chartMarkers": 7,
+        "playing": false,
+        "speed": 8
+      },
+      "elapsedPhase1": 24.68,
+      "syncYear": 586,
+      "syncState": {
+        "year": 586,
+        "alive": true,
+        "playing": false,
+        "events": 187,
+        "chronDom": 70,
+        "chartMarkers": 13,
+        "label": "정치 지도"
+      },
+      "collapseHit": {
+        "year": 588,
+        "event": {
+          "id": 190,
+          "year": 588,
+          "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
+          "text": "오로라의 군대가 마지막 도읍 하르비를 함락시켰다. 네레이아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": []
+        },
+        "fx": [
+          "peace",
+          "ring",
+          "ring",
+          "ring",
+          "ring",
+          "ring",
+          "flash",
+          "collapse",
+          "ring",
+          "ring"
+        ],
+        "playing": true,
+        "speed": 8
+      },
+      "collapseUi": {
+        "year": 592,
+        "fx": [
+          "peace",
+          "ring",
+          "ring",
+          "ring",
+          "ring",
+          "ring",
+          "flash",
+          "collapse",
+          "ring",
+          "ring",
+          "peace",
+          "ring",
+          "ring"
+        ],
+        "fxCollapse": true,
+        "chronHasCollapse": true,
+        "chronTopTitle": "평화 — 베르단과 로한, 전쟁을 끝내다",
+        "chronDom": 74,
+        "chronCountText": "총 191건",
+        "chartMarkers": 14,
+        "chartYearMax": 591,
+        "chartLabel": "문명의 흐름 스트림그래프. 제 591년, 생존 문명 11개, 세계 인구 6.3만. 가장 큰 비중은 타라세나 16%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면 문명이 멸망한 것입니다.",
+        "dead": 1,
+        "playing": true,
+        "speed": 8
+      },
       "firstCollapse": {
-        "elapsed": 26.78,
-        "year": 486,
+        "elapsed": 24.92,
+        "phase2Elapsed": 0.24,
+        "year": 588,
+        "eventYear": 588,
         "dead": [
           {
-            "id": 4,
-            "name": "노르하임",
-            "diedYear": 484
+            "id": 9,
+            "name": "네레이아",
+            "diedYear": 588
           }
-        ]
+        ],
+        "effect": true,
+        "viaSyncYear": 586
       },
-      "elapsedTotal": 28.43,
-      "breakReason": "all-observed",
+      "elapsedTotal": 27.9,
+      "breakReason": "sample-complete",
       "end": {
-        "year": 501,
-        "events": 182,
+        "year": 604,
+        "events": 194,
         "types": {
-          "found": 10,
-          "city": 77,
-          "disaster": 28,
-          "era": 23,
-          "war": 18,
+          "found": 9,
+          "city": 70,
+          "disaster": 35,
+          "era": 29,
+          "golden": 5,
+          "war": 19,
           "peace": 17,
-          "independence": 2,
-          "golden": 4,
-          "conquest": 2,
+          "conquest": 6,
+          "independence": 3,
           "collapse": 1
         },
         "active": 11,
         "totalCivs": 12,
         "dead": [
           {
-            "id": 4,
-            "name": "노르하임",
-            "diedYear": 484,
-            "cause": "내란과 쇠퇴"
+            "id": 9,
+            "name": "네레이아",
+            "diedYear": 588,
+            "cause": "정복"
           }
         ],
-        "historyLen": 502,
-        "chartYearMax": 501,
-        "chartMarkers": 13,
-        "chronDom": 140,
-        "chronCountText": "총 182건",
-        "topChronYear": "제 501년",
-        "topChronTitle": "실베른, 라티온을 세우다",
+        "historyLen": 605,
+        "chartYearMax": 604,
+        "chartMarkers": 15,
+        "chronDom": 77,
+        "chronCountText": "총 194건",
+        "topChronYear": "제 604년",
+        "topChronTitle": "로한, 근세에 들어서다",
         "fps": {
-          "frames": 480,
-          "fps": 17,
+          "frames": 506,
+          "fps": 18.2,
           "p50": 50,
           "p95": 100,
-          "max": 150,
-          "over100": 16
+          "max": 166.8,
+          "over100": 13
         },
         "tool": null,
         "selected": null,
         "playing": false,
         "speed": 8,
-        "yearText": "501"
+        "yearText": "604"
       }
     },
     "lateGame": {
-      "preYear": 501,
+      "preYear": 604,
       "info": {
         "year": 1301,
-        "active": 9,
-        "totalCivs": 21,
-        "dead": 12,
-        "events": 504,
+        "active": 12,
+        "totalCivs": 22,
+        "dead": 10,
+        "events": 400,
         "types": {
-          "found": 12,
-          "city": 162,
-          "disaster": 60,
-          "era": 45,
-          "war": 84,
-          "peace": 77,
-          "independence": 7,
-          "golden": 24,
-          "conquest": 21,
-          "collapse": 12
+          "found": 9,
+          "city": 73,
+          "disaster": 64,
+          "era": 43,
+          "golden": 36,
+          "war": 74,
+          "peace": 63,
+          "conquest": 18,
+          "independence": 10,
+          "collapse": 10
         },
         "historyLen": 1302,
         "chartN": 1302,
         "chartYearMin": 0,
         "chartYearMax": 1301,
-        "chartMarkers": 53,
+        "chartMarkers": 44,
         "chartSelected": null,
-        "chartLabel": "문명의 흐름 스트림그래프. 제 1301년, 생존 문명 9개, 세계 인구 4.9만. 가장 큰 비중은 루미나르 22%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면 문명이 멸망한 것입니다.",
+        "chartLabel": "문명의 흐름 스트림그래프. 제 1301년, 생존 문명 12개, 세계 인구 7.9만. 가장 큰 비중은 아르카디아 15%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면 문명이 멸망한 것입니다.",
         "chronDom": 70,
-        "chronCountText": "총 504건",
-        "topChronYear": "제 1295년",
-        "topChronTitle": "아스텔리아, 빈니아를 세우다",
+        "chronCountText": "총 400건",
+        "topChronYear": "제 1301년",
+        "topChronTitle": "대분열 — 엘리시움이 둘로 갈라서다",
         "overview": {
-          "civs": "9",
-          "pop": "4.9만",
-          "cities": "61",
+          "civs": "12",
+          "pop": "7.9만",
+          "cities": "76",
           "seed": "70417",
-          "rankRows": 9,
+          "rankRows": 12,
           "warNote": "평화"
         },
-        "era": "산업",
+        "era": "현대",
         "yearText": "1301",
         "yearLabel": "제 1301년",
         "dev": {
-          "nodes": 1763,
+          "nodes": 1805,
           "chronItems": 70
         }
       },
       "heap": {
-        "heapUsedMB": 7.47,
+        "heapUsedMB": 7.66,
         "heapTotalMB": 8.39,
-        "domNodes": 4933,
+        "domNodes": 5080,
         "documents": 2,
         "jsEventListeners": 77
       },
       "hover": {
         "hidden": false,
         "rows": 4,
-        "text": "제 942년 | 총인구 6.1만 · 10문명 | 타라세나 | 8,696 | 14% | 소르젠 | 7,972 | 13% | 실베른 | 7,605 | 12% | 오렌티스 | 7,449 | 12% | 대사건 · 대분열 — 타라세나, 여러 갈래로 찢기다 외 ",
+        "text": "제 942년 | 총인구 7.4만 · 12문명 | 노르하임 | 1.3만 | 18% | 엘리시움 | 1만 | 14% | 타라세나 | 1만 | 14% | 솔바리아 | 1만 | 14% | 대사건 · 수도 텔루스 함락 외 2건",
         "hasEventLine": true,
         "rect": {
           "top": 772,
@@ -644,22 +959,22 @@
         "inViewport": true
       },
       "lateFps": {
-        "frames": 39,
-        "fps": 19.8,
-        "p95": 66.7,
-        "max": 66.8
+        "frames": 46,
+        "fps": 23,
+        "p95": 66.6,
+        "max": 83.3
       },
       "card": {
-        "sel": 9,
+        "sel": 1,
         "title": "문명 관찰",
-        "name": "소르젠",
+        "name": "솔바리아",
         "status": "생존"
       },
       "labels": {
         "available": true,
-        "total": 16,
-        "cityCount": 10,
-        "civCount": 6,
+        "total": 20,
+        "cityCount": 12,
+        "civCount": 8,
         "overlapCount": 0,
         "overlapSamples": [],
         "outOfViewCount": 0,
@@ -668,60 +983,60 @@
     },
     "newWorlds": {
       "baseline": {
-        "heapUsedMB": 5.37,
-        "heapTotalMB": 5.89,
-        "domNodes": 3511,
+        "heapUsedMB": 5.51,
+        "heapTotalMB": 6.39,
+        "domNodes": 3476,
         "documents": 2,
         "jsEventListeners": 77
       },
       "seq": [
         {
           "i": 1,
-          "seed": 332215,
+          "seed": 534975,
           "year": 100,
-          "heapUsedMB": 6.88,
-          "heapTotalMB": 8.64,
-          "domNodes": 3445,
+          "heapUsedMB": 7.05,
+          "heapTotalMB": 8.39,
+          "domNodes": 3476,
           "documents": 2,
           "jsEventListeners": 78
         },
         {
           "i": 2,
-          "seed": 444834,
+          "seed": 426441,
           "year": 100,
-          "heapUsedMB": 6.2,
-          "heapTotalMB": 8.64,
-          "domNodes": 3467,
+          "heapUsedMB": 7.28,
+          "heapTotalMB": 9.14,
+          "domNodes": 3448,
           "documents": 2,
           "jsEventListeners": 79
         },
         {
           "i": 3,
-          "seed": 390951,
+          "seed": 141845,
           "year": 100,
-          "heapUsedMB": 7.15,
-          "heapTotalMB": 8.89,
-          "domNodes": 3438,
+          "heapUsedMB": 7.24,
+          "heapTotalMB": 9.39,
+          "domNodes": 3334,
           "documents": 2,
           "jsEventListeners": 80
         },
         {
           "i": 4,
-          "seed": 303169,
+          "seed": 269557,
           "year": 100,
-          "heapUsedMB": 7.01,
-          "heapTotalMB": 8.64,
-          "domNodes": 3209,
+          "heapUsedMB": 7.75,
+          "heapTotalMB": 9.39,
+          "domNodes": 3440,
           "documents": 2,
           "jsEventListeners": 81
         },
         {
           "i": 5,
-          "seed": 815943,
+          "seed": 120464,
           "year": 100,
-          "heapUsedMB": 7.54,
-          "heapTotalMB": 9.39,
-          "domNodes": 3186,
+          "heapUsedMB": 7.41,
+          "heapTotalMB": 9.14,
+          "domNodes": 3677,
           "documents": 2,
           "jsEventListeners": 81
         }
@@ -763,15 +1078,15 @@
         }
       },
       "settled": {
-        "heapUsedMB": 6.13,
-        "heapTotalMB": 6.89,
-        "domNodes": 3113,
+        "heapUsedMB": 7.18,
+        "heapTotalMB": 8.89,
+        "domNodes": 3703,
         "documents": 2,
         "jsEventListeners": 77
       },
       "settledState": {
         "toasts": 0,
-        "seed": 815943,
+        "seed": 120464,
         "year": 110,
         "playing": true
       }
@@ -798,8 +1113,8 @@
       {
         "sel": ".chron-tag",
         "fontSize": "10.5px",
-        "color": "rgb(156, 199, 203)",
-        "ratio": 9.74
+        "color": "rgb(236, 203, 130)",
+        "ratio": 11.43
       },
       {
         "sel": ".key-hints",
@@ -870,7 +1185,7 @@
     ],
     "dock1280": {
       "base": {
-        "owned": 775,
+        "owned": 787,
         "coveredOwned": 0,
         "ownedPct": 0,
         "land": 7255,
@@ -904,7 +1219,7 @@
       },
       "active": {
         "occlusion": {
-          "owned": 770,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -948,7 +1263,7 @@
     },
     "dock844L": {
       "base": {
-        "owned": 775,
+        "owned": 787,
         "coveredOwned": 0,
         "ownedPct": 0,
         "land": 7255,
@@ -1016,7 +1331,7 @@
           "height": 296
         },
         "scrollViewportH": 196,
-        "scrollHeight": 3210,
+        "scrollHeight": 3130,
         "firstItem": {
           "top": 145,
           "bottom": 221,
@@ -1035,10 +1350,10 @@
     },
     "mobileChartTooltip": {
       "hidden": false,
-      "text": "제 51년 | 총인구 2,693 · 6문명 | 솔바리아 | 494 | 18% | 타라세나 | 466 | 17%",
+      "text": "제 52년 | 총인구 2,398 · 6문명 | 타라세나 | 549 | 23% | 베르단 | 474 | 20%",
       "rows": [
-        "솔바리아 | 494 | 18%",
-        "타라세나 | 466 | 17%"
+        "타라세나 | 549 | 23%",
+        "베르단 | 474 | 20%"
       ],
       "rect": {
         "left": 208,
@@ -1292,6 +1607,564 @@
           38
         ]
       }
+    },
+    "detail": {
+      "desktop1440": {
+        "fit": {
+          "fitZoom": 4.331,
+          "pxPerTile": 4.33,
+          "label": "정치 지도",
+          "buildings": 0,
+          "people": 0,
+          "canvasBytes": 634628
+        },
+        "level1": {
+          "rel": 2.441,
+          "pxPerTile": 10.57,
+          "buildings": 87,
+          "people": 0,
+          "label": "정치 지도 · 건물"
+        },
+        "level2": {
+          "rel": 3.815,
+          "pxPerTile": 16.52,
+          "buildings": 34,
+          "people": 67,
+          "label": "정치 지도 · 사람들"
+        },
+        "reset": {
+          "rel": 1,
+          "label": "정치 지도",
+          "buildings": 0,
+          "people": 0
+        },
+        "cityInteraction": {
+          "city": "테르사",
+          "owner": "로한"
+        },
+        "toolHover": "축복을(를) 내릴 수 있습니다. 클릭해 개입하세요.",
+        "canvasBytes": {
+          "fit": 634628,
+          "level1": 695781,
+          "level2": 673602,
+          "reset": 634716
+        }
+      },
+      "hintMobile": {
+        "desktopHint": {
+          "first": {
+            "kind": "info",
+            "role": "status",
+            "title": "지도 확대",
+            "msg": "가까이 확대하면 도시의 건물과 사람들이 보입니다.",
+            "text": "지도 확대 | 가까이 확대하면 도시의 건물과 사람들이 보입니다."
+          },
+          "totalHintToasts": 1,
+          "newWorldSeed": 404177,
+          "oldWorldSeed": 70417
+        },
+        "directZoom": {
+          "rel": 2.245,
+          "pxPerTile": 9.72,
+          "buildings": 87,
+          "people": 0,
+          "hints": 0
+        },
+        "mobile390": {
+          "fitZoom": 2.104,
+          "fitPxPerTile": 2.1,
+          "fit": {
+            "label": "정치 지도",
+            "buildings": 0,
+            "people": 0
+          },
+          "level1": {
+            "taps": 7,
+            "rel": 4.768,
+            "pxPerTile": 10.03,
+            "buildings": 63,
+            "people": 0,
+            "label": "정치 지도 · 건물"
+          },
+          "level2": {
+            "taps": 9,
+            "rel": 7.451,
+            "pxPerTile": 15.67,
+            "buildings": 15,
+            "people": 27,
+            "label": "정치 지도 · 사람들"
+          },
+          "hint": {
+            "kind": "info",
+            "role": "status",
+            "title": "지도 확대",
+            "msg": "가까이 확대하면 도시의 건물과 사람들이 보입니다.",
+            "text": "지도 확대 | 가까이 확대하면 도시의 건물과 사람들이 보입니다."
+          },
+          "sheetAndToolStable": true
+        },
+        "landscape844": {
+          "fitZoom": 1.699,
+          "fitPxPerTile": 1.7,
+          "level1": {
+            "taps": 8,
+            "rel": 5.96,
+            "pxPerTile": 10.13,
+            "buildings": 15,
+            "people": 0,
+            "label": "정치 지도 · 건물"
+          },
+          "level2": {
+            "taps": 10,
+            "rel": 9.313,
+            "pxPerTile": 15.83,
+            "buildings": 15,
+            "people": 27,
+            "label": "정치 지도 · 사람들"
+          },
+          "hintCount": 1
+        },
+        "fit1920": {
+          "fitZoom": 6.535,
+          "pxPerTile": 6.53,
+          "buildingThreshold": 9.2,
+          "label": "정치 지도"
+        }
+      },
+      "vis": {
+        "earlyLevel1": {
+          "era": 1,
+          "year": 100,
+          "civ": "타라세나",
+          "city": "코르텐",
+          "rel": 2.6,
+          "pxPerTile": 11.26,
+          "buildings": 41,
+          "people": 0,
+          "label": "정치 지도 · 건물"
+        },
+        "earlyLevel2": {
+          "rel": 7.5,
+          "pxPerTile": 32.48,
+          "buildings": 34,
+          "people": 57,
+          "label": "정치 지도 · 사람들"
+        },
+        "perf": {
+          "level1": {
+            "fps": {
+              "frames": 46,
+              "avgMs": 43.48,
+              "fps": 23,
+              "p50": 50,
+              "p95": 50,
+              "max": 50.1,
+              "over100": 0
+            },
+            "buildings": 41,
+            "people": 0,
+            "pxPerTile": 11.26
+          },
+          "level2": {
+            "fps": {
+              "frames": 45,
+              "avgMs": 44.07,
+              "fps": 22.7,
+              "p50": 50,
+              "p95": 50.1,
+              "max": 83.3,
+              "over100": 0
+            },
+            "buildings": 34,
+            "people": 57,
+            "pxPerTile": 32.48
+          },
+          "heap": {
+            "before": {
+              "heapUsedMB": 5.77,
+              "domNodes": 3476
+            },
+            "after": {
+              "heapUsedMB": 6.53,
+              "domNodes": 3481
+            }
+          }
+        },
+        "toolHover": {
+          "text": "축복을(를) 내릴 수 있습니다. 클릭해 개입하세요.",
+          "label": "정치 지도 · 사람들",
+          "people": 57,
+          "tile": [
+            132,
+            10
+          ]
+        },
+        "mid": {
+          "era": 3,
+          "year": 292,
+          "civ": "베르단",
+          "city": "노바라",
+          "rel": 6.5,
+          "pxPerTile": 28.15,
+          "buildings": 45,
+          "people": 81,
+          "label": "정치 지도 · 사람들"
+        },
+        "industrial": {
+          "era": 5,
+          "year": 777,
+          "civ": "노르하임",
+          "city": "미르나",
+          "rel": 6.5,
+          "pxPerTile": 28.15,
+          "buildings": 111,
+          "people": 143,
+          "label": "정치 지도 · 사람들"
+        },
+        "late": {
+          "era": 6,
+          "year": 1301,
+          "civ": "솔바리아",
+          "city": "미르겐",
+          "rel": 7.5,
+          "pxPerTile": 32.48,
+          "buildings": 97,
+          "people": 117,
+          "label": "정치 지도 · 사람들"
+        },
+        "mobile390": {
+          "rel": 11,
+          "pxPerTile": 23.14,
+          "buildings": 34,
+          "people": 57,
+          "label": "정치 지도 · 사람들",
+          "doc": {
+            "sw": 390,
+            "sh": 844,
+            "bw": 390,
+            "bh": 844,
+            "iw": 390,
+            "ih": 844
+          },
+          "pill": {
+            "left": 15,
+            "top": 114,
+            "right": 151.7,
+            "bottom": 156,
+            "width": 136.7,
+            "height": 42,
+            "visible": true
+          },
+          "controls": {
+            "left": 241,
+            "top": 114,
+            "right": 375,
+            "bottom": 156,
+            "width": 134,
+            "height": 42,
+            "visible": true
+          }
+        },
+        "landscape844": {
+          "rel": 13,
+          "pxPerTile": 22.09,
+          "buildings": 24,
+          "people": 41,
+          "label": "정치 지도 · 사람들",
+          "doc": {
+            "sw": 844,
+            "sh": 390,
+            "bw": 844,
+            "bh": 390,
+            "iw": 844,
+            "ih": 390
+          },
+          "pill": {
+            "left": 13,
+            "top": 52,
+            "right": 139.6,
+            "bottom": 84,
+            "width": 126.6,
+            "height": 32,
+            "visible": true
+          },
+          "controls": {
+            "left": 727,
+            "top": 52,
+            "right": 831,
+            "bottom": 84,
+            "width": 104,
+            "height": 32,
+            "visible": true
+          }
+        },
+        "thresholds": {
+          "1024": {
+            "viewport": [
+              1024,
+              768
+            ],
+            "fitZoom": 2.675,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 6,
+              "rel": 3.815,
+              "pxPerTile": 10.2,
+              "relPct": 381,
+              "buildings": 69,
+              "people": 0,
+              "thresholdRelPct": 344,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 8,
+              "rel": 5.96,
+              "pxPerTile": 15.94,
+              "relPct": 596,
+              "buildings": 15,
+              "people": 27,
+              "thresholdRelPct": 501,
+              "label": "정치 지도 · 사람들"
+            }
+          },
+          "1280": {
+            "viewport": [
+              1280,
+              720
+            ],
+            "fitZoom": 3.498,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 5,
+              "rel": 3.052,
+              "pxPerTile": 10.68,
+              "relPct": 305,
+              "buildings": 49,
+              "people": 0,
+              "thresholdRelPct": 263,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 7,
+              "rel": 4.768,
+              "pxPerTile": 16.68,
+              "relPct": 477,
+              "buildings": 39,
+              "people": 72,
+              "thresholdRelPct": 383,
+              "label": "정치 지도 · 사람들"
+            }
+          },
+          "1920": {
+            "viewport": [
+              1920,
+              1080
+            ],
+            "fitZoom": 6.535,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 2,
+              "rel": 1.563,
+              "pxPerTile": 10.21,
+              "relPct": 156,
+              "buildings": 130,
+              "people": 0,
+              "thresholdRelPct": 141,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 4,
+              "rel": 2.441,
+              "pxPerTile": 15.95,
+              "relPct": 244,
+              "buildings": 49,
+              "people": 91,
+              "thresholdRelPct": 205,
+              "label": "정치 지도 · 사람들"
+            }
+          }
+        }
+      }
+    },
+    "heir": {
+      "desktop": {
+        "successor": {
+          "year": 816,
+          "old": {
+            "id": 0,
+            "name": "베르단",
+            "color": "풀잎",
+            "land": 1032,
+            "cities": 10
+          },
+          "heirs": [
+            {
+              "id": 14,
+              "name": "엘리시움",
+              "predId": 0,
+              "color": "풀잎"
+            }
+          ],
+          "block": {
+            "title": "땅과 백성은 이어졌습니다",
+            "note": "국가로서의 ‘베르단’은 멸망했지만, 도시와 백성은 이어받은 나라에서 계속 살아갑니다.",
+            "chips": [
+              {
+                "id": 14,
+                "name": "엘리시움",
+                "kind": "후계"
+              }
+            ]
+          },
+          "heirBadge": "베르단의 후계",
+          "event": {
+            "title": "멸망 — 베르단, 혼란과 쇠퇴 끝에 스러지다",
+            "text": "오랜 내란과 흉년 끝에 베르단의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 노바라를 중심으로 엘리시움이 새 깃발을 올리고 땅과 사람들을 이어받았다."
+          },
+          "citySurvived": 10,
+          "tilesSurvived": 1032
+        },
+        "absorb": {
+          "year": 1024,
+          "old": {
+            "id": 7,
+            "name": "카이로스",
+            "land": 226,
+            "cities": 1
+          },
+          "heirs": [
+            {
+              "id": 4,
+              "name": "노르하임",
+              "predId": null
+            }
+          ],
+          "block": {
+            "title": "땅과 백성은 이어졌습니다",
+            "note": "국가로서의 ‘카이로스’는 멸망했지만, 도시와 백성은 이어받은 나라에서 계속 살아갑니다.",
+            "chips": [
+              {
+                "id": 4,
+                "name": "노르하임",
+                "kind": "이웃 흡수"
+              }
+            ]
+          },
+          "neighborCard": {
+            "name": "노르하임",
+            "status": "생존",
+            "lineageHidden": true
+          },
+          "event": {
+            "title": "멸망 — 카이로스, 이웃 나라들에 흡수되다",
+            "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 노르하임이 실라스를 이어받았다."
+          },
+          "tilesSurvived": 1196,
+          "citySurvived": 1
+        },
+        "laterDeadHeir": {
+          "year": 1125,
+          "heir": {
+            "id": 4,
+            "name": "노르하임",
+            "diedYear": 1120
+          },
+          "viaChron": true,
+          "chipText": "노르하임 | 이웃 흡수 | ›",
+          "cardStatus": "멸망함"
+        }
+      },
+      "conquest": {
+        "year": 588,
+        "civ": "네레이아",
+        "card": {
+          "status": "멸망함",
+          "death": "멸망함 | 정복 · 제 588년",
+          "legacyHidden": true,
+          "legacyDisplay": "none"
+        },
+        "event": {
+          "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
+          "text": "오로라의 군대가 마지막 도읍 하르비를 함락시켰다. 네레이아의 이름은 이제 연대기 속에만 남는다."
+        }
+      },
+      "mobileLegacy": {
+        "old": "베르단",
+        "heirs": [
+          {
+            "id": 14,
+            "name": "엘리시움",
+            "kind": "후계"
+          }
+        ],
+        "legacyRect": {
+          "left": 23,
+          "top": 312.3,
+          "right": 369,
+          "bottom": 435.3,
+          "width": 346,
+          "height": 123.1
+        },
+        "scrollRect": {
+          "left": 7,
+          "top": 164,
+          "right": 383,
+          "bottom": 605
+        },
+        "panelRect": {
+          "left": 6,
+          "top": 105,
+          "right": 384,
+          "bottom": 606
+        },
+        "heirBadge": "베르단의 후계",
+        "tabAfterChip": "overview"
+      },
+      "multiAbsorb": {
+        "seed": 987654,
+        "year": 928,
+        "civ": "엘바렌",
+        "chipCount": 4,
+        "chips": [
+          "벨루니아",
+          "벨페곤",
+          "티탄디아",
+          "솔바리아"
+        ],
+        "legacyRect": {
+          "left": 1117,
+          "top": 283,
+          "right": 1403,
+          "bottom": 514.1,
+          "width": 286,
+          "height": 231.1
+        },
+        "rows": 4,
+        "eventTitle": "멸망 — 엘바렌, 이웃 나라들에 흡수되다"
+      },
+      "multiSuccessor": {
+        "seed": 2,
+        "year": 740,
+        "civ": "제피로스",
+        "chipCount": 2,
+        "chips": [
+          "카르타엔",
+          "칼리반"
+        ],
+        "legacyRect": {
+          "left": 1117,
+          "top": 283,
+          "right": 1403,
+          "bottom": 400.1,
+          "width": 286,
+          "height": 117.1
+        },
+        "rows": 1,
+        "eventTitle": "멸망 — 제피로스, 혼란과 쇠퇴 끝에 스러지다"
+      }
     }
   },
   "screenshots": [
@@ -1336,7 +2209,31 @@
     "24-mobile-390-chart-tap.png",
     "24b-landscape-844x390-chart-tap.png",
     "15-mobile-390-help.png",
-    "15b-mobile-390-help-bottom.png"
+    "15b-mobile-390-help-bottom.png",
+    "29-desktop-detail-level1.png",
+    "29b-desktop-detail-level2.png",
+    "29c-desktop-detail-hint.png",
+    "29d-mobile-390-hint.png",
+    "29e-mobile-390-people.png",
+    "29f-landscape-844-level2.png",
+    "31-desktop-detail-early.png",
+    "32-desktop-detail-people-early.png",
+    "35-desktop-detail-tool.png",
+    "33-desktop-detail-mid.png",
+    "33b-desktop-detail-industrial.png",
+    "34-desktop-detail-late.png",
+    "36-mobile-390-detail.png",
+    "37-landscape-844-detail.png",
+    "38-desktop-successor-card.png",
+    "38b-desktop-successor-heir.png",
+    "39-desktop-absorb-card.png",
+    "39b-desktop-absorb-dead-heir.png",
+    "39c-desktop-dead-heir-card.png",
+    "40-desktop-conquest-no-legacy.png",
+    "41-mobile-390-legacy-card.png",
+    "41b-mobile-390-legacy-heir.png",
+    "42-desktop-multi-absorb-card.png",
+    "43-desktop-multi-successor-card.png"
   ],
   "results": [
     {
@@ -1349,7 +2246,7 @@
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 3
+      "ms": 2
     },
     {
       "id": "STATIC-02",
@@ -1366,7 +2263,7 @@
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 15
+      "ms": 14
     },
     {
       "id": "STATIC-03",
@@ -1396,21 +2293,21 @@
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 185
+      "ms": 181
     },
     {
       "id": "DEPLOY-01",
       "name": "/repo/?seed=70417 하위 경로 로드 — same-origin 전부 200, 콘솔 오류/경고 0, pageerror 0",
       "status": "PASS",
       "detail": {
-        "readyMs": 611,
+        "readyMs": 618,
         "sameOriginRequests": 11,
-        "externalRequests": 28,
+        "externalRequests": 29,
         "all200": true
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 2412
+      "ms": 2527
     },
     {
       "id": "DEPLOY-02",
@@ -1436,7 +2333,7 @@
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 3234
+      "ms": 3315
     },
     {
       "id": "SEED-01",
@@ -1450,11 +2347,11 @@
         "totalCivs": 6,
         "activeCivsObserved": 6,
         "yearObserved": 102,
-        "readyMs": 975
+        "readyMs": 555
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 2117
+      "ms": 1747
     },
     {
       "id": "SEED-02",
@@ -1468,11 +2365,11 @@
         "totalCivs": 6,
         "activeCivsObserved": 6,
         "yearObserved": 102,
-        "readyMs": 684
+        "readyMs": 544
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 1895
+      "ms": 1730
     },
     {
       "id": "SEED-03",
@@ -1486,27 +2383,27 @@
         "totalCivs": 6,
         "activeCivsObserved": 6,
         "yearObserved": 102,
-        "readyMs": 546
+        "readyMs": 630
       },
       "error": null,
       "section": "1. 정적 배포 / GitHub Pages 재현",
-      "ms": 1832
+      "ms": 1730
     },
     {
       "id": "INIT-01",
       "name": "최초 로드 — 로딩 종료, 모달 없음, 자동 재생, 초기 연도/문명/연대기/차트/총람",
       "status": "PASS",
       "detail": {
-        "readyMs": 616,
+        "readyMs": 533,
         "yearAtCheck": 103,
         "yearAfter1_2s": 105,
         "activeCivs": 6,
-        "chronDom": 40,
+        "chronDom": 39,
         "chartPoints": 104
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4219
+      "ms": 4104
     },
     {
       "id": "PLAY-01",
@@ -1521,7 +2418,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 6422
+      "ms": 6489
     },
     {
       "id": "KEY-SPACE-01",
@@ -1588,27 +2485,27 @@
             "focus": "world-canvas",
             "playing": true,
             "speed": 4,
-            "seed": 530001,
+            "seed": 198738,
             "busy": false,
             "helpHidden": true,
             "modalOpen": false,
             "loadingHidden": true,
             "toasts": 1,
-            "year": 107
+            "year": 105
           },
           "afterSpace": {
             "focus": "world-canvas",
             "playing": false,
             "speed": 4,
-            "seed": 530001,
+            "seed": 198738,
             "busy": false,
             "helpHidden": true,
             "modalOpen": false,
             "loadingHidden": true,
             "toasts": 1,
-            "year": 107
+            "year": 105
           },
-          "seedBefore": 530001,
+          "seedBefore": 198738,
           "previousSeed": 70417
         },
         "keyboardFocus": {
@@ -1616,32 +2513,32 @@
             "focus": "world-canvas",
             "playing": true,
             "speed": 4,
-            "seed": 530001,
+            "seed": 198738,
             "busy": false,
             "helpHidden": true,
             "modalOpen": false,
             "loadingHidden": true,
             "toasts": 1,
-            "year": 109
+            "year": 107
           },
           "afterSpace": {
             "focus": "world-canvas",
             "playing": false,
             "speed": 4,
-            "seed": 530001,
+            "seed": 198738,
             "busy": false,
             "helpHidden": true,
             "modalOpen": false,
             "loadingHidden": true,
             "toasts": 1,
-            "year": 109
+            "year": 107
           }
         },
         "keyboardFocusWorks": true
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 8868
+      "ms": 7875
     },
     {
       "id": "SPEED-01",
@@ -1650,9 +2547,9 @@
       "detail": {
         "rates": {
           "1": 2,
-          "2": 3.99,
+          "2": 4,
           "4": 7.97,
-          "8": 14.85
+          "8": 14.77
         },
         "nominal": {
           "1": 2,
@@ -1664,7 +2561,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 15143
+      "ms": 14778
     },
     {
       "id": "SPEED-02",
@@ -1692,7 +2589,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 2701
+      "ms": 2604
     },
     {
       "id": "MAP-01",
@@ -1701,25 +2598,25 @@
       "detail": {
         "fit": 4.331,
         "wheelRel": 1.8,
-        "panDeltaTiles": 22.66,
+        "panDeltaTiles": 23.17,
         "keyPlusRel": 1.25
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 8039
+      "ms": 7770
     },
     {
       "id": "MAP-02",
       "name": "라벨 토글 — L 키/버튼, aria-pressed·캔버스 렌더 변화",
       "status": "PASS",
       "detail": {
-        "offScreenshotBytes": 635068,
-        "onScreenshotBytes": 635064,
+        "offScreenshotBytes": 634008,
+        "onScreenshotBytes": 634870,
         "announcer": "지도 라벨을 표시합니다."
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4196
+      "ms": 4211
     },
     {
       "id": "SEL-01",
@@ -1728,65 +2625,65 @@
       "detail": {
         "clickedTiles": {
           "civ0": [
-            91,
-            71
+            89,
+            72
           ]
         }
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5586
+      "ms": 5392
     },
     {
       "id": "SEL-02",
       "name": "총람 순위 클릭 → 문명 선택·수도 포커스, 카드의 수도/도시/총람 버튼",
       "status": "PASS",
       "detail": {
-        "rankCiv": 1,
-        "rankLabel": "1위 솔바리아, 고대, 국력 382, 인구 1,546",
+        "rankCiv": 3,
+        "rankLabel": "1위 타라세나, 고대, 국력 406, 인구 1,572",
         "focusZoom": 1.35,
-        "cityFocus": "미르겐수도"
+        "cityFocus": "코르텐수도"
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 6468
+      "ms": 6371
     },
     {
       "id": "SEL-03",
       "name": "연대기 사건 클릭 → 지도 포커스(1.55×) + 관련 문명 선택 + 활성 표시",
       "status": "PASS",
       "detail": {
-        "eventId": 40,
-        "type": "city",
-        "title": "노르하임, 발디르를 세우다",
-        "civId": 4,
+        "eventId": 39,
+        "type": "era",
+        "title": "로한, 고대에 들어서다",
+        "civId": 5,
         "zoomRel": 1.55
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4354
+      "ms": 4146
     },
     {
       "id": "CHRON-01",
       "name": "연대기 필터 칩 — 분류 필터, 빈 상태, 전체 복귀, aria-pressed",
       "status": "PASS",
       "detail": {
-        "initialItems": 40,
+        "initialItems": 39,
         "warEmptyText": "‘전쟁’ 분류의 기록이 아직 없습니다.",
-        "disasterItems": 7,
-        "goldenItems": 33
+        "disasterItems": 10,
+        "goldenItems": 29
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 3736
+      "ms": 3504
     },
     {
       "id": "TOOL-01",
       "name": "축복 — 도구 클릭→지도 클릭: 섭리 -18, 안정 +6·30년 지속, 토스트, 이벤트 +1, 이펙트",
       "status": "PASS",
       "detail": {
-        "preStab": 77.68,
-        "postStab": 83.68,
+        "preStab": 86.08,
+        "postStab": 92.08,
         "blessUntil": 133,
         "providence": {
           "before": 91.45,
@@ -1794,6 +2691,7 @@
         },
         "earlyEffects": {
           "kinds": [
+            "reveal",
             "bless"
           ],
           "particles": 4
@@ -1808,7 +2706,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5742
+      "ms": 5556
     },
     {
       "id": "TOOL-02",
@@ -1816,12 +2714,12 @@
       "status": "PASS",
       "detail": {
         "tech": {
-          "before": 56.4,
-          "after": 102.1
+          "before": 45.8,
+          "after": 88.7
         },
         "culture": {
-          "before": 13.7,
-          "after": 31.7
+          "before": 12.5,
+          "after": 30.5
         },
         "goldenUntil": 123,
         "eraChanged": false,
@@ -1829,24 +2727,24 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 3036
+      "ms": 3063
     },
     {
       "id": "TOOL-03",
       "name": "중재 — 2개 전선 동시 종료, 비전쟁 문명은 실패 토스트+도구 유지(차감/호출 없음)",
       "status": "PASS",
       "detail": {
-        "warYear": 328,
-        "targetCiv": "로한",
+        "warYear": 439,
+        "targetCiv": "카이로스",
         "warsBefore": 2,
         "endedWars": 2,
-        "nonWarCivId": 2,
-        "failToast": "칼리반은 지금 전쟁 중이 아닙니다.",
-        "okToast": "로한의 전쟁 2건을 중재로 멈췄습니다."
+        "nonWarCivId": 0,
+        "failToast": "베르단은 지금 전쟁 중이 아닙니다.",
+        "okToast": "카이로스의 전쟁 2건을 중재로 멈췄습니다."
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 3507
+      "ms": 3634
     },
     {
       "id": "TOOL-04",
@@ -1855,19 +2753,19 @@
       "detail": {
         "city": "노바라",
         "owner": "베르단",
-        "popBefore": 430,
-        "popAfter": 314,
-        "popLossPct": 26.9,
+        "popBefore": 361,
+        "popAfter": 255,
+        "popLossPct": 29.5,
         "stability": {
-          "before": 73.5,
-          "after": 57.5
+          "before": 76.2,
+          "after": 60.2
         },
-        "calUntil": 112,
+        "calUntil": 113,
         "ateImpact": true
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 3940
+      "ms": 3997
     },
     {
       "id": "TOOL-05",
@@ -1884,12 +2782,12 @@
         },
         "newCiv": {
           "id": 6,
-          "name": "티아라",
+          "name": "네레이아",
           "born": 103,
           "alive": true,
           "capitalX": 65,
           "capitalY": 47,
-          "capName": "벨카르"
+          "capName": "메르사"
         },
         "providence": {
           "before": 95,
@@ -1899,7 +2797,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5144
+      "ms": 5057
     },
     {
       "id": "TOOL-06",
@@ -1913,13 +2811,13 @@
           "calamity",
           "seed"
         ],
-        "opacity": "0.429588",
+        "opacity": "0.463613",
         "warningToast": "섭리가 부족합니다. 축복에는 섭리 18이(가) 필요하지만 지금은 10뿐입니다.",
         "interveneCalls": 0
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 3373
+      "ms": 3282
     },
     {
       "id": "TOOL-07",
@@ -1936,7 +2834,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5366
+      "ms": 5331
     },
     {
       "id": "WORLD-01",
@@ -1944,17 +2842,17 @@
       "status": "PASS",
       "detail": {
         "oldSeed": 70417,
-        "newSeed": 372195,
-        "url": "/repo/?seed=372195",
+        "newSeed": 713598,
+        "url": "/repo/?seed=713598",
         "duringLoading": "새로운 세계를 빚는 중…",
         "yearRightAfter": 100,
-        "newChronTotal": 39,
+        "newChronTotal": 34,
         "chartPoints": 102,
         "autoPlayDelta": 2
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5801
+      "ms": 5712
     },
     {
       "id": "WORLD-02",
@@ -1962,7 +2860,7 @@
       "status": "PASS",
       "detail": {
         "oldSeed": 70417,
-        "newSeed": 225984,
+        "newSeed": 115893,
         "newWorldToasts": 1,
         "during": {
           "busy": true,
@@ -1971,7 +2869,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 2849
+      "ms": 2838
     },
     {
       "id": "HELP-01",
@@ -1980,7 +2878,7 @@
       "detail": {
         "hiddenToolsOnOpen": [],
         "bodyScrollable": true,
-        "scrollTopAfterWheel": 135,
+        "scrollTopAfterWheel": 155,
         "focusCycle": [
           "help-body",
           "btn-help-done",
@@ -1990,29 +2888,29 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 7671
+      "ms": 6994
     },
     {
       "id": "CHART-01",
       "name": "차트 호버 — 연도/문명/비중 툴팁, 선택 문명 강조, 가장자리 클램프(컨테이너 내부 좌표)",
       "status": "PASS",
       "detail": {
-        "selected": "솔바리아",
+        "selected": "타라세나",
         "rows": [
           {
-            "text": "솔바리아 | 507 | 18%",
+            "text": "타라세나 | 549 | 23%",
             "selected": true
           },
           {
-            "text": "타라세나 | 475 | 17%",
+            "text": "베르단 | 474 | 20%",
             "selected": false
           },
           {
-            "text": "베르단 | 471 | 17%",
+            "text": "로한 | 371 | 15%",
             "selected": false
           },
           {
-            "text": "로한 | 453 | 16%",
+            "text": "칼리반 | 349 | 15%",
             "selected": false
           }
         ],
@@ -2088,7 +2986,7 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 5173
+      "ms": 5148
     },
     {
       "id": "CHART-02",
@@ -2096,9 +2994,9 @@
       "status": "PASS",
       "detail": {
         "lowCiv": {
-          "id": 4,
-          "name": "노르하임",
-          "pop": 986
+          "id": 5,
+          "name": "로한",
+          "pop": 689
         },
         "rows": 5,
         "rect": {
@@ -2120,34 +3018,34 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4164
+      "ms": 4354
     },
     {
       "id": "CHART-03",
       "name": "차트 사건 마커(장기 데이터) — importance 3 마커·호버 대사건 표시",
       "status": "PASS",
       "detail": {
-        "year": 351,
+        "year": 305,
         "majorCount": 3,
         "imp3": 4,
         "firstMajors": [
           {
             "year": 292,
             "type": "era",
-            "title": "솔바리아, 중세에 들어서다"
+            "title": "베르단, 중세에 들어서다"
           },
           {
-            "year": 306,
+            "year": 299,
             "type": "era",
-            "title": "노르하임, 중세에 들어서다"
+            "title": "타라세나, 중세에 들어서다"
           }
         ],
-        "tooltipEvent": "대사건 · 솔바리아, 중세에 들어서다",
-        "historyLen": 352
+        "tooltipEvent": "대사건 · 베르단, 중세에 들어서다",
+        "historyLen": 306
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4048
+      "ms": 3660
     },
     {
       "id": "HOVER-01",
@@ -2156,15 +3054,15 @@
       "detail": {
         "city": {
           "tile": [
-            80,
-            49
+            73,
+            57
           ],
-          "text": "피르가 | 로한 · 고대 | 인구 | 233 | 도시 연혁 | 제 18년 건설 | 지형 | 숲",
+          "text": "테르사 | 수도 | 로한 · 고대 | 인구 | 485 | 도시 연혁 | 제 0년 건설 | 지형 | 숲",
           "rect": {
-            "left": 704,
-            "top": 395,
-            "right": 872,
-            "bottom": 530
+            "left": 674,
+            "top": 430,
+            "right": 842,
+            "bottom": 565
           }
         },
         "civ": {
@@ -2172,7 +3070,7 @@
             72,
             51
           ],
-          "text": "로한 | 고대 · 무장 기질 | 인구 | 997 | 도시 | 4곳 | 지형 | 밀림",
+          "text": "로한 | 고대 · 무장 기질 | 인구 | 689 | 도시 | 2곳 | 지형 | 밀림",
           "rect": {
             "left": 669,
             "top": 404,
@@ -2209,54 +3107,59 @@
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4793
+      "ms": 4960
     },
     {
       "id": "WAR-01",
       "name": "전쟁 중 문명 카드 — 전황 배지(\"전쟁 중 · N개 전선\")와 상대·연차·우열 표시",
       "status": "PASS",
       "detail": {
-        "year": 328,
-        "target": "로한",
+        "year": 439,
+        "target": "카이로스",
         "badge": "전쟁 중 · 2개 전선",
         "wars": [
-          "베르단 16년째 우세",
-          "솔바리아 0년째 열세"
+          "타라세나 8년째 열세",
+          "로한 0년째 팽팽"
         ]
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 4921
+      "ms": 4974
     },
     {
       "id": "DEAD-01",
-      "name": "멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·\"멸망함\"·사유/연도, 사망 문명 연대기 클릭 가능",
+      "name": "멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·\"멸망함\"·사유/연도, 계승 블록(후계/흡수 시)·사망 문명 연대기 클릭 가능",
       "status": "PASS",
       "detail": {
         "target": {
-          "id": 4,
-          "name": "노르하임",
-          "diedYear": 484,
-          "preYear": 479,
-          "postYear": 489
+          "id": 9,
+          "name": "네레이아",
+          "diedYear": 588,
+          "preYear": 583,
+          "postYear": 593
         },
         "aliveAtPre": {
-          "year": 479,
+          "year": 583,
           "alive": true,
-          "sel": 4,
+          "sel": 9,
           "status": "생존",
-          "name": "노르하임"
+          "name": "네레이아",
+          "legacyHidden": true
         },
-        "diedAt": 484,
-        "deathCause": "내란과 쇠퇴",
+        "diedAt": 588,
+        "deathCause": "정복",
+        "collapseKind": "conquest",
         "status": "멸망함",
-        "deathLine": "멸망함 | 내란과 쇠퇴 · 제 484년",
-        "chronicleEvent": "멸망 — 노르하임, 혼란과 쇠퇴 끝에 스러지다",
+        "deathLine": "멸망함 | 정복 · 제 588년",
+        "legacy": {
+          "hidden": true
+        },
+        "chronicleEvent": "멸망 — 네레이아, 오로라의 손에 스러지다",
         "chronClickCard": "멸망함"
       },
       "error": null,
       "section": "2. 기능 E2E — 데스크톱 1440×900",
-      "ms": 6294
+      "ms": 6161
     },
     {
       "id": "PERF-01",
@@ -2264,139 +3167,183 @@
       "status": "PASS",
       "detail": {
         "paused": {
+          "frames": 54,
+          "avgMs": 46.29,
+          "fps": 21.6,
+          "p50": 50,
+          "p95": 50.1,
+          "max": 83.4,
+          "over100": 0
+        },
+        "oneX": {
           "frames": 52,
           "avgMs": 47.43,
           "fps": 21.1,
           "p50": 50,
           "p95": 50.1,
-          "max": 66.7,
-          "over100": 0
-        },
-        "oneX": {
-          "frames": 50,
-          "avgMs": 50,
-          "fps": 20,
-          "p50": 50,
-          "p95": 66.6,
-          "max": 66.7,
+          "max": 83.3,
           "over100": 0
         },
         "eightX": {
-          "frames": 47,
-          "avgMs": 53.19,
-          "fps": 18.8,
+          "frames": 49,
+          "avgMs": 51.02,
+          "fps": 19.6,
           "p50": 50,
-          "p95": 66.7,
-          "max": 100.1,
-          "over100": 1
+          "p95": 83.3,
+          "max": 83.4,
+          "over100": 0
         },
         "note": "헤드리스 Chrome + --disable-gpu 소프트웨어 래스터 환경. 일시정지 상태에서도 ~20fps 상한 → GPU 가속 실제 브라우저 수치는 별도 확인 필요"
       },
       "error": null,
       "section": "3. 장기 실행 / 성능 / 안정성",
-      "ms": 11012
+      "ms": 10925
     },
     {
       "id": "LONG-01",
-      "name": "8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상), 전쟁/점령/시대/새 문명/멸망 이벤트·이펙트·연대기 DOM 상한",
+      "name": "8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상)·전쟁/점령/시대/새 문명·FPS·안정성 + 첫 멸망 직전 합성 동기화 후 8× 실시간 멸망 이펙트·연대기·차트 관찰",
       "status": "PASS",
       "detail": {
         "start": {
-          "year": 105,
-          "events": 40
+          "year": 104,
+          "events": 39
         },
         "t20": {
-          "year": 423,
-          "elapsedInPage": 24.4,
-          "active": 11,
-          "events": 144,
+          "year": 428,
+          "elapsedInPage": 24.2,
+          "active": 8,
+          "events": 140,
           "chronDom": 140,
-          "chartMarkers": 8,
+          "chartMarkers": 6,
           "wars": 0,
-          "elapsedWall": 22.14
+          "elapsedWall": 22.08
         },
-        "delta20": 318,
-        "yearRate20": 14.36,
+        "delta20": 324,
+        "yearRate20": 14.67,
         "firstWar": {
-          "elapsed": 7.01,
-          "year": 209,
+          "elapsed": 5.77,
+          "year": 190,
           "wars": [
             "3-4"
           ]
         },
-        "firstCollapse": {
-          "elapsed": 26.78,
-          "year": 486,
-          "dead": [
-            {
-              "id": 4,
-              "name": "노르하임",
-              "diedYear": 484
-            }
+        "phase1Year": 465,
+        "syncYear": 586,
+        "collapseEvent": "멸망 — 네레이아, 오로라의 손에 스러지다",
+        "collapseElapsed": 0.24,
+        "collapseUi": {
+          "chronHasCollapse": true,
+          "chartMax": 591,
+          "fx": [
+            "peace",
+            "ring",
+            "ring",
+            "ring",
+            "ring",
+            "ring",
+            "flash",
+            "collapse",
+            "ring",
+            "ring",
+            "peace",
+            "ring",
+            "ring"
           ]
         },
-        "elapsedTotal": 28.43,
-        "breakReason": "all-observed",
-        "endYear": 501,
+        "firstCollapse": {
+          "elapsed": 24.92,
+          "phase2Elapsed": 0.24,
+          "year": 588,
+          "eventYear": 588,
+          "dead": [
+            {
+              "id": 9,
+              "name": "네레이아",
+              "diedYear": 588
+            }
+          ],
+          "effect": true,
+          "viaSyncYear": 586
+        },
+        "elapsedTotal": 27.9,
+        "breakReason": "sample-complete",
+        "endYear": 604,
         "fps": {
-          "frames": 480,
-          "fps": 17,
+          "frames": 506,
+          "fps": 18.2,
           "p50": 50,
           "p95": 100,
-          "max": 150,
-          "over100": 16
+          "max": 166.8,
+          "over100": 13
         },
-        "events": 182,
+        "events": 194,
         "types": {
-          "found": 10,
-          "city": 77,
-          "disaster": 28,
-          "era": 23,
-          "war": 18,
+          "found": 9,
+          "city": 70,
+          "disaster": 35,
+          "era": 29,
+          "golden": 5,
+          "war": 19,
           "peace": 17,
-          "independence": 2,
-          "golden": 4,
-          "conquest": 2,
+          "conquest": 6,
+          "independence": 3,
           "collapse": 1
         },
-        "chronDom": 140,
+        "chronDom": 77,
         "totalCivs": 12,
         "dead": 1
       },
       "error": null,
       "section": "3. 장기 실행 / 성능 / 안정성",
-      "ms": 30781
+      "ms": 30145
     },
     {
       "id": "LONG-02",
-      "name": "1,200년 이상(합성 진행) — 1,301년 차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지",
+      "name": "1,200년 이상(합성 진행) — 1,301년 스냅샷 정합(생존 9개 이상·모든 이벤트 유형 >0)·차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지",
       "status": "PASS",
       "detail": {
         "year": 1301,
-        "active": 9,
-        "totalCivs": 21,
-        "dead": 12,
-        "events": 504,
+        "active": 12,
+        "totalCivs": 22,
+        "dead": 10,
+        "events": 400,
+        "types": {
+          "found": 9,
+          "city": 73,
+          "disaster": 64,
+          "era": 43,
+          "golden": 36,
+          "war": 74,
+          "peace": 63,
+          "conquest": 18,
+          "independence": 10,
+          "collapse": 10
+        },
         "historyLen": 1302,
         "chartN": 1302,
-        "chartMarkers": 53,
+        "chartMarkers": 44,
         "chronDom": 70,
-        "heapUsedMB": 7.47,
-        "domNodes": 4933,
+        "heapUsedMB": 7.66,
+        "domNodes": 5080,
         "lateFps": {
-          "frames": 39,
-          "fps": 19.8,
-          "p95": 66.7,
-          "max": 66.8
+          "frames": 46,
+          "fps": 23,
+          "p95": 66.6,
+          "max": 83.3
+        },
+        "labels": {
+          "total": 20,
+          "cityCount": 12,
+          "civCount": 8
         },
         "hover": {
           "rows": 4,
-          "text": "제 942년 | 총인구 6.1만 · 10문명 | 타라세나 | 8,696 | 14% | 소르젠 | 7,972 | 13% | 실베"
+          "text": "제 942년 | 총인구 7.4만 · 12문명 | 노르하임 | 1.3만 | 18% | 엘리시움 | 1만 | 14% | 타라세나 "
         }
       },
       "error": null,
       "section": "3. 장기 실행 / 성능 / 안정성",
-      "ms": 6373
+      "ms": 6178
     },
     {
       "id": "PERF-02",
@@ -2404,30 +3351,30 @@
       "status": "PASS",
       "detail": {
         "baseline": {
-          "heapUsedMB": 5.37,
-          "heapTotalMB": 5.89,
-          "domNodes": 3511,
+          "heapUsedMB": 5.51,
+          "heapTotalMB": 6.39,
+          "domNodes": 3476,
           "documents": 2,
           "jsEventListeners": 77
         },
         "heapMB": [
-          6.88,
-          6.2,
-          7.15,
-          7.01,
-          7.54
+          7.05,
+          7.28,
+          7.24,
+          7.75,
+          7.41
         ],
         "domNodes": [
-          3445,
-          3467,
-          3438,
-          3209,
-          3186
+          3476,
+          3448,
+          3334,
+          3440,
+          3677
         ],
         "settled": {
-          "heapUsedMB": 6.13,
-          "heapTotalMB": 6.89,
-          "domNodes": 3113,
+          "heapUsedMB": 7.18,
+          "heapTotalMB": 8.89,
+          "domNodes": 3703,
           "documents": 2,
           "jsEventListeners": 77
         },
@@ -2435,7 +3382,7 @@
       },
       "error": null,
       "section": "3. 장기 실행 / 성능 / 안정성",
-      "ms": 13472
+      "ms": 12782
     },
     {
       "id": "PERF-03",
@@ -2464,14 +3411,14 @@
       },
       "error": null,
       "section": "3. 장기 실행 / 성능 / 안정성",
-      "ms": 6696
+      "ms": 6590
     },
     {
       "id": "A11Y-01",
       "name": "접근성 구조 — 중복 id 0, 버튼 접근 이름, 캔버스 role/aria/대체텍스트, 랜드마크, 명암비 샘플",
       "status": "PASS",
       "detail": {
-        "interactiveCount": 74,
+        "interactiveCount": 73,
         "dupIds": 0,
         "unnamed": 0,
         "canvas": {
@@ -2480,10 +3427,10 @@
           "label": "문명들의 영토와 지형을 보여 주는 세계 지도",
           "describedby": "canvas-summary",
           "summaryId": "canvas-summary",
-          "summary": "제 103년, 생존 문명 6개, 세계 인구 7,113, 도시 26곳, 진행 중인 전쟁 0건. 지도를 클릭해 문명을 선택하거나 섭리 도구로 개입할 수 있습니다.",
+          "summary": "제 103년, 생존 문명 6개, 세계 인구 6,262, 도시 22곳, 진행 중인 전쟁 0건. 지도를 클릭해 문명을 선택하거나 섭리 도구로 개입할 수 있습니다.",
           "summaryMatches": true
         },
-        "flowCanvasLabel": "문명의 흐름 스트림그래프. 제 103년, 생존 문명 6개, 세계 인구 7,113. 가장 큰 비중은 솔바리아 22%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면",
+        "flowCanvasLabel": "문명의 흐름 스트림그래프. 제 103년, 생존 문명 6개, 세계 인구 6,262. 가장 큰 비중은 타라세나 25%입니다. 띠의 두께는 인구 비중이며, 띠가 끊기면",
         "modalAttrs": {
           "role": "dialog",
           "ariaModal": "true",
@@ -2518,8 +3465,8 @@
           {
             "sel": ".chron-tag",
             "fontSize": "10.5px",
-            "color": "rgb(156, 199, 203)",
-            "ratio": 9.74
+            "color": "rgb(236, 203, 130)",
+            "ratio": 11.43
           },
           {
             "sel": ".key-hints",
@@ -2591,7 +3538,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 2556
+      "ms": 2411
     },
     {
       "id": "A11Y-02",
@@ -2603,9 +3550,9 @@
           "text": "지도로 건너뛰기",
           "rect": {
             "left": 8,
-            "top": 8,
+            "top": 7,
             "right": 130,
-            "bottom": 45
+            "bottom": 44
           },
           "outline": "solid 2px"
         },
@@ -2617,16 +3564,16 @@
           "outlineColor": "rgb(248, 224, 171)"
         },
         "tabOrder": {
-          "count": 76,
+          "count": 75,
           "first": "skip-link",
           "firstId": "",
           "idxNew": 1,
           "idxHelp": 2,
-          "idxZoomIn": 52,
-          "idxToolBless": 55,
-          "idxPlay": 66,
-          "idxSpeed1": 67,
-          "chronCount": 40
+          "idxZoomIn": 51,
+          "idxToolBless": 54,
+          "idxPlay": 65,
+          "idxSpeed1": 66,
+          "chronCount": 39
         },
         "ringSeq": [
           {
@@ -2649,7 +3596,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3579
+      "ms": 2402
     },
     {
       "id": "A11Y-03",
@@ -2665,16 +3612,17 @@
         },
         "effect": {
           "kinds": [
+            "reveal",
             "bless"
           ],
-          "particles": 5,
+          "particles": 9,
           "tool": null
         },
         "note": "JS 캔버스 이펙트는 완전 제거 대신 파티클 스폰율을 낮추고 카메라 트윈을 단축(0.25s)함"
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3417
+      "ms": 3100
     },
     {
       "id": "LAYOUT-1440",
@@ -2820,7 +3768,7 @@
         },
         "fitZoom": 4.331,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -2844,13 +3792,13 @@
           "display": "flex",
           "visible": true,
           "container": {
-            "left": 1088.4,
+            "left": 1069.1,
             "right": 1424,
-            "width": 335.6
+            "width": 354.9
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -2864,6 +3812,13 @@
               "width": 57
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -2871,18 +3826,11 @@
               "width": 57
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 66.6
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 47.3
             },
             {
               "text": "+1",
@@ -2917,7 +3865,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 2560
+      "ms": 2440
     },
     {
       "id": "LAYOUT-1280",
@@ -3063,7 +4011,7 @@
         },
         "fitZoom": 3.498,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -3073,9 +4021,9 @@
         },
         "labels": {
           "available": true,
-          "total": 13,
+          "total": 12,
           "cityCount": 7,
-          "civCount": 6,
+          "civCount": 5,
           "overlapCount": 0,
           "overlapSamples": [],
           "outOfViewCount": 0,
@@ -3087,13 +4035,13 @@
           "display": "flex",
           "visible": true,
           "container": {
-            "left": 928.4,
+            "left": 909.1,
             "right": 1264,
-            "width": 335.6
+            "width": 354.9
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -3107,6 +4055,13 @@
               "width": 57
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -3114,18 +4069,11 @@
               "width": 57
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 66.6
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 47.3
             },
             {
               "text": "+1",
@@ -3160,7 +4108,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3047
+      "ms": 2694
     },
     {
       "id": "LAYOUT-1920",
@@ -3306,7 +4254,7 @@
         },
         "fitZoom": 6.535,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -3330,13 +4278,13 @@
           "display": "flex",
           "visible": true,
           "container": {
-            "left": 1568.4,
+            "left": 1549.1,
             "right": 1904,
-            "width": 335.6
+            "width": 354.9
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -3350,6 +4298,13 @@
               "width": 57
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -3357,18 +4312,11 @@
               "width": 57
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 66.6
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 47.3
             },
             {
               "text": "+1",
@@ -3403,7 +4351,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3779
+      "ms": 3437
     },
     {
       "id": "LAYOUT-1024",
@@ -3549,7 +4497,7 @@
         },
         "fitZoom": 2.675,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -3559,9 +4507,9 @@
         },
         "labels": {
           "available": true,
-          "total": 12,
+          "total": 13,
           "cityCount": 7,
-          "civCount": 5,
+          "civCount": 6,
           "overlapCount": 0,
           "overlapSamples": [],
           "outOfViewCount": 0,
@@ -3573,13 +4521,13 @@
           "display": "flex",
           "visible": true,
           "container": {
-            "left": 672.4,
+            "left": 653.1,
             "right": 1008,
-            "width": 335.6
+            "width": 354.9
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -3593,6 +4541,13 @@
               "width": 57
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 66.6
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -3600,18 +4555,11 @@
               "width": 57
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 66.6
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 47.3
             },
             {
               "text": "+1",
@@ -3631,7 +4579,7 @@
           "h": 126
         },
         "controls": {
-          "#btn-play": "51×51",
+          "#btn-play": "50×50",
           ".speed-btn[data-speed=\"1\"]": "42×30",
           ".speed-btn[data-speed=\"8\"]": "42×30",
           ".tool-btn[data-tool=\"bless\"]": "60×64",
@@ -3646,7 +4594,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 2871
+      "ms": 2854
     },
     {
       "id": "LAYOUT-390",
@@ -3792,7 +4740,7 @@
         },
         "fitZoom": 2.104,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -3802,9 +4750,9 @@
         },
         "labels": {
           "available": true,
-          "total": 12,
+          "total": 11,
           "cityCount": 7,
-          "civCount": 5,
+          "civCount": 4,
           "overlapCount": 0,
           "overlapSamples": [],
           "outOfViewCount": 0,
@@ -3822,7 +4770,7 @@
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -3836,6 +4784,13 @@
               "width": 47.2
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -3843,18 +4798,11 @@
               "width": 47.2
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 56
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 38.5
             },
             {
               "text": "+1",
@@ -3889,7 +4837,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3368
+      "ms": 3051
     },
     {
       "id": "LAYOUT-360",
@@ -4035,7 +4983,7 @@
         },
         "fitZoom": 1.936,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -4045,9 +4993,9 @@
         },
         "labels": {
           "available": true,
-          "total": 9,
+          "total": 10,
           "cityCount": 7,
-          "civCount": 2,
+          "civCount": 3,
           "overlapCount": 0,
           "overlapSamples": [],
           "outOfViewCount": 0,
@@ -4065,7 +5013,7 @@
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": true,
               "clipped": false,
@@ -4079,6 +5027,13 @@
               "width": 47.2
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": true,
+              "clipped": false,
+              "width": 56
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": true,
@@ -4086,18 +5041,11 @@
               "width": 47.2
             },
             {
-              "text": "타라세나",
+              "text": "솔바리아",
               "more": false,
               "visible": true,
               "clipped": false,
               "width": 56
-            },
-            {
-              "text": "로한",
-              "more": false,
-              "visible": true,
-              "clipped": false,
-              "width": 38.5
             },
             {
               "text": "+1",
@@ -4132,7 +5080,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3699
+      "ms": 3010
     },
     {
       "id": "LAYOUT-844L",
@@ -4278,7 +5226,7 @@
         },
         "fitZoom": 1.699,
         "dockOcclusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -4308,7 +5256,7 @@
           },
           "chips": [
             {
-              "text": "솔바리아",
+              "text": "타라세나",
               "more": false,
               "visible": false,
               "clipped": false,
@@ -4322,6 +5270,13 @@
               "width": 0
             },
             {
+              "text": "노르하임",
+              "more": false,
+              "visible": false,
+              "clipped": false,
+              "width": 0
+            },
+            {
               "text": "칼리반",
               "more": false,
               "visible": false,
@@ -4329,14 +5284,7 @@
               "width": 0
             },
             {
-              "text": "타라세나",
-              "more": false,
-              "visible": false,
-              "clipped": false,
-              "width": 0
-            },
-            {
-              "text": "로한",
+              "text": "솔바리아",
               "more": false,
               "visible": false,
               "clipped": false,
@@ -4375,7 +5323,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3169
+      "ms": 2892
     },
     {
       "id": "DOCK-1280",
@@ -4383,7 +5331,7 @@
       "status": "PASS",
       "detail": {
         "occlusion": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -4393,7 +5341,7 @@
         },
         "active": {
           "occlusion": {
-            "owned": 770,
+            "owned": 787,
             "coveredOwned": 0,
             "ownedPct": 0,
             "land": 7255,
@@ -4412,7 +5360,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3359
+      "ms": 3263
     },
     {
       "id": "DOCK-LAND-844",
@@ -4420,7 +5368,7 @@
       "status": "PASS",
       "detail": {
         "base": {
-          "owned": 775,
+          "owned": 787,
           "coveredOwned": 0,
           "ownedPct": 0,
           "land": 7255,
@@ -4466,7 +5414,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3421
+      "ms": 3229
     },
     {
       "id": "SHEET-LAND-844",
@@ -4481,7 +5429,7 @@
             "height": 296
           },
           "scrollViewportH": 196,
-          "scrollHeight": 3210,
+          "scrollHeight": 3130,
           "firstItem": {
             "top": 145,
             "bottom": 221,
@@ -4500,7 +5448,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 5822
+      "ms": 5177
     },
     {
       "id": "HELP-VIS-01",
@@ -4519,22 +5467,22 @@
       "status": "PASS",
       "detail": {
         "firstEvent": {
-          "id": "40",
-          "text": "제 101년\n도시\n노르하임\n노르하임, 발디르를 세우다\n노르하임의 개척자들"
+          "id": "39",
+          "text": "제 102년\n발견\n로한\n로한, 고대에 들어서다\n도시와 문자, 첫 제국이 "
         },
         "rank": {
-          "id": 1,
-          "label": "1위 솔바리아, 고대, 국력 382, 인구 1,546"
+          "id": 3,
+          "label": "1위 타라세나, 고대, 국력 406, 인구 1,572"
         },
         "card": {
-          "name": "솔바리아",
+          "name": "타라세나",
           "actionVisible": true,
           "scrollable": true
         }
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 11606
+      "ms": 10791
     },
     {
       "id": "MOBILE-02",
@@ -4548,12 +5496,12 @@
           220
         ],
         "tile": [
-          73,
-          25
+          72,
+          27
         ],
         "providence": {
-          "before": 91.45,
-          "after": 73.45
+          "before": 90.3,
+          "after": 72.3
         },
         "toasts": [
           {
@@ -4564,7 +5512,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 4748
+      "ms": 4299
     },
     {
       "id": "MOBILE-03",
@@ -4572,10 +5520,10 @@
       "status": "PASS",
       "detail": {
         "tip": {
-          "text": "제 51년 | 총인구 2,693 · 6문명 | 솔바리아 | 494 | 18% | 타라세나 | 466 | 17%",
+          "text": "제 52년 | 총인구 2,398 · 6문명 | 타라세나 | 549 | 23% | 베르단 | 474 | 20%",
           "rows": [
-            "솔바리아 | 494 | 18%",
-            "타라세나 | 466 | 17%"
+            "타라세나 | 549 | 23%",
+            "베르단 | 474 | 20%"
           ],
           "rect": {
             "left": 208,
@@ -4613,7 +5561,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 7828
+      "ms": 7757
     },
     {
       "id": "CHART-OVERLAP-01",
@@ -4672,7 +5620,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 3350
+      "ms": 2915
     },
     {
       "id": "MOBILE-04",
@@ -4704,7 +5652,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 7317
+      "ms": 6526
     },
     {
       "id": "MOBILE-05",
@@ -4897,7 +5845,7 @@
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 7180
+      "ms": 6594
     },
     {
       "id": "MOBILE-06",
@@ -4909,11 +5857,607 @@
           "beforeRel": 1,
           "afterRel": 3.13
         },
-        "panDeltaTiles": 17.67
+        "panDeltaTiles": 16.7
       },
       "error": null,
       "section": "4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증",
-      "ms": 4483
+      "ms": 4253
+    },
+    {
+      "id": "DETAIL-01",
+      "name": "고배율 상세 레이어(데스크톱 1440×900) — fit 레벨 0 → 실제 확대 조작으로 레벨 1(건물·라벨)·레벨 2(사람들)·축소/전체보기 복귀, 도시 선택/툴팁/도구 상호작용",
+      "status": "PASS",
+      "detail": {
+        "fit": {
+          "fitZoom": 4.331,
+          "pxPerTile": 4.33,
+          "label": "정치 지도",
+          "buildings": 0,
+          "people": 0,
+          "canvasBytes": 634628
+        },
+        "level1": {
+          "rel": 2.441,
+          "pxPerTile": 10.57,
+          "buildings": 87,
+          "people": 0,
+          "label": "정치 지도 · 건물"
+        },
+        "level2": {
+          "rel": 3.815,
+          "pxPerTile": 16.52,
+          "buildings": 34,
+          "people": 67,
+          "label": "정치 지도 · 사람들"
+        },
+        "reset": {
+          "rel": 1,
+          "label": "정치 지도",
+          "buildings": 0,
+          "people": 0
+        },
+        "cityInteraction": {
+          "city": "테르사",
+          "owner": "로한"
+        },
+        "toolHover": "축복을(를) 내릴 수 있습니다. 클릭해 개입하세요.",
+        "canvasBytes": {
+          "fit": 634628,
+          "level1": 695781,
+          "level2": 673602,
+          "reset": 634716
+        }
+      },
+      "error": null,
+      "section": "5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)",
+      "ms": 17638
+    },
+    {
+      "id": "DETAIL-02",
+      "name": "확대 안내 힌트(세션 1회)·레벨 직행 시 생략·모바일 390/가로 844 터치 줌 레벨 1·2·1920 fit 레벨 0·기존 모바일 시트/툴 유지",
+      "status": "PASS",
+      "detail": {
+        "desktopHint": {
+          "first": {
+            "kind": "info",
+            "role": "status",
+            "title": "지도 확대",
+            "msg": "가까이 확대하면 도시의 건물과 사람들이 보입니다.",
+            "text": "지도 확대 | 가까이 확대하면 도시의 건물과 사람들이 보입니다."
+          },
+          "totalHintToasts": 1,
+          "newWorldSeed": 404177,
+          "oldWorldSeed": 70417
+        },
+        "directZoom": {
+          "rel": 2.245,
+          "pxPerTile": 9.72,
+          "buildings": 87,
+          "people": 0,
+          "hints": 0
+        },
+        "mobile390": {
+          "fitZoom": 2.104,
+          "fitPxPerTile": 2.1,
+          "fit": {
+            "label": "정치 지도",
+            "buildings": 0,
+            "people": 0
+          },
+          "level1": {
+            "taps": 7,
+            "rel": 4.768,
+            "pxPerTile": 10.03,
+            "buildings": 63,
+            "people": 0,
+            "label": "정치 지도 · 건물"
+          },
+          "level2": {
+            "taps": 9,
+            "rel": 7.451,
+            "pxPerTile": 15.67,
+            "buildings": 15,
+            "people": 27,
+            "label": "정치 지도 · 사람들"
+          },
+          "hint": {
+            "kind": "info",
+            "role": "status",
+            "title": "지도 확대",
+            "msg": "가까이 확대하면 도시의 건물과 사람들이 보입니다.",
+            "text": "지도 확대 | 가까이 확대하면 도시의 건물과 사람들이 보입니다."
+          },
+          "sheetAndToolStable": true
+        },
+        "landscape844": {
+          "fitZoom": 1.699,
+          "fitPxPerTile": 1.7,
+          "level1": {
+            "taps": 8,
+            "rel": 5.96,
+            "pxPerTile": 10.13,
+            "buildings": 15,
+            "people": 0,
+            "label": "정치 지도 · 건물"
+          },
+          "level2": {
+            "taps": 10,
+            "rel": 9.313,
+            "pxPerTile": 15.83,
+            "buildings": 15,
+            "people": 27,
+            "label": "정치 지도 · 사람들"
+          },
+          "hintCount": 1
+        },
+        "fit1920": {
+          "fitZoom": 6.535,
+          "pxPerTile": 6.53,
+          "buildingThreshold": 9.2,
+          "label": "정치 지도"
+        }
+      },
+      "error": null,
+      "section": "5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)",
+      "ms": 39031
+    },
+    {
+      "id": "DETAIL-VIS",
+      "name": "고배율 상세 레이어 시각/성능 — 시대별 도시 확대(고대·중세·산업·현대)·도구 호버·모바일/가로·FPS/프레임/메모리·1280/1024/1920 진입 배율",
+      "status": "PASS",
+      "detail": {
+        "earlyLevel1": {
+          "era": 1,
+          "year": 100,
+          "civ": "타라세나",
+          "city": "코르텐",
+          "rel": 2.6,
+          "pxPerTile": 11.26,
+          "buildings": 41,
+          "people": 0,
+          "label": "정치 지도 · 건물"
+        },
+        "earlyLevel2": {
+          "rel": 7.5,
+          "pxPerTile": 32.48,
+          "buildings": 34,
+          "people": 57,
+          "label": "정치 지도 · 사람들"
+        },
+        "perf": {
+          "level1": {
+            "fps": {
+              "frames": 46,
+              "avgMs": 43.48,
+              "fps": 23,
+              "p50": 50,
+              "p95": 50,
+              "max": 50.1,
+              "over100": 0
+            },
+            "buildings": 41,
+            "people": 0,
+            "pxPerTile": 11.26
+          },
+          "level2": {
+            "fps": {
+              "frames": 45,
+              "avgMs": 44.07,
+              "fps": 22.7,
+              "p50": 50,
+              "p95": 50.1,
+              "max": 83.3,
+              "over100": 0
+            },
+            "buildings": 34,
+            "people": 57,
+            "pxPerTile": 32.48
+          },
+          "heap": {
+            "before": {
+              "heapUsedMB": 5.77,
+              "domNodes": 3476
+            },
+            "after": {
+              "heapUsedMB": 6.53,
+              "domNodes": 3481
+            }
+          }
+        },
+        "toolHover": {
+          "text": "축복을(를) 내릴 수 있습니다. 클릭해 개입하세요.",
+          "label": "정치 지도 · 사람들",
+          "people": 57,
+          "tile": [
+            132,
+            10
+          ]
+        },
+        "mid": {
+          "era": 3,
+          "year": 292,
+          "civ": "베르단",
+          "city": "노바라",
+          "rel": 6.5,
+          "pxPerTile": 28.15,
+          "buildings": 45,
+          "people": 81,
+          "label": "정치 지도 · 사람들"
+        },
+        "industrial": {
+          "era": 5,
+          "year": 777,
+          "civ": "노르하임",
+          "city": "미르나",
+          "rel": 6.5,
+          "pxPerTile": 28.15,
+          "buildings": 111,
+          "people": 143,
+          "label": "정치 지도 · 사람들"
+        },
+        "late": {
+          "era": 6,
+          "year": 1301,
+          "civ": "솔바리아",
+          "city": "미르겐",
+          "rel": 7.5,
+          "pxPerTile": 32.48,
+          "buildings": 97,
+          "people": 117,
+          "label": "정치 지도 · 사람들"
+        },
+        "mobile390": {
+          "rel": 11,
+          "pxPerTile": 23.14,
+          "buildings": 34,
+          "people": 57,
+          "label": "정치 지도 · 사람들",
+          "doc": {
+            "sw": 390,
+            "sh": 844,
+            "bw": 390,
+            "bh": 844,
+            "iw": 390,
+            "ih": 844
+          },
+          "pill": {
+            "left": 15,
+            "top": 114,
+            "right": 151.7,
+            "bottom": 156,
+            "width": 136.7,
+            "height": 42,
+            "visible": true
+          },
+          "controls": {
+            "left": 241,
+            "top": 114,
+            "right": 375,
+            "bottom": 156,
+            "width": 134,
+            "height": 42,
+            "visible": true
+          }
+        },
+        "landscape844": {
+          "rel": 13,
+          "pxPerTile": 22.09,
+          "buildings": 24,
+          "people": 41,
+          "label": "정치 지도 · 사람들",
+          "doc": {
+            "sw": 844,
+            "sh": 390,
+            "bw": 844,
+            "bh": 390,
+            "iw": 844,
+            "ih": 390
+          },
+          "pill": {
+            "left": 13,
+            "top": 52,
+            "right": 139.6,
+            "bottom": 84,
+            "width": 126.6,
+            "height": 32,
+            "visible": true
+          },
+          "controls": {
+            "left": 727,
+            "top": 52,
+            "right": 831,
+            "bottom": 84,
+            "width": 104,
+            "height": 32,
+            "visible": true
+          }
+        },
+        "thresholds": {
+          "1024": {
+            "viewport": [
+              1024,
+              768
+            ],
+            "fitZoom": 2.675,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 6,
+              "rel": 3.815,
+              "pxPerTile": 10.2,
+              "relPct": 381,
+              "buildings": 69,
+              "people": 0,
+              "thresholdRelPct": 344,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 8,
+              "rel": 5.96,
+              "pxPerTile": 15.94,
+              "relPct": 596,
+              "buildings": 15,
+              "people": 27,
+              "thresholdRelPct": 501,
+              "label": "정치 지도 · 사람들"
+            }
+          },
+          "1280": {
+            "viewport": [
+              1280,
+              720
+            ],
+            "fitZoom": 3.498,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 5,
+              "rel": 3.052,
+              "pxPerTile": 10.68,
+              "relPct": 305,
+              "buildings": 49,
+              "people": 0,
+              "thresholdRelPct": 263,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 7,
+              "rel": 4.768,
+              "pxPerTile": 16.68,
+              "relPct": 477,
+              "buildings": 39,
+              "people": 72,
+              "thresholdRelPct": 383,
+              "label": "정치 지도 · 사람들"
+            }
+          },
+          "1920": {
+            "viewport": [
+              1920,
+              1080
+            ],
+            "fitZoom": 6.535,
+            "buildingThreshold": 9.2,
+            "peopleThreshold": 13.4,
+            "level1": {
+              "step": 2,
+              "rel": 1.563,
+              "pxPerTile": 10.21,
+              "relPct": 156,
+              "buildings": 130,
+              "people": 0,
+              "thresholdRelPct": 141,
+              "label": "정치 지도 · 건물"
+            },
+            "level2": {
+              "step": 4,
+              "rel": 2.441,
+              "pxPerTile": 15.95,
+              "relPct": 244,
+              "buildings": 49,
+              "people": 91,
+              "thresholdRelPct": 205,
+              "label": "정치 지도 · 사람들"
+            }
+          }
+        }
+      },
+      "error": null,
+      "section": "5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)",
+      "ms": 52441
+    },
+    {
+      "id": "HEIR-01",
+      "name": "멸망 연속성 UI(내란 후계·이웃 흡수, 시드 70417) — 옛 카드 \"멸망함\"+계승 블록·배지/칩·칩 클릭 새 후계(\"○○의 후계\")·흡수 이웃(배지 없음)·영토/도시 존속·연대기·이후 멸망한 흡수 이웃",
+      "status": "PASS",
+      "detail": {
+        "successor": {
+          "year": 816,
+          "old": {
+            "id": 0,
+            "name": "베르단",
+            "color": "풀잎",
+            "land": 1032,
+            "cities": 10
+          },
+          "heirs": [
+            {
+              "id": 14,
+              "name": "엘리시움",
+              "predId": 0,
+              "color": "풀잎"
+            }
+          ],
+          "block": {
+            "title": "땅과 백성은 이어졌습니다",
+            "note": "국가로서의 ‘베르단’은 멸망했지만, 도시와 백성은 이어받은 나라에서 계속 살아갑니다.",
+            "chips": [
+              {
+                "id": 14,
+                "name": "엘리시움",
+                "kind": "후계"
+              }
+            ]
+          },
+          "heirBadge": "베르단의 후계",
+          "event": {
+            "title": "멸망 — 베르단, 혼란과 쇠퇴 끝에 스러지다",
+            "text": "오랜 내란과 흉년 끝에 베르단의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 노바라를 중심으로 엘리시움이 새 깃발을 올리고 땅과 사람들을 이어받았다."
+          },
+          "citySurvived": 10,
+          "tilesSurvived": 1032
+        },
+        "absorb": {
+          "year": 1024,
+          "old": {
+            "id": 7,
+            "name": "카이로스",
+            "land": 226,
+            "cities": 1
+          },
+          "heirs": [
+            {
+              "id": 4,
+              "name": "노르하임",
+              "predId": null
+            }
+          ],
+          "block": {
+            "title": "땅과 백성은 이어졌습니다",
+            "note": "국가로서의 ‘카이로스’는 멸망했지만, 도시와 백성은 이어받은 나라에서 계속 살아갑니다.",
+            "chips": [
+              {
+                "id": 4,
+                "name": "노르하임",
+                "kind": "이웃 흡수"
+              }
+            ]
+          },
+          "neighborCard": {
+            "name": "노르하임",
+            "status": "생존",
+            "lineageHidden": true
+          },
+          "event": {
+            "title": "멸망 — 카이로스, 이웃 나라들에 흡수되다",
+            "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 노르하임이 실라스를 이어받았다."
+          },
+          "tilesSurvived": 1196,
+          "citySurvived": 1
+        },
+        "laterDeadHeir": {
+          "year": 1125,
+          "heir": {
+            "id": 4,
+            "name": "노르하임",
+            "diedYear": 1120
+          },
+          "viaChron": true,
+          "chipText": "노르하임 | 이웃 흡수 | ›",
+          "cardStatus": "멸망함"
+        }
+      },
+      "error": null,
+      "section": "5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)",
+      "ms": 17047
+    },
+    {
+      "id": "HEIR-02",
+      "name": "계승 UI 확장 — 정복 멸망 카드에는 계승 블록 없음·모바일 390 계승 블록/칩 레이아웃·다중 후계/다중 이웃 흡수 칩 줄바꿈",
+      "status": "PASS",
+      "detail": {
+        "conquest": {
+          "year": 588,
+          "civ": "네레이아",
+          "card": {
+            "status": "멸망함",
+            "death": "멸망함 | 정복 · 제 588년",
+            "legacyHidden": true,
+            "legacyDisplay": "none"
+          },
+          "event": {
+            "title": "멸망 — 네레이아, 오로라의 손에 스러지다",
+            "text": "오로라의 군대가 마지막 도읍 하르비를 함락시켰다. 네레이아의 이름은 이제 연대기 속에만 남는다."
+          }
+        },
+        "mobileLegacy": {
+          "old": "베르단",
+          "heirs": [
+            {
+              "id": 14,
+              "name": "엘리시움",
+              "kind": "후계"
+            }
+          ],
+          "legacyRect": {
+            "left": 23,
+            "top": 312.3,
+            "right": 369,
+            "bottom": 435.3,
+            "width": 346,
+            "height": 123.1
+          },
+          "scrollRect": {
+            "left": 7,
+            "top": 164,
+            "right": 383,
+            "bottom": 605
+          },
+          "panelRect": {
+            "left": 6,
+            "top": 105,
+            "right": 384,
+            "bottom": 606
+          },
+          "heirBadge": "베르단의 후계",
+          "tabAfterChip": "overview"
+        },
+        "multiAbsorb": {
+          "seed": 987654,
+          "year": 928,
+          "civ": "엘바렌",
+          "chipCount": 4,
+          "chips": [
+            "벨루니아",
+            "벨페곤",
+            "티탄디아",
+            "솔바리아"
+          ],
+          "legacyRect": {
+            "left": 1117,
+            "top": 283,
+            "right": 1403,
+            "bottom": 514.1,
+            "width": 286,
+            "height": 231.1
+          },
+          "rows": 4,
+          "eventTitle": "멸망 — 엘바렌, 이웃 나라들에 흡수되다"
+        },
+        "multiSuccessor": {
+          "seed": 2,
+          "year": 740,
+          "civ": "제피로스",
+          "chipCount": 2,
+          "chips": [
+            "카르타엔",
+            "칼리반"
+          ],
+          "legacyRect": {
+            "left": 1117,
+            "top": 283,
+            "right": 1403,
+            "bottom": 400.1,
+            "width": 286,
+            "height": 117.1
+          },
+          "rows": 1,
+          "eventTitle": "멸망 — 제피로스, 혼란과 쇠퇴 끝에 스러지다"
+        }
+      },
+      "error": null,
+      "section": "5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)",
+      "ms": 25747
     }
   ]
 }

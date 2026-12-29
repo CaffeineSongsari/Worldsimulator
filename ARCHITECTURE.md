@@ -84,10 +84,10 @@ export class Simulation {
   version              // 지도/상태가 바뀔 때마다 증가하는 정수
   rng
   civs                 // Civ[] — id === 배열 인덱스. 사망 문명도 보존
-  cities               // City[] — id === 배열 인덱스. 폐허가 된 도시도 alive=false로 보존 가능
+  cities               // City[] — id === 배열 인덱스. 생존 도시가 원칙이며, 과거 폐허 도시는 호환용으로만 보존 가능
   events               // Event[] — 시간순(과거→최신), id 오름차순
   history              // HistoryPoint[] — 매 연도 스냅샷, year 오름차순
-  ruins                // [{x,y,name,year,ownerName}] 최근 폐허 (최대 60)
+  ruins                // [{x,y,name,year,ownerName}] 레거시 폐허 목록(최대 60). 현 멸망 정책에서는 생성되지 않음
   providence
   maxProvidence
   providenceRegen
@@ -118,7 +118,10 @@ export class Simulation {
   cityIds /* 생존 도시 id 배열 */, cityCount, pop, land, power,
   trait: { expansion, militarism, ingenuity, spirituality }, traitLabel /* 예: '상인 기질' */,
   peakPop, peakLand, peakPower,
-  wars /* 현재 교전 중인 상대 id 배열 (파생 캐시) */
+  wars /* 현재 교전 중인 상대 id 배열 (파생 캐시) */,
+  predecessorId /* null | 옛 civ id — 붕괴 후 새로 세워진 후계 문명만 */,
+  successorIds /* [] | 새 후계 문명 id 목록 */,
+  heirIds /* [] | 땅과 백성을 실제로 이어받은 문명 id 목록(새 후계 + 이웃 흡수). 생존 civ는 항상 [] */
 }
 ```
 
@@ -126,11 +129,19 @@ export class Simulation {
 ```js
 { id, ownerId, name, x, y, pop, foundedYear, alive, capacity, quality, isCapital? (파생 가능), lastOwnerId? }
 ```
-도시 점령 시 `ownerId`가 바뀌고 `cityIds`·타일 소유권이 함께 이전. 문명 멸망 시 `alive=false`, `diedYear`, `causeOfDeath` 설정; 문명 id는 재사용 금지.
+도시 점령 시 `ownerId`가 바뀌고 `cityIds`·타일 소유권이 함께 이전. 문명 id는 재사용 금지.
+
+**멸망/계승 정책 (정치체의 종말 ≠ 사회의 소멸)**:
+- `정복` 멸망: 마지막 도시가 이미 정복자에게 넘어간 상태이므로 새 후계 없음. `alive=false, diedYear, causeOfDeath='정복'`, `successorIds=[]`, `heirIds=[]`.
+- `내란과 쇠퇴`/`대재앙` 멸망: 옛 문명은 `alive=false, diedYear, causeOfDeath, cityIds=[], capitalCityId=-1`(capitalX/Y는 마지막 수도 유지)이 되지만, **모든 도시는 생존한 채 후계 세력에게 이전**된다. 도시를 죽이거나 인구를 0으로 만들거나 타일을 무주지로 풀지 않으며 `ruins`도 만들지 않는다.
+  - 새 후계 국가(k=1~3, 활성 12 상한 내): 후계별 `popFactor 0.86~0.92`, `predecessorId=옛 civ.id`, `successorIds=heirIds=[후계 id들]`. 제1 후계(주계)는 옛 문명의 색을 계승하고, 추가 후계는 새 색을 받는다. 후계·흡수 이웃에는 18~25년 내란 붕괴 유예(`_collapseGraceUntil`)가 주어진다.
+  - 상한 포화(`slotsAfter === 1`)이고 국경 이웃이 있으면 확률적으로 **이웃 흡수**: 국경을 맞댄 기존 이웃 문명들이 옛 도시를 분할 이전받는다(새 civ 없음, 활성 수 1 감소, `successorIds=[]`, `heirIds=[흡수한 이웃 id들]`, 이웃의 기존 수도/계보 불변, 인구 0.86~0.92 보존). 흡수 후 28년간 재탄생·독립을 유예해 빈 슬롯이 순환하도록 한다. 투영 점유율 32% 초과 시 흡수는 취소되고 k=1 후계로 폴백한다.
+  - 모든 경우 폐허 0, 죽은 도시 0, 무주지 증가 0, 옛 문명 소유 타일 0을 유지한다.
 
 `Event`:
 ```js
-{ id, year, type, title, text, civId?, cityId?, x?, y?, importance? /* 1..3, 기본 1 */, involved?: number[] /* 관련 civ id */ }
+{ id, year, type, title, text, civId?, cityId?, x?, y?, importance? /* 1..3, 기본 1 */, involved?: number[] /* 관련 civ id */,
+  successorIds?: number[], heirIds?: number[] /* collapse 이벤트: 새 후계/흡수 이웃. 정복 멸망은 없음/빈 배열 */ }
 ```
 `type`은 `EVENT_META` 키 중 하나. `importance` 3은 세계적 사건(제국 멸망, 대전쟁, 새 시대 등)으로 연대기 강조/차트 마커에 사용.
 
@@ -160,20 +171,26 @@ export class Simulation {
 ```js
 export class MapRenderer {
   constructor(canvas, world, sim, options = {})
-  // 공개 콜백(앱이 할당): onTileClick(tile, info), onTileHover(tile | null, info), onCameraChange({zoom})
-  setSimulation(sim, world)   // 새 세계로 교체, 카메라 리셋, 레이어 재생성
+  // 공개 콜백(앱이 할당): onTileClick(tile, info), onTileHover(tile | null, info), onCameraChange({zoom, detailLevel})
+  setSimulation(sim, world)   // 새 세계로 교체, 카메라 리셋, 레이어·상세 캐시 초기화
   setSelectedCiv(civId | null)
   setActiveTool(toolId | null) // 선택된 섭리 도구; 유효 타일 하이라이트/커서
   setShowLabels(show)
-  focusOn(x, y, zoom = 1.1)   // 부드러운 카메라 이동
+  setFitInsets({ top, right, bottom, left }) // 캔버스 CSS px 기준 fit 여백(오버레이 회피). fit 상태면 즉시 재배치
+  focusOn(x, y, zoom = 1.1)   // 부드러운 카메라 이동(fit 기준 상대 배율)
   zoomBy(factor)              // 버튼용 (+/-)
-  resetView()                 // 전체 지도 fit
+  resetView()                 // 전체 지도 fit(inset 반영)
   handleEvents(events)        // 새 사건 배열을 받아 시각효과(운석/축복/계시/평화/전쟁 충돌/점령 등) 생성
+  getDetailInfo()             // { level: 0|1|2, pxPerTile, buildings, people, buildingThreshold, peopleThreshold }
+  detailLevel                 // 0=개요, 1=건물·밭·도로, 2=+사람 (cam.zoom px/tile 기준 9.2 / 13.4, 큰 화면은 fit 레벨 0 보정)
   resize()
   render(dt)                  // 매 프레임
   destroy()
 }
 ```
+- 고배율 상세 레이어: `cam.zoom`(px/tile)이 임계값을 넘으면 도시별 결정론적 건물 클러스터(시대별 30종 건축, 밭·도로·성벽·광장·부두·배·연기)와 주민/농부/경비병/상인/아이/뱃사공 피규어(화면 상한 300명)를 그린다. fit(개요)에서는 아무것도 그리지 않으며 레이블 계획도 동일하다. `prefers-reduced-motion`에서는 걷기·회전·연기 이동을 정지한다.
+- 도시 pointerdown 시 캔버스로 포커스(`preventScroll`)해 지도 클릭 후 `Space` 단축키가 이전 버튼을 실행하지 않게 한다.
+- 라벨은 도시/문명/오버레이/고배율 클러스터 영역을 통합 회피하며, 배치 계획은 카메라/버전/선택/크기 변경 시에만 재계산한다.
 - 캔버스는 CSS 크기 100% 컨테이너에 맞추고 DPR 처리. `ResizeObserver`로 자동 대응.
 - 마우스 드래그 팬, 휠 줌(커서 중심), 더블클릭/버튼 리셋은 선택, 터치 팬/핀치 지원 권장. 클릭(드래그 아님) 시 타일 좌표와 도시 hit 정보 전달.
 - 지도 렌더링: 오프스크린에 지형 레이어(부드러운 업스케일 + 명암/산맥 셰이딩 + 해안 광택), 영토 오버레이(문명 색 반투명 + 점령지 경계), 국경선(문명 색, 바깥쪽 어두운 테두리), 강, 폐허, 전쟁 중 국경 충돌 표시, 도시 아이콘(수도는 별/왕관, 일반 도시는 점), 도시/문명 라벨(겹침 완화). 선택 문명은 국경 강조.

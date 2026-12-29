@@ -29,6 +29,17 @@ const MAX_FRAME_DT = 0.25;         // 프레임당 최대 누적 시간(초) —
 const MAX_ACCUM = 1.5;             // 누적기 상한(틱)
 const SEED_MAX = 4294967296;
 
+/* 고배율 상세 레이어 안내 (detailLevel: 0 개요 / 1 건물 / 2 +사람들) */
+const DETAIL_HINT_ZOOM = 1.2;      // fit 대비 이 배율 이상 확대했는데 아직 건물이 안 보이면 1회 안내
+const DETAIL_HINT_DELAY_MS = 350;  // 연속 핀치/휠로 상세 레벨까지 바로 들어가는 경우를 걸러내는 짧은 유예
+const DETAIL_HINT_TEXT = '가까이 확대하면 도시의 건물과 사람들이 보입니다.';
+const MAP_MODE_TEXTS = ['정치 지도', '정치 지도 · 건물', '정치 지도 · 사람들'];
+const MAP_MODE_TITLES = [
+  '정치 지도 — 가까이 확대하면 도시의 건물과 사람들이 보입니다',
+  '정치 지도 · 건물 — 더 확대하면 도시의 사람들도 보입니다',
+  '정치 지도 · 사람들 — 도시의 건물과 사람들이 보이는 배율입니다',
+];
+
 /* ── state ─────────────────────────────────────────────────────────────── */
 
 const state = {
@@ -57,6 +68,11 @@ const state = {
   shiftDown: false,
   touchTooltipTimer: 0,
   renderErrorLogged: false,
+  detailLevel: 0,
+  lastRendererDetail: 0,
+  detailHintShown: false, // 확대 컨텍스트 힌트는 페이지 세션당 1회만
+  detailHintTimer: 0,
+  lastZoomRel: 1,
 };
 
 const dom = {};
@@ -281,14 +297,95 @@ function wireRenderer() {
   r.onCameraChange = (info) => handleCameraChange(info);
 }
 
+/** 렌더러의 현재 상세 레벨(0/1/2). detailLevel 우선, 없으면 getDetailInfo() 로 방어적 조회. */
+function readRendererDetailLevel(renderer) {
+  const r = renderer || state.renderer;
+  if (!r) return 0;
+  const norm = (v) => Math.max(0, Math.min(2, Math.round(Number(v) || 0)));
+  if (r.detailLevel != null && Number.isFinite(Number(r.detailLevel))) return norm(r.detailLevel);
+  if (typeof r.getDetailInfo === 'function') {
+    try {
+      const info = r.getDetailInfo();
+      if (info && info.level != null && Number.isFinite(Number(info.level))) return norm(info.level);
+    } catch (err) { /* ignore */ }
+  }
+  return 0;
+}
+
+/**
+ * 지도 모드 라벨/툴팁과 확대 컨텍스트 힌트를 동기화한다.
+ * - 라벨: detailLevel 0 "정치 지도", 1 "정치 지도 · 건물", 2 "정치 지도 · 사람들"
+ * - 힌트: 처음 확대했는데 아직 건물 레벨에 못 미쳤을 때(level 0, fit 대비 1.2× 이상) 페이지 세션당 1회 info 토스트.
+ *   이미 level ≥ 1 이면(건물이 보이므로) 생략하고 다시 띄우지 않는다.
+ */
+function syncMapModeUi(payload) {
+  const r = state.renderer;
+  if (!r) return;
+  const norm = (v) => Math.max(0, Math.min(2, Math.round(Number(v) || 0)));
+  const hasPayloadLevel = payload && payload.detailLevel != null && Number.isFinite(Number(payload.detailLevel));
+  const level = hasPayloadLevel ? norm(payload.detailLevel) : readRendererDetailLevel(r);
+  if (!hasPayloadLevel) state.lastRendererDetail = level;
+
+  let rel = NaN;
+  if (payload && payload.zoom != null && Number.isFinite(Number(payload.zoom))) rel = Number(payload.zoom);
+  if (!Number.isFinite(rel)) rel = (r.fitZoom > 0 && r.cam && Number.isFinite(Number(r.cam.zoom))) ? Number(r.cam.zoom) / r.fitZoom : 1;
+  state.lastZoomRel = rel;
+
+  // fit(개요) 상태에서는 매우 큰 화면에서도 기존 라벨 "정치 지도"를 유지한다.
+  const atFit = Number.isFinite(rel) && rel <= 1.005;
+  const displayLevel = atFit ? 0 : level;
+
+  if (displayLevel !== state.detailLevel) {
+    state.detailLevel = displayLevel;
+    const text = MAP_MODE_TEXTS[displayLevel] || MAP_MODE_TEXTS[0];
+    const title = MAP_MODE_TITLES[displayLevel] || MAP_MODE_TITLES[0];
+    if (dom.modeLabel && dom.modeLabel.textContent !== text) dom.modeLabel.textContent = text;
+    if (dom.modePill) {
+      if (dom.modePill.getAttribute('title') !== title) dom.modePill.setAttribute('title', title);
+      dom.modePill.dataset.detailLevel = String(displayLevel);
+    }
+  }
+
+  const cancelHintTimer = () => {
+    if (state.detailHintTimer) { clearTimeout(state.detailHintTimer); state.detailHintTimer = 0; }
+  };
+  if (state.detailHintShown) return;
+  if (level >= 1) {
+    // 이미 건물이 보이는 배율까지 확대했다면 안내가 필요 없다 (이후에도 재표시하지 않음)
+    cancelHintTimer();
+    state.detailHintShown = true;
+    return;
+  }
+  if (!(rel >= DETAIL_HINT_ZOOM) || state.busy || !state.sim || !state.ui) {
+    // 확대 상태가 아니게 되면(전체 보기 복귀 등) 아직 안내 전이면 예약을 취소한다
+    cancelHintTimer();
+    return;
+  }
+  if (state.detailHintTimer) return;
+  // 연속 핀치/휠/줌 버튼으로 상세 레벨까지 한 번에 들어가는 경우를 위해 잠시 기다렸다가
+  // 여전히 건물이 보이지 않는 배율이면 그때 한 번만 안내한다.
+  state.detailHintTimer = setTimeout(() => {
+    state.detailHintTimer = 0;
+    if (state.detailHintShown || state.busy || !state.sim || !state.ui) return;
+    if (state.detailLevel >= 1 || readRendererDetailLevel(state.renderer) >= 1) { state.detailHintShown = true; return; }
+    if (!(state.lastZoomRel >= DETAIL_HINT_ZOOM)) return;
+    state.detailHintShown = true;
+    state.ui.toast(DETAIL_HINT_TEXT, 'info', { title: '지도 확대', duration: 4600 });
+  }, DETAIL_HINT_DELAY_MS);
+}
+
 function handleCameraChange(info) {
   let zoom = 1;
+  let detailLevel = null;
   if (typeof info === 'number') zoom = info;
-  else if (info && Number.isFinite(Number(info.zoom))) zoom = Number(info.zoom);
-  else if (info && Number.isFinite(Number(info.scale))) zoom = Number(info.scale);
+  else if (info && Number.isFinite(Number(info.zoom))) {
+    zoom = Number(info.zoom);
+    if (info.detailLevel != null && Number.isFinite(Number(info.detailLevel))) detailLevel = Number(info.detailLevel);
+  } else if (info && Number.isFinite(Number(info.scale))) zoom = Number(info.scale);
   if (!Number.isFinite(zoom) || zoom <= 0) zoom = 1;
   const pct = Math.round(zoom * 100);
   if (dom.zoomLevel && dom.zoomLevel.textContent !== `${pct}%`) dom.zoomLevel.textContent = `${pct}%`;
+  syncMapModeUi(detailLevel != null ? { zoom, detailLevel } : { zoom });
 }
 
 /* ── event ingestion (eventCursor) ─────────────────────────────────────── */
@@ -779,6 +876,7 @@ async function loadWorld(seed, opts = {}) {
   syncFitInsets();
   scheduleFitInsets();
   refreshAll();
+  syncMapModeUi(); // 새 세계는 fit(개요) 상태: 라벨을 "정치 지도"로 되돌리고 상세 레벨 캐시를 갱신
   syncSeedToUrl(seed);
   // 레이아웃/폰트가 안정된 다음 프레임에 캔버스 크기와 인셋을 한 번 더 확정
   requestAnimationFrame(() => {
@@ -856,6 +954,12 @@ function frame(now) {
     } catch (err) {
       reportRenderError(err);
     }
+  }
+
+  // 렌더러의 상세 레벨이 바뀌면(줌/리사이즈/새 세계) 콜백 누락과 무관하게 모드 라벨을 맞춘다.
+  if (state.renderer) {
+    const rlv = readRendererDetailLevel(state.renderer);
+    if (rlv !== state.lastRendererDetail) syncMapModeUi();
   }
 
   // DOM 갱신은 스로틀(약 9Hz): 시뮬레이션이 진행되어 version 이 바뀐 경우에만
@@ -1053,6 +1157,8 @@ async function init() {
   dom.btnZoomOut = document.getElementById('btn-zoom-out');
   dom.btnResetView = document.getElementById('btn-reset-view');
   dom.zoomLevel = document.getElementById('zoom-level');
+  dom.modePill = document.getElementById('map-mode-pill');
+  dom.modeLabel = document.getElementById('map-mode-label');
   dom.btnPlay = document.getElementById('btn-play');
   dom.speedGroup = document.getElementById('speed-group');
   dom.btnFatalRetry = document.getElementById('btn-fatal-retry');
@@ -1086,6 +1192,7 @@ async function init() {
     },
   });
   state.ui = ui;
+  if (dom.modePill) dom.modePill.dataset.detailLevel = '0';
   ui.setPlayState(state.playing, state.speed);
 
   // 차트

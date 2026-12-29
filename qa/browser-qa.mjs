@@ -80,11 +80,57 @@ async function analyzeSnapshot(siteDir) {
   const sim = new simMod.Simulation(world, { warmStartYears: 100 });
   const hashAbcRaw = typeof rngMod.hashSeed === 'function' ? Number(rngMod.hashSeed('abc')) : NaN;
   const hashAbc = Number.isFinite(hashAbcRaw) ? Math.abs(Math.trunc(hashAbcRaw)) % 4294967296 : null;
-  const info = { startYear: sim.year, firstByType: {}, milestones: {}, checks: {}, at1301: null, initialCivs: Number(configMod.INITIAL_CIVS) || 6, hashAbc };
+  const info = { startYear: sim.year, firstByType: {}, milestones: {}, checks: {}, at1301: null, initialCivs: Number(configMod.INITIAL_CIVS) || 6, hashAbc, eraFirstYear: {}, eraSamples: {}, multiHeirShowcases: null };
   let firstMajorChartYear = null;
+  let seenEvents = 0;
   const mark = (type, ev) => { if (!info.firstByType[type]) info.firstByType[type] = { year: ev.year, title: ev.title, importance: ev.importance }; };
+  // 멸망 연속성(Dev-S2b): 정복 / 내란·대재앙 후계 / 상한 포화 시 이웃 흡수 구분
+  const describeCollapse = (s, ev) => {
+    const civ = s.getCiv(ev.civId);
+    const successorIds = Array.isArray(ev.successorIds) ? ev.successorIds.map(Number).filter((v) => Number.isInteger(v)) : [];
+    const heirIds = Array.isArray(ev.heirIds) ? ev.heirIds.map(Number).filter((v) => Number.isInteger(v)) : [];
+    const kind = successorIds.length > 0 ? 'successor' : (heirIds.length > 0 ? 'absorb' : 'conquest');
+    const heirs = heirIds.map((id) => {
+      const h = s.getCiv(id);
+      if (!h) return { id, name: null, alive: false, predecessorId: null, colorName: '', colorMain: '', isSuccessor: false, colorInherited: false };
+      const isSuccessor = successorIds.includes(id) || (successorIds.length === 0 && h.predecessorId != null && Number(h.predecessorId) === Number(ev.civId));
+      const colorInherited = !!(isSuccessor && civ && civ.color && h.color && civ.color.main === h.color.main);
+      return { id, name: h.name, alive: !!h.alive, predecessorId: h.predecessorId != null ? Number(h.predecessorId) : null, colorName: h.colorName || '', colorMain: h.color?.main || '', isSuccessor, colorInherited };
+    });
+    return {
+      kind, year: ev.year, eventYear: ev.year, civId: ev.civId, name: civ ? civ.name : `문명 ${ev.civId}`,
+      diedYear: civ && Number.isFinite(civ.diedYear) ? civ.diedYear : ev.year,
+      cause: civ ? civ.causeOfDeath : (kind === 'conquest' ? '정복' : '내란과 쇠퇴'),
+      title: ev.title, text: ev.text, successorIds, heirIds, heirs,
+      colorName: civ?.colorName || '', colorMain: civ?.color?.main || '',
+      preYear: Math.max(100, ev.year - 3), postYear: ev.year + 2,
+    };
+  };
+  const eraPick = (era) => {
+    const cands = sim.getActiveCivs().filter((c) => c.era === era).sort((a, b) => (b.pop - a.pop) || (a.id - b.id));
+    const c = cands[0];
+    if (!c) return null;
+    const cap = sim.getCity(c.capitalCityId);
+    return { era, year: sim.year, civId: c.id, civName: c.name, cityId: cap ? cap.id : null, cityName: cap ? cap.name : '', x: cap ? cap.x : c.capitalX, y: cap ? cap.y : c.capitalY, pop: Math.round(c.pop) };
+  };
   for (let y = sim.year; y <= 1301; y += 1) {
     for (const e of sim.events) mark(e.type, e);
+    for (const era of [1, 3, 4, 5, 6]) {
+      if (!info.eraSamples[era]) {
+        const pick = eraPick(era);
+        if (pick) { info.eraSamples[era] = pick; info.eraFirstYear[era] = y; }
+      }
+    }
+    for (let i = seenEvents; i < sim.events.length; i += 1) {
+      const ev = sim.events[i];
+      if (!ev || ev.type !== 'collapse') continue;
+      const cInfo = describeCollapse(sim, ev);
+      if (!info.milestones.collapse) info.milestones.collapse = { ...cInfo, preYear: Math.max(100, cInfo.diedYear - 5), postYear: cInfo.diedYear + 5 };
+      if (cInfo.kind === 'successor' && !info.milestones.firstSuccessorCollapse) info.milestones.firstSuccessorCollapse = cInfo;
+      if (cInfo.kind === 'absorb' && !info.milestones.firstAbsorbCollapse) info.milestones.firstAbsorbCollapse = cInfo;
+      if (cInfo.kind === 'conquest' && !info.milestones.firstConquestCollapse) info.milestones.firstConquestCollapse = cInfo;
+    }
+    seenEvents = sim.events.length;
     const pairs = sim.getWarPairs();
     const counts = new Map();
     for (const p of pairs) { counts.set(p.a, (counts.get(p.a) || 0) + 1); counts.set(p.b, (counts.get(p.b) || 0) + 1); }
@@ -95,8 +141,14 @@ async function analyzeSnapshot(siteDir) {
       const nonWar = sim.getActiveCivs().find((c) => !c.wars.length && c.id !== civId);
       info.milestones.multiWar = { year: y, targetId: civId, targetName: sim.getCiv(civId).name, wars: n, nonWarId: nonWar ? nonWar.id : null, nonWarName: nonWar ? nonWar.name : null, pairs: pairs.length };
     }
-    const imp3 = sim.events.filter((e) => (e.importance || 1) >= 3).length;
-    if (firstMajorChartYear == null && imp3 >= 4) firstMajorChartYear = y;
+    const imp3Events = sim.events.filter((e) => (e.importance || 1) >= 3);
+    const imp3 = imp3Events.length;
+    // 차트 마커는 현재 연도 가장자리와 같은 픽셀 열을 생략하므로, "가장자리에서 4년 이상 떨어진 importance>=3 이벤트가 서로 다른 3개 연도 이상"인 첫 해를 고른다.
+    if (firstMajorChartYear == null && y >= 104 && imp3 >= 4) {
+      const safe = imp3Events.filter((e) => e.year <= y - 4);
+      const distinct = new Set(safe.map((e) => e.year));
+      if (safe.length >= 3 && distinct.size >= 3) firstMajorChartYear = y;
+    }
     const dead = sim.civs.filter((c) => !c.alive);
     if (!info.milestones.collapse && dead.length) {
       const d = dead[0];
@@ -110,6 +162,39 @@ async function analyzeSnapshot(siteDir) {
     }
     sim.tick(1);
   }
+  if (info.milestones.firstAbsorbCollapse) {
+    const ab = info.milestones.firstAbsorbCollapse;
+    ab.laterDeadHeirs = ab.heirIds
+      .map((id) => sim.getCiv(id))
+      .filter((c) => c && !c.alive && Number.isFinite(c.diedYear) && c.diedYear > ab.year)
+      .map((c) => ({ id: c.id, name: c.name, diedYear: c.diedYear }));
+  }
+  // 다중 후계/다중 이웃 흡수 레이아웃 검증용 쇼케이스(다른 시드에서 동적으로 탐색)
+  const showcase = { multiSuccessor: null, multiAbsorb: null };
+  for (const seed of [987654, 2, 314159, 123, 530001]) {
+    if (showcase.multiSuccessor && showcase.multiAbsorb) break;
+    const w = worldMod.generateWorld(seed);
+    const s = new simMod.Simulation(w, { warmStartYears: 100 });
+    let seen = 0;
+    for (let y = s.year; y <= 1301; y += 1) {
+      for (let i = seen; i < s.events.length; i += 1) {
+        const ev = s.events[i];
+        if (!ev || ev.type !== 'collapse') continue;
+        const succIds = Array.isArray(ev.successorIds) ? ev.successorIds : [];
+        const heirIds = Array.isArray(ev.heirIds) ? ev.heirIds.map(Number).filter((v) => Number.isInteger(v)) : [];
+        const rec = () => {
+          const civ = s.getCiv(ev.civId);
+          return { seed, year: ev.year, postYear: ev.year + 2, civId: ev.civId, name: civ ? civ.name : null, heirIds: heirIds.slice(), heirs: heirIds.map((id) => { const h = s.getCiv(id); return { id, name: h ? h.name : null }; }), title: ev.title, successorIds: succIds.slice() };
+        };
+        if (!showcase.multiSuccessor && succIds.length > 1) showcase.multiSuccessor = rec();
+        if (!showcase.multiAbsorb && succIds.length === 0 && heirIds.length > 1) showcase.multiAbsorb = rec();
+      }
+      seen = s.events.length;
+      if (y === 1301) break;
+      s.tick(1);
+    }
+  }
+  info.multiHeirShowcases = showcase;
   info.firstMajorChartYear = firstMajorChartYear;
   info.milestones.firstMajorChartYear = firstMajorChartYear;
   return info;
@@ -1666,10 +1751,11 @@ async function testDesktopFunctional() {
         return {
           hidden: document.getElementById('help-modal').hidden, appInert: document.getElementById('app').inert, active: document.activeElement.id,
           role: dlg.getAttribute('role'), ariaModal: dlg.getAttribute('aria-modal'), labelledby: dlg.getAttribute('aria-labelledby'), describedby: dlg.getAttribute('aria-describedby'),
-          title: document.getElementById('help-title').textContent, body: { sh: body.scrollHeight, ch: body.clientHeight, st: body.scrollTop, top: +br.top.toFixed(1), bottom: +br.bottom.toFixed(1) }, dialog: { top: +dr.top.toFixed(1), bottom: +dr.bottom.toFixed(1), left: +dr.left.toFixed(1), right: +dr.right.toFixed(1) }, tools,
+          title: document.getElementById('help-title').textContent, body: { sh: body.scrollHeight, ch: body.clientHeight, st: body.scrollTop, top: +br.top.toFixed(1), bottom: +br.bottom.toFixed(1) }, dialog: { top: +dr.top.toFixed(1), bottom: +dr.bottom.toFixed(1), left: +dr.left.toFixed(1), right: +dr.right.toFixed(1) }, tools, helpText: body.innerText.replace(/\s+/g, ' '),
         };
       });
       assert(open.hidden === false && open.appInert === true && open.active === 'btn-help-close', `모달 열기/포커스 이상: ${JSON.stringify(open)}`);
+      assert(open.helpText.includes('지도 살펴보기') && open.helpText.includes('가까이 확대하면 도시의 건물과 사람들이 보입니다.'), `도움말 확대 안내 문구 누락: ${open.helpText.slice(0, 200)}`);
       assert(open.role === 'dialog' && open.ariaModal === 'true' && open.labelledby === 'help-title' && open.describedby === 'help-lead', '모달 ARIA 속성 이상');
       assertEq(open.tools.length, 5, '도움말 도구 카드 수'); assert(open.tools.every((t) => t.text.length > 10), '도움말 도구 설명 누락');
       assertEq(open.tools.map((t) => t.name).join(','), '축복,계시,중재,재앙,씨앗', '도움말 도구 순서');
@@ -1857,24 +1943,26 @@ async function testDesktopFunctional() {
     } finally { await s.close(); }
   });
 
-  await test('DEAD-01', '멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·"멸망함"·사유/연도, 사망 문명 연대기 클릭 가능', async () => {
+  await test('DEAD-01', '멸망한 문명 카드 — 선택 중 멸망해도 카드 유지·"멸망함"·사유/연도, 계승 블록(후계/흡수 시)·사망 문명 연대기 클릭 가능', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
     try {
       const { page, qa } = s;
       const col = snapshotAnalysis?.milestones?.collapse;
       assert(col && col.civId != null, '스냅샷 분석에서 첫 멸망 문명을 찾지 못함');
       const target = { id: col.civId, name: col.name, diedYear: col.diedYear, preYear: Math.max(100, col.diedYear - 5), postYear: col.diedYear + 5 };
+      const expHeirs = Array.isArray(col.heirIds) ? col.heirIds : [];
       await syncUiAfterTick(page, target.preYear); await page.waitForTimeout(380);
       const preInfo = await page.evaluate((id) => { const c = window.__worldflow.sim.getCiv(id); return { year: window.__worldflow.sim.year, alive: c.alive, name: c.name, diedYear: c.diedYear }; }, target.id);
       assert(preInfo.alive === true && preInfo.year === target.preYear, `멸망 직전 상태 아님: ${JSON.stringify(preInfo)}`);
       const pt = await clickTile(page, 'civ', { civId: target.id });
       await page.waitForTimeout(420);
-      const aliveCard = await page.evaluate(() => ({ year: window.__worldflow.sim.year, alive: window.__worldflow.sim.getCiv(window.__worldflow.state.selectedCivId)?.alive, sel: window.__worldflow.state.selectedCivId, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, name: document.querySelector('#civ-view .civ-name')?.textContent }));
+      const aliveCard = await page.evaluate(() => ({ year: window.__worldflow.sim.year, alive: window.__worldflow.sim.getCiv(window.__worldflow.state.selectedCivId)?.alive, sel: window.__worldflow.state.selectedCivId, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, name: document.querySelector('#civ-view .civ-name')?.textContent, legacyHidden: document.querySelector('#civ-view [data-f="legacy"]')?.hidden }));
       assert(aliveCard.alive === true && aliveCard.sel === target.id && aliveCard.status === '생존' && aliveCard.name === target.name, `멸망 직전 선택 실패: ${JSON.stringify(aliveCard)}`);
+      assert(aliveCard.legacyHidden === true, '생존 중인 문명 카드에 계승 블록이 표시됨');
       // 시간 경과(직접 틱) 후 UI 갱신 — 선택 문명이 죽어도 카드가 유지되는지
       await page.evaluate((postYear) => { const s = window.__worldflow.sim; let g = 0; while (s.year < postYear && g++ < 100) s.tick(1); window.__worldflow.refreshAll(); }, target.postYear);
       await page.waitForTimeout(450);
-      const dead = await page.evaluate((id) => { const sim = window.__worldflow.sim; const c = sim.getCiv(id); return { year: sim.year, alive: c.alive, diedYear: c.diedYear, cause: c.causeOfDeath, sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, viewHidden: document.getElementById('civ-view').hidden, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, statusClass: document.querySelector('#civ-view .civ-status-badge')?.className, isDeadClass: document.getElementById('civ-view').classList.contains('is-dead'), deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, deathText: document.querySelector('#civ-view [data-f="death"]')?.innerText.replace(/\n+/g, ' | '), life: document.querySelector('#civ-view [data-f="life"]')?.textContent, warsHidden: document.querySelector('#civ-view [data-f="warsBlock"]')?.hidden }; }, target.id);
+      const dead = await page.evaluate((id) => { const sim = window.__worldflow.sim; const c = sim.getCiv(id); const leg = document.querySelector('#civ-view [data-f="legacy"]'); return { year: sim.year, alive: c.alive, diedYear: c.diedYear, cause: c.causeOfDeath, heirIds: Array.isArray(c.heirIds) ? c.heirIds.slice() : [], sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, viewHidden: document.getElementById('civ-view').hidden, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, statusClass: document.querySelector('#civ-view .civ-status-badge')?.className, isDeadClass: document.getElementById('civ-view').classList.contains('is-dead'), deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, deathText: document.querySelector('#civ-view [data-f="death"]')?.innerText.replace(/\n+/g, ' | '), life: document.querySelector('#civ-view [data-f="life"]')?.textContent, warsHidden: document.querySelector('#civ-view [data-f="warsBlock"]')?.hidden, legacyHidden: leg?.hidden, legacyTitle: leg?.querySelector('.civ-legacy-title')?.textContent || '', legacyNote: leg?.querySelector('[data-f="legacyNote"]')?.textContent || '', legacyChips: [...(leg?.querySelectorAll('.civ-legacy-chip') || [])].map((b) => ({ id: Number(b.dataset.successorId), text: b.innerText.replace(/\n+/g, ' | '), kind: b.querySelector('.civ-legacy-kind')?.textContent || '', kindClass: b.querySelector('.civ-legacy-kind')?.className || '' })) }; }, target.id);
       assertEq(dead.alive, false, `제 ${target.diedYear}년 ${target.name} 멸망`); assertEq(dead.year, target.postYear, '후속 연도');
       assertEq(dead.sel, target.id, '멸망 후에도 선택 유지'); assertEq(dead.title, '문명 관찰', '카드 제목 유지'); assertEq(dead.viewHidden, false, '카드 숨김 아님'); assertEq(dead.name, target.name, '카드 이름');
       assert(dead.status === '멸망함' && dead.statusClass.includes('is-dead') && dead.isDeadClass, `멸망 배지/스타일 이상: ${JSON.stringify(dead)}`);
@@ -1882,6 +1970,16 @@ async function testDesktopFunctional() {
       assert(dead.life.includes('건국') && dead.life.includes('멸망'), `생몰 연도 표시 이상: ${dead.life}`);
       if (Number.isFinite(dead.diedYear)) assert(dead.life.includes(String(dead.diedYear)) && dead.deathText.includes(String(dead.diedYear)), `멸망 연도(${dead.diedYear}) 미표시: life=${dead.life}, death=${dead.deathText}`);
       assert(dead.warsHidden === true, '멸망 문명 전쟁 블록 숨김');
+      // 멸망 연속성: 후계/흡수 멸망이면 계승 블록, 정복 멸망이면 계승 블록 없음
+      if (expHeirs.length > 0) {
+        assert(dead.legacyHidden === false && dead.legacyTitle === '땅과 백성은 이어졌습니다', `계승 블록 누락: ${JSON.stringify({ legacyHidden: dead.legacyHidden, title: dead.legacyTitle, expHeirs })}`);
+        assert(/이어받은 나라들?에서 계속 살아갑니다/.test(dead.legacyNote), `계승 안내 문구 이상: ${dead.legacyNote}`);
+        assertEq(dead.legacyChips.length, expHeirs.length, '계승 칩 수');
+        assert(expHeirs.every((id) => dead.legacyChips.some((c) => c.id === id)), `계승 칩 id 불일치: ${JSON.stringify(dead.legacyChips)} vs ${JSON.stringify(expHeirs)}`);
+        assert(dead.legacyChips.every((c) => c.kind === '후계' || c.kind === '이웃 흡수'), `계승 배지 종류 이상: ${JSON.stringify(dead.legacyChips)}`);
+      } else {
+        assert(dead.legacyHidden === true && dead.legacyChips.length === 0, `정복 멸망 카드에 계승 블록이 표시됨: ${JSON.stringify(dead.legacyChips)}`);
+      }
       await page.mouse.move(720, 20); await page.waitForTimeout(100);
       await shot(page, '28-desktop-dead-civ-card.png');
       // 연대기 재구축 후 실제 멸망 사건 버튼 클릭 → 사망 문명 카드 열림 + 포커스
@@ -1890,11 +1988,12 @@ async function testDesktopFunctional() {
       assert(ev && ev.inDom, `멸망 연대기 항목이 DOM에 없음: ${JSON.stringify(ev)}`);
       const btn = page.locator(`#chronicle-list .chron-btn[data-event-id="${ev.id}"]`);
       await btn.scrollIntoViewIfNeeded(); await btn.click(); await page.waitForTimeout(950);
-      const viaChron = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom }));
+      const viaChron = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent, status: document.querySelector('#civ-view .civ-status-badge')?.textContent, deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, legacyHidden: document.querySelector('#civ-view [data-f="legacy"]')?.hidden, legacyChips: document.querySelectorAll('#civ-view .civ-legacy-chip').length, z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom }));
       assert(viaChron.sel === target.id && viaChron.title === '문명 관찰' && viaChron.name === target.name && viaChron.status === '멸망함' && viaChron.deathHidden === false, `사망 문명 연대기 클릭 실패: ${JSON.stringify(viaChron)}`);
       assertClose(viaChron.z / viaChron.fit, 1.55, 0.04, '멸망 사건 포커스 줌');
+      assertEq(viaChron.legacyHidden, expHeirs.length === 0, '재구축 후 계승 블록 표시 조건'); assertEq(viaChron.legacyChips, expHeirs.length, '재구축 후 계승 칩 수');
       assertClean(qa, 'DEAD-01');
-      return { target, aliveAtPre: aliveCard, diedAt: dead.diedYear, deathCause: dead.cause, status: dead.status, deathLine: dead.deathText, chronicleEvent: ev.title, chronClickCard: viaChron.status };
+      return { target, aliveAtPre: aliveCard, diedAt: dead.diedYear, deathCause: dead.cause, collapseKind: col.kind || (expHeirs.length ? 'legacy' : 'conquest'), status: dead.status, deathLine: dead.deathText, legacy: expHeirs.length ? { hidden: dead.legacyHidden, title: dead.legacyTitle, note: dead.legacyNote, chips: dead.legacyChips.map((c) => c.text) } : { hidden: dead.legacyHidden }, chronicleEvent: ev.title, chronClickCard: viaChron.status };
     } finally { await s.close(); }
   });
 }
@@ -1959,9 +2058,9 @@ async function testLongRunAndPerf() {
 
   let longPage = null;
   let longState = null;
-  await test('LONG-01', '8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상), 전쟁/점령/시대/새 문명/멸망 이벤트·이펙트·연대기 DOM 상한', async () => {
+  await test('LONG-01', '8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상)·전쟁/점령/시대/새 문명·FPS·안정성 + 첫 멸망 직전 합성 동기화 후 8× 실시간 멸망 이펙트·연대기·차트 관찰', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500, timeout: 25000 });
-    const { page, qa, context } = s;
+    const { page, qa } = s;
     longPage = page; longState = s;
     await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(120);
     assertEq(await page.evaluate(() => ({ speed: window.__worldflow.state.speed, playing: window.__worldflow.state.playing })).then((x) => `${x.speed}/${x.playing}`), '8/true', '8× 재생 시작');
@@ -1974,10 +2073,11 @@ async function testLongRunAndPerf() {
     });
     const runStart = Date.now();
     const start = await page.evaluate(() => ({ year: window.__worldflow.sim.year, events: window.__worldflow.sim.events.length }));
-    let t20 = null; let firstWar = null; let firstCollapse = null; let warShot = false; let collapseShot = false;
+    let t20 = null; let firstWar = null; let warShot = false;
     let lastSample = null; let breakReason = '';
-    // 22초 표본(15~25초 범위)을 포함하되, 첫 멸망 이펙트와 핵심 이벤트(전쟁·점령·시대·탄생·멸망)가 모두 관찰될 때까지 최대 55초까지 연장한다.
-    while (Date.now() - runStart < 70000) {
+    // 1단계: 실제 8× 실시간 장기 실행 — 22초 표본(15~25초 범위)을 포함하고, 핵심 이벤트(전쟁·점령·시대·탄생)가 관찰될 때까지 최대 33.5초까지 진행한다.
+    // (새 밸런스에서는 첫 멸망이 588년으로 늦어져 22초 표본 안에 오지 않으므로, 멸망 이펙트는 2단계에서 결정론적으로 관찰한다.)
+    while (Date.now() - runStart < 34000) {
       await page.waitForTimeout(170);
       const elapsed = (Date.now() - runStart) / 1000;
       const cur = await page.evaluate(() => {
@@ -1992,22 +2092,50 @@ async function testLongRunAndPerf() {
         await shot(page, '08-desktop-war-or-collapse.png');
         warShot = true;
       }
-      if (!firstCollapse && cur.dead.length > 0) {
-        firstCollapse = { elapsed: +elapsed.toFixed(2), year: cur.year, dead: cur.dead };
-        await page.waitForTimeout(170);
-        await shot(page, '08b-desktop-collapse.png');
-        collapseShot = true;
-      }
       if (!t20 && elapsed >= 22.0) {
         t20 = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; return { year: sim.year, elapsedInPage: +(performance.now() / 1000).toFixed(1), active: sim.getActiveCivs().length, events: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chartMarkers: (wf.state.chart._majorEvents || []).length, wars: sim.getWarPairs().length }; });
         t20.elapsedWall = +elapsed.toFixed(2);
       }
-      const coreOk = ['war', 'conquest', 'era', 'found', 'collapse'].every((t) => (cur.types[t] || 0) > 0);
-      if (elapsed >= 24.5 && collapseShot && coreOk) { breakReason = 'all-observed'; break; }
-      if (elapsed >= 55) { breakReason = '55s-cap'; break; }
+      const phase1Core = ['war', 'conquest', 'era', 'found'].every((t) => (cur.types[t] || 0) > 0);
+      if (elapsed >= 24.5 && phase1Core) { breakReason = 'sample-complete'; break; }
+      if (elapsed >= 33.5) { breakReason = '33.5s-cap'; break; }
     }
-    // 일시정지 (실제 버튼 클릭)
-    await pauseViaUI(page); await page.waitForTimeout(250);
+    const elapsedPhase1 = +((Date.now() - runStart) / 1000).toFixed(2);
+    // 일시정지 (실제 버튼 클릭) 후 1단계 상태 기록
+    await pauseViaUI(page); await page.waitForTimeout(220);
+    const phase1 = await page.evaluate(() => {
+      const wf = window.__worldflow; const sim = wf.sim; const types = {}; for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
+      return { year: sim.year, events: sim.events.length, types, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: sim.civs.filter((c) => !c.alive).length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chronCountText: document.getElementById('chronicle-count').textContent, chartMarkers: (wf.state.chart._majorEvents || []).length, playing: wf.state.playing, speed: wf.state.speed };
+    });
+    // 2단계: 첫 멸망 직전까지 합성 틱으로 결정론적 동기화 → 8× 실시간 재생으로 전환해 멸망 이펙트/연대기/차트 갱신을 실제로 관찰
+    const col = snapshotAnalysis?.milestones?.collapse;
+    assert(col && col.civId != null, '스냅샷 분석에서 첫 멸망 문명을 찾지 못함');
+    assert(phase1.year < col.diedYear, `1단계 실시간 표본이 이미 첫 멸망(${col.diedYear})을 지남: year=${phase1.year}`);
+    const syncYear = Math.max(phase1.year + 1, col.diedYear - 2);
+    assert(syncYear < col.diedYear, `첫 멸망 직전 동기화 연도(${syncYear})가 멸망 연도(${col.diedYear}) 이상`);
+    await syncUiAfterTick(page, syncYear); await page.waitForTimeout(320);
+    const syncState = await page.evaluate((id) => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(id); return { year: sim.year, alive: c ? c.alive : null, playing: wf.state.playing, events: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chartMarkers: (wf.state.chart._majorEvents || []).length, label: document.getElementById('map-mode-label').textContent }; }, col.civId);
+    assertEq(syncState.year, syncYear, '멸망 직전 합성 동기화 연도'); assertEq(syncState.alive, true, `동기화 시점 ${col.name} 생존`); assertEq(syncState.playing, false, '동기화 직후 일시정지');
+    await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(80);
+    await page.click('#btn-play');
+    await page.waitForFunction(() => { const wf = window.__worldflow; return wf.state.playing === true && wf.state.speed === 8; }, null, { timeout: 2500 });
+    const collapseStart = Date.now();
+    const collapseHit = await page.waitForFunction(({ civId }) => {
+      const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(civId);
+      if (!c || c.alive !== false) return null;
+      const ev = sim.events.find((e) => e.type === 'collapse' && e.civId === civId);
+      if (!ev) return null;
+      if (!wf.state.renderer.effects.some((e) => e.kind === 'collapse')) return null;
+      return { year: sim.year, event: { id: ev.id, year: ev.year, title: ev.title, text: ev.text, successorIds: Array.isArray(ev.successorIds) ? ev.successorIds.slice() : [], heirIds: Array.isArray(ev.heirIds) ? ev.heirIds.slice() : [] }, fx: wf.state.renderer.effects.map((e) => e.kind), playing: wf.state.playing, speed: wf.state.speed };
+    }, { civId: col.civId }, { timeout: 8000, polling: 20 }).then((h) => h.jsonValue());
+    const collapseElapsed = +((Date.now() - collapseStart) / 1000).toFixed(2);
+    await page.waitForTimeout(170); // 이펙트 진행 + 연대기 DOM(약 9Hz)/차트 갱신 여유
+    const collapseUi = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; return { year: sim.year, fx: wf.state.renderer.effects.map((e) => e.kind), fxCollapse: wf.state.renderer.effects.some((e) => e.kind === 'collapse'), chronHasCollapse: [...document.querySelectorAll('#chronicle-list .chron-title')].some((el) => el.textContent.includes('멸망')), chronTopTitle: document.querySelector('#chronicle-list .chron-title')?.textContent || '', chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chronCountText: document.getElementById('chronicle-count').textContent, chartMarkers: (wf.state.chart._majorEvents || []).length, chartYearMax: wf.state.chart._geom?.yearMax || null, chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '', dead: sim.civs.filter((c) => !c.alive).length, playing: wf.state.playing, speed: wf.state.speed }; });
+    await page.mouse.move(720, 20); await page.waitForTimeout(60);
+    await shot(page, '08b-desktop-collapse.png');
+    // 멸망 후 몇 년 더 실시간 진행 후 실제 버튼으로 일시정지
+    await page.waitForFunction((y) => window.__worldflow.sim.year >= y, col.diedYear + 2, { timeout: 5000 }).catch(() => {});
+    await pauseViaUI(page); await page.waitForTimeout(260);
     const end = await page.evaluate(() => {
       window.__qaSampling = false;
       const wf = window.__worldflow; const sim = wf.sim;
@@ -2027,15 +2155,23 @@ async function testLongRunAndPerf() {
       };
     });
     const elapsedTotal = +((Date.now() - runStart) / 1000).toFixed(2);
+    const firstCollapse = { elapsed: +(elapsedPhase1 + collapseElapsed).toFixed(2), phase2Elapsed: collapseElapsed, year: collapseHit.year, eventYear: collapseHit.event.year, dead: [{ id: col.civId, name: col.name, diedYear: col.diedYear }], effect: collapseHit.fx.includes('collapse'), viaSyncYear: syncYear };
     longState.longEnd = end;
-    metrics.longRun = { start, t20, delta20: t20 ? t20.year - start.year : null, yearRate20: t20 ? +((t20.year - start.year) / t20.elapsedWall).toFixed(2) : null, firstWar, firstCollapse, elapsedTotal, breakReason, end };
+    metrics.longRun = { start, t20, delta20: t20 ? t20.year - start.year : null, yearRate20: t20 ? +((t20.year - start.year) / t20.elapsedWall).toFixed(2) : null, firstWar, phase1, elapsedPhase1, syncYear, syncState, collapseHit, collapseUi, firstCollapse, elapsedTotal, breakReason, end };
     assert(t20, '22초 표본이 기록되지 않음');
     assert(t20.elapsedWall >= 21.8 && t20.elapsedWall <= 24.5, `22초 표본 시각 이탈: ${t20.elapsedWall}s`);
     const delta20 = t20.year - start.year;
     assert(delta20 >= 240, `22초 표본 동안 연도 증가가 240년 미만: +${delta20}년 (${start.year}→${t20.year}, ${(delta20 / t20.elapsedWall).toFixed(1)}년/초)`);
     assert(delta20 <= 460, `22초 표본 연도 증가가 비정상적으로 큼(폭주 의심): +${delta20}년`);
     assert(firstWar && warShot, `실시간 8×에서 전쟁 이벤트 미관찰: ${JSON.stringify({ endYear: end.year, types: end.types })}`);
-    assert(firstCollapse && collapseShot, `실시간 8×에서 첫 멸망(이펙트) 미관찰: ${JSON.stringify({ endYear: end.year, elapsedTotal, last: lastSample })}`);
+    const phase1Missing = ['war', 'conquest', 'era', 'found'].filter((t) => !(phase1.types[t] > 0));
+    assert(breakReason === 'sample-complete' && phase1Missing.length === 0, `1단계 실시간 표본에서 핵심 이벤트(전쟁·점령·시대·탄생)를 관찰하지 못함(${elapsedPhase1}s, 제 ${phase1.year}년, ${breakReason}): 누락=${phase1Missing.join(',')} / 전체=${JSON.stringify(phase1.types)}`);
+    assert(syncState.alive === true && syncState.playing === false, `멸망 직전 동기화 상태 이상: ${JSON.stringify(syncState)}`);
+    assert(collapseHit && collapseHit.event && collapseHit.event.year === col.diedYear, `실시간 8×에서 첫 멸망 이벤트 미관찰: ${JSON.stringify({ firstCollapse, last: lastSample })}`);
+    assert(collapseHit.fx.includes('collapse') && collapseUi.fxCollapse === true, `실시간 8× 멸망 이펙트 미관찰: ${JSON.stringify(collapseHit.fx)}`);
+    assert(collapseUi.chronHasCollapse, `멸망 직후 연대기에 멸망 항목이 반영되지 않음: top=${collapseUi.chronTopTitle}`);
+    assert(collapseUi.chartYearMax >= col.diedYear && collapseUi.chartLabel.includes(`제 ${collapseUi.chartYearMax}년`), `멸망 후 차트 갱신 이상: chartMax=${collapseUi.chartYearMax}, label=${collapseUi.chartLabel.slice(0, 60)}`);
+    assert(collapseUi.playing === true && collapseUi.speed === 8 && collapseUi.year > col.diedYear, `멸망 후 실시간 재생 상태 이상: ${JSON.stringify({ playing: collapseUi.playing, speed: collapseUi.speed, year: collapseUi.year, diedYear: col.diedYear })}`);
     assert(end.year > firstCollapse.year, `멸망 후 종료 처리 이상: ${end.year} vs ${firstCollapse.year}`);
     const missingCore = ['war', 'conquest', 'era', 'found', 'collapse'].filter((t) => !(end.types[t] > 0));
     const social = ['peace', 'independence', 'golden'].filter((t) => end.types[t] > 0);
@@ -2050,10 +2186,10 @@ async function testLongRunAndPerf() {
     assert(end.tool === null && end.selected === null && end.playing === false, `장기 실행 종료 상태 이상: ${JSON.stringify({ tool: end.tool, selected: end.selected, playing: end.playing })}`);
     assert(end.fps && end.fps.fps >= 8 && end.fps.max < 1200, `장기 실행 FPS/정지 이상: ${JSON.stringify(end.fps)}`);
     assertClean(qa, 'LONG-01');
-    return { start, t20, delta20, yearRate20: +(delta20 / t20.elapsedWall).toFixed(2), firstWar, firstCollapse, elapsedTotal, breakReason, endYear: end.year, fps: end.fps, events: end.events, types: end.types, chronDom: end.chronDom, totalCivs: end.totalCivs, dead: end.dead.length };
+    return { start, t20, delta20, yearRate20: +(delta20 / t20.elapsedWall).toFixed(2), firstWar, phase1Year: phase1.year, syncYear, collapseEvent: collapseHit.event.title, collapseElapsed, collapseUi: { chronHasCollapse: collapseUi.chronHasCollapse, chartMax: collapseUi.chartYearMax, fx: collapseUi.fx }, firstCollapse, elapsedTotal, breakReason, endYear: end.year, fps: end.fps, events: end.events, types: end.types, chronDom: end.chronDom, totalCivs: end.totalCivs, dead: end.dead.length };
   });
 
-  await test('LONG-02', '1,200년 이상(합성 진행) — 1,301년 차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지', async () => {
+  await test('LONG-02', '1,200년 이상(합성 진행) — 1,301년 스냅샷 정합(생존 9개 이상·모든 이벤트 유형 >0)·차트(1,302점)·연대기/총람·DOM/메모리·차트 호버·FPS 유지', async () => {
     assert(longPage && longState, 'LONG-01 페이지가 없어 후속 진행 불가');
     const { page, qa, context } = longState;
     // 종료 시점 1×로 변경(스크린샷 가독성)
@@ -2078,9 +2214,18 @@ async function testLongRunAndPerf() {
       };
     });
     metrics.lateGame = { preYear: pre.year, info, heap, hover: null, lateFps: null, card: null };
+    const snap1301 = snapshotAnalysis?.at1301;
+    assert(snap1301, '스냅샷 분석 at1301 없음');
     assertEq(fast.year, 1301, '합성 진행 목표 연도'); assertEq(info.year, 1301, 'sim.year'); assertEq(info.yearText, '1301', '헤더 연도'); assertEq(info.yearLabel, '제 1301년', '타임라인 연도');
-    assert(info.events > 250 && info.totalCivs > 6 && info.dead > 0 && info.active >= 1 && info.active <= 12, `1,301년 세계 상태 이상: ${JSON.stringify({ events: info.events, totalCivs: info.totalCivs, dead: info.dead, active: info.active })}`);
-    assert(['war', 'conquest', 'era', 'peace', 'independence', 'collapse', 'found', 'golden'].every((t) => (info.types[t] || 0) > 0), `누적 이벤트 종류 누락: ${JSON.stringify(info.types)}`);
+    assert(info.active >= 9, `1,301년 생존 문명이 9개 미만: ${info.active}`);
+    assertEq(info.active, snap1301.active, '스냅샷 분석 생존 문명 수와 일치');
+    assertEq(info.totalCivs, snap1301.totalCivs, '스냅샷 분석 전체 문명 수와 일치');
+    assertEq(info.dead, snap1301.dead, '스냅샷 분석 멸망 문명 수와 일치');
+    assertEq(info.events, snap1301.events, '스냅샷 분석 누적 이벤트 수와 일치');
+    assert(info.totalCivs > 6 && info.dead > 0 && info.active <= 12, `1,301년 세계 상태 이상: ${JSON.stringify({ events: info.events, totalCivs: info.totalCivs, dead: info.dead, active: info.active })}`);
+    const requiredTypes = ['war', 'conquest', 'era', 'peace', 'independence', 'collapse', 'found', 'golden'];
+    assert(requiredTypes.every((t) => (info.types[t] || 0) > 0), `누적 이벤트 종류 누락: ${JSON.stringify(info.types)}`);
+    for (const [t, n] of Object.entries(snap1301.types)) assertEq(info.types[t] || 0, n, `이벤트 유형 ${t} 수(스냅샷 분석 일치)`);
     assertEq(info.historyLen, 1302, '역사 스냅샷 수(0..1301)');
     assert(info.chartN === 1302 && info.chartYearMax === 1301 && info.chartMarkers > 0, `차트 1,302점/마커 이상: ${JSON.stringify({ chartN: info.chartN, max: info.chartYearMax, markers: info.chartMarkers })}`);
     assert(info.chartLabel.includes('제 1301년') && info.chartLabel.includes('생존 문명'), `차트 aria-label 미갱신: ${info.chartLabel.slice(0, 80)}`);
@@ -2114,7 +2259,7 @@ async function testLongRunAndPerf() {
       const outOfView = rects.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.w > r.viewW + 0.5 || a.y + a.h > r.viewH + 0.5).map((a) => a.label);
       return { available: true, total: rects.length, cityCount: (plan.cityLabels || []).length, civCount: (plan.civNames || []).length, overlapCount: overlaps.length, overlapSamples: overlaps.slice(0, 5), outOfViewCount: outOfView.length, outOfView: outOfView.slice(0, 5) };
     });
-    assert(lateLabels.available && lateLabels.total > 0 && lateLabels.overlapCount === 0 && lateLabels.outOfViewCount === 0, `1,301년 지도 라벨 충돌/이탈: ${JSON.stringify(lateLabels)}`);
+    assert(lateLabels.available && lateLabels.total > 0 && lateLabels.cityCount > 0 && lateLabels.civCount > 0 && lateLabels.overlapCount === 0 && lateLabels.outOfViewCount === 0, `1,301년 지도 라벨 충돌/이탈: ${JSON.stringify(lateLabels)}`);
     // 1,301년 차트 렌더 후 짧은 rAF 샘플
     const lateFps = await page.evaluate(async () => { const fs = []; let last = performance.now(); let on = true; const loop = (now) => { fs.push(now - last); last = now; if (on) requestAnimationFrame(loop); }; requestAnimationFrame(loop); await new Promise((r) => setTimeout(r, 2000)); on = false; await new Promise((r) => requestAnimationFrame(() => r())); const f = fs.slice(1).sort((a, b) => a - b); const sum = f.reduce((a, b) => a + b, 0); return { frames: f.length, fps: +(1000 / (sum / f.length)).toFixed(1), p95: +f[Math.floor(f.length * 0.95)].toFixed(1), max: +f[f.length - 1].toFixed(1) }; });
     assert(lateFps.fps >= 8 && lateFps.max < 600, `1,301년 렌더 FPS 이상: ${JSON.stringify(lateFps)}`);
@@ -2128,7 +2273,7 @@ async function testLongRunAndPerf() {
     assert(String(card.sel) === String(aliveId) && card.title === '문명 관찰' && card.status === '생존', `1,301년 문명 카드 상호작용 실패: ${JSON.stringify(card)}`);
     assertClean(qa, 'LONG-02');
     metrics.lateGame = { ...metrics.lateGame, preYear: pre.year, info, heap, lateFps, hover, card };
-    return { year: info.year, active: info.active, totalCivs: info.totalCivs, dead: info.dead, events: info.events, historyLen: info.historyLen, chartN: info.chartN, chartMarkers: info.chartMarkers, chronDom: info.chronDom, heapUsedMB: heap.heapUsedMB, domNodes: heap.domNodes, lateFps, hover: { rows: hover.rows, text: hover.text.slice(0, 70) } };
+    return { year: info.year, active: info.active, totalCivs: info.totalCivs, dead: info.dead, events: info.events, types: info.types, historyLen: info.historyLen, chartN: info.chartN, chartMarkers: info.chartMarkers, chronDom: info.chronDom, heapUsedMB: heap.heapUsedMB, domNodes: heap.domNodes, lateFps, labels: { total: lateLabels.total, cityCount: lateLabels.cityCount, civCount: lateLabels.civCount }, hover: { rows: hover.rows, text: hover.text.slice(0, 70) } };
   });
 
   await test('PERF-02', '새 세계 5회 연속 생성 — 힙/DOM/리스너 안정, 누수 징후 없음, 오류 0', async () => {
@@ -2845,6 +2990,796 @@ async function testResponsiveA11yVisual() {
   });
 }
 
+/* ── 5. 고배율 건물·사람 상세 레이어 / 계승·흡수 UI (Dev-R3/U3) ─────────── */
+
+const DETAIL_HINT_TEXT = '가까이 확대하면 도시의 건물과 사람들이 보입니다.';
+
+async function readDetailState(page) {
+  return page.evaluate(() => {
+    const wf = window.__worldflow; const r = wf.state.renderer;
+    const di = typeof r.getDetailInfo === 'function' ? r.getDetailInfo() : null;
+    const R = (sel) => { const el = document.querySelector(sel); if (!el) return null; const q = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { left: +q.left.toFixed(1), top: +q.top.toFixed(1), right: +q.right.toFixed(1), bottom: +q.bottom.toFixed(1), width: +q.width.toFixed(1), height: +q.height.toFixed(1), visible: cs.display !== 'none' && cs.visibility !== 'hidden' && q.width > 0 && q.height > 0 }; };
+    return {
+      seed: wf.seed, year: wf.sim.year, playing: wf.state.playing, busy: wf.state.busy,
+      fitZoom: r.fitZoom, zoom: r.cam.zoom, rel: r.fitZoom > 0 ? r.cam.zoom / r.fitZoom : 0, pxPerTile: r.cam.zoom,
+      tweening: !!r.tween,
+      detailLevel: r.detailLevel, stateDetailLevel: wf.state.detailLevel, info: di,
+      label: document.getElementById('map-mode-label')?.textContent || '',
+      pillTitle: document.getElementById('map-mode-pill')?.getAttribute('title') || '',
+      pillLevel: document.getElementById('map-mode-pill')?.dataset.detailLevel || '',
+      hintShown: !!wf.state.detailHintShown, lastZoomRel: wf.state.lastZoomRel ?? null,
+      doc: { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, bw: document.body.scrollWidth, bh: document.body.scrollHeight, iw: innerWidth, ih: innerHeight },
+      modePill: R('#map-mode-pill'), mapControls: R('.map-controls'), zoomIn: R('#btn-zoom-in'), zoomOut: R('#btn-zoom-out'), resetView: R('#btn-reset-view'), labelsBtn: R('#btn-labels'),
+    };
+  });
+}
+
+async function waitDetailSettled(page, waitMs = 400) {
+  await page.waitForFunction(() => !window.__worldflow.state.renderer.tween, null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(waitMs);
+  return readDetailState(page);
+}
+
+async function clickZoomStep(page, { selector = '#btn-zoom-in', mobile = false, waitMs = 320 } = {}) {
+  if (mobile) {
+    const b = await page.locator(selector).first().boundingBox();
+    if (!b) throw new Error(`zoom button not found: ${selector}`);
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  } else {
+    await page.click(selector);
+  }
+  await page.waitForFunction(() => !window.__worldflow.state.renderer.tween, null, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(waitMs);
+  return readDetailState(page);
+}
+
+async function hintToasts(page) {
+  return page.evaluate(() => {
+    const out = window.__qaHintToasts || (window.__qaHintToasts = []);
+    for (const t of document.querySelectorAll('#toast-container .toast')) {
+      if (t.dataset.qaSeen) continue;
+      const text = t.innerText.replace(/\n+/g, ' | ');
+      if (!text.includes('가까이 확대하면')) continue;
+      t.dataset.qaSeen = '1';
+      out.push({ kind: t.dataset.kind || '', role: t.getAttribute('role') || '', title: t.querySelector('.toast-title')?.textContent || '', msg: t.querySelector('.toast-msg')?.textContent || '', text });
+    }
+    return out.map((x) => ({ ...x }));
+  });
+}
+
+async function installHintRecorder(page) {
+  await page.evaluate(() => {
+    window.__qaHintToasts = [];
+    const collect = () => {
+      for (const t of document.querySelectorAll('#toast-container .toast')) {
+        if (t.dataset.qaSeen) continue;
+        const text = t.innerText.replace(/\n+/g, ' | ');
+        if (!text.includes('가까이 확대하면')) continue;
+        t.dataset.qaSeen = '1';
+        window.__qaHintToasts.push({ kind: t.dataset.kind || '', role: t.getAttribute('role') || '', title: t.querySelector('.toast-title')?.textContent || '', msg: t.querySelector('.toast-msg')?.textContent || '', text });
+      }
+    };
+    const root = document.getElementById('toast-container');
+    if (window.__qaHintObserver) { try { window.__qaHintObserver.disconnect(); } catch (e) { /* ignore */ } }
+    window.__qaHintObserver = new MutationObserver(collect);
+    window.__qaHintObserver.observe(root, { childList: true, subtree: true });
+    collect();
+  });
+}
+
+async function canvasPng(page) { return page.locator('#world-canvas').screenshot(); }
+
+async function dismissToasts(page) {
+  for (let i = 0; i < 4; i += 1) {
+    const count = await page.locator('#toast-container .toast .toast-close').count();
+    if (!count) break;
+    await page.locator('#toast-container .toast .toast-close').first().click({ force: true }).catch(() => {});
+    await page.waitForTimeout(140);
+  }
+  await page.waitForTimeout(380);
+}
+
+async function sampleRaf(page, ms = 2000) {
+  return page.evaluate(async (dur) => {
+    const fs = []; let last = performance.now(); let on = true;
+    const loop = (now) => { fs.push(now - last); last = now; if (on) requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    await new Promise((r) => setTimeout(r, dur));
+    on = false;
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    const f = fs.slice(1).sort((a, b) => a - b);
+    const sum = f.reduce((a, b) => a + b, 0);
+    return { frames: f.length, avgMs: +(sum / f.length).toFixed(2), fps: +(1000 / (sum / f.length)).toFixed(1), p50: +f[Math.floor(f.length * 0.5)].toFixed(1), p95: +f[Math.floor(f.length * 0.95)].toFixed(1), max: +f[f.length - 1].toFixed(1), over100: f.filter((x) => x > 100).length };
+  }, ms);
+}
+
+async function legacyCardState(page) {
+  return page.evaluate(() => {
+    const leg = document.querySelector('#civ-view [data-f="legacy"]');
+    const view = document.getElementById('civ-view'); const panel = document.getElementById('overview-panel'); const scroll = document.getElementById('panel-scroll');
+    const pr = panel.getBoundingClientRect(); const sr = scroll.getBoundingClientRect(); const lr = leg ? leg.getBoundingClientRect() : null;
+    const lb = document.querySelector('#civ-view [data-f="lineageBadge"]');
+    return {
+      sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, viewHidden: view.hidden,
+      name: document.querySelector('#civ-view .civ-name')?.textContent || '', status: document.querySelector('#civ-view .civ-status-badge')?.textContent || '',
+      statusDead: document.getElementById('civ-view').classList.contains('is-dead'),
+      deathHidden: document.querySelector('#civ-view [data-f="death"]')?.hidden, deathText: document.querySelector('#civ-view [data-f="death"]')?.innerText.replace(/\n+/g, ' | ') || '',
+      life: document.querySelector('#civ-view [data-f="life"]')?.textContent || '',
+      lineageHidden: lb ? lb.hidden : null, lineageText: lb ? lb.innerText.replace(/\n+/g, ' ').trim() : '', lineageTitle: lb?.getAttribute('title') || '',
+      legacyHidden: leg ? leg.hidden : null, legacyDisplay: leg ? getComputedStyle(leg).display : '', legacyTitle: leg?.querySelector('.civ-legacy-title')?.textContent || '', legacyNote: leg?.querySelector('[data-f="legacyNote"]')?.textContent || '',
+      legacyRect: lr ? { left: +lr.left.toFixed(1), top: +lr.top.toFixed(1), right: +lr.right.toFixed(1), bottom: +lr.bottom.toFixed(1), width: +lr.width.toFixed(1), height: +lr.height.toFixed(1) } : null,
+      scrollRect: { left: +sr.left.toFixed(1), top: +sr.top.toFixed(1), right: +sr.right.toFixed(1), bottom: +sr.bottom.toFixed(1) },
+      panelRect: { left: +pr.left.toFixed(1), top: +pr.top.toFixed(1), right: +pr.right.toFixed(1), bottom: +pr.bottom.toFixed(1) },
+      legacyOverflowX: leg ? (leg.scrollWidth > leg.clientWidth + 1) : null,
+      panelOverflowX: panel.scrollWidth > panel.clientWidth + 1,
+      chips: leg ? [...leg.querySelectorAll('.civ-legacy-chip')].map((b) => {
+        const r = b.getBoundingClientRect(); const k = b.querySelector('.civ-legacy-kind');
+        return { id: Number(b.dataset.successorId), text: b.innerText.replace(/\n+/g, ' | '), name: b.querySelector('.civ-legacy-name')?.textContent || '', kind: k?.textContent || '', kindClass: k?.className || '', aria: b.getAttribute('aria-label') || '', title: b.getAttribute('title') || '', disabled: !!b.disabled, color: b.style.getPropertyValue('--lc') || '', rect: { left: +r.left.toFixed(1), top: +r.top.toFixed(1), right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1) }, insidePanel: r.left >= pr.left - 0.5 && r.right <= pr.right + 0.5, insideViewport: r.left >= 0 && r.right <= innerWidth, overflowX: b.scrollWidth > b.clientWidth + 1 };
+      }) : [],
+      doc: [document.documentElement.scrollWidth, document.documentElement.scrollHeight, innerWidth, innerHeight],
+    };
+  });
+}
+
+async function testDetailAndHeir() {
+  section('5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3)');
+
+  await test('DETAIL-01', '고배율 상세 레이어(데스크톱 1440×900) — fit 레벨 0 → 실제 확대 조작으로 레벨 1(건물·라벨)·레벨 2(사람들)·축소/전체보기 복귀, 도시 선택/툴팁/도구 상호작용', async () => {
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 550 });
+    try {
+      const { page, qa } = s;
+      const fit = await waitDetailSettled(page, 300);
+      assertEq(fit.detailLevel, 0, 'fit detailLevel'); assertEq(fit.info.level, 0, 'fit info.level');
+      assertEq(fit.info.buildings, 0, 'fit buildings'); assertEq(fit.info.people, 0, 'fit people');
+      assertEq(fit.label, '정치 지도', 'fit 라벨'); assertEq(fit.stateDetailLevel, 0, 'fit state detailLevel'); assertEq(fit.pillLevel, '0', 'fit pill dataset');
+      assertEq(fit.hintShown, false, 'fit인데 확대 힌트가 이미 소진됨');
+      const canvasFit = await canvasPng(page);
+      // 실제 사용자 조작: #btn-zoom-in 클릭으로 2.44× (10.57px/tile) → 레벨 1
+      let st = fit;
+      for (let i = 0; i < 4; i += 1) st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 300 });
+      st = await waitDetailSettled(page, 320);
+      assertClose(st.rel, Math.pow(1.25, 4), 0.04, '레벨 1 진입 상대 배율(2.44×)');
+      assert(st.pxPerTile >= st.info.buildingThreshold && st.pxPerTile < st.info.peopleThreshold, `레벨 1 배율 범위 이탈: ${st.pxPerTile}px/tile (b=${st.info.buildingThreshold}, p=${st.info.peopleThreshold})`);
+      assertEq(st.detailLevel, 1, '레벨 1 detailLevel'); assertEq(st.info.level, 1, '레벨 1 info.level');
+      assert(st.info.buildings > 0, `레벨 1 건물 0개: ${JSON.stringify(st.info)}`); assertEq(st.info.people, 0, '레벨 1 사람은 아직 0');
+      assertEq(st.label, '정치 지도 · 건물', '레벨 1 라벨'); assertEq(st.stateDetailLevel, 1, '레벨 1 state'); assertEq(st.pillLevel, '1', '레벨 1 pill dataset'); assert(st.pillTitle.includes('건물'), `레벨 1 pill title: ${st.pillTitle}`);
+      const canvasL1 = await canvasPng(page);
+      assert(!canvasFit.equals(canvasL1), '레벨 1 진입 후 캔버스 시각 변화 없음');
+      await shot(page, '29-desktop-detail-level1.png');
+      const level1 = { rel: +st.rel.toFixed(3), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+      // 계속 확대: 2클릭 더 → 3.81× (16.52px/tile) → 레벨 2
+      for (let i = 0; i < 2; i += 1) st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 300 });
+      st = await waitDetailSettled(page, 360);
+      assertClose(st.rel, Math.pow(1.25, 6), 0.05, '레벨 2 진입 상대 배율(3.81×)');
+      assertEq(st.detailLevel, 2, '레벨 2 detailLevel'); assertEq(st.info.level, 2, '레벨 2 info.level');
+      assert(st.pxPerTile >= st.info.peopleThreshold, `레벨 2 배율 미달: ${st.pxPerTile} < ${st.info.peopleThreshold}`);
+      assert(st.info.buildings > 0, `레벨 2 건물 0개: ${JSON.stringify(st.info)}`);
+      assert(st.info.people > 0 && st.info.people <= 300, `레벨 2 사람 수 이상(1..300): ${st.info.people}`);
+      assertEq(st.label, '정치 지도 · 사람들', '레벨 2 라벨'); assertEq(st.stateDetailLevel, 2, '레벨 2 state'); assertEq(st.pillLevel, '2', '레벨 2 pill dataset'); assert(st.pillTitle.includes('사람들'), `레벨 2 pill title: ${st.pillTitle}`);
+      const canvasL2 = await canvasPng(page);
+      assert(!canvasL1.equals(canvasL2), '레벨 2 진입 후 캔버스 시각 변화 없음(사람 레이어)');
+      await shot(page, '29b-desktop-detail-level2.png');
+      const level2 = { rel: +st.rel.toFixed(3), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+      // 레벨 2에서 기존 상호작용: 도시 클릭 선택/해제, 호버 툴팁, 축복 도구 호버
+      const cityPt = await findTilePoint(page, 'city');
+      assert(cityPt, '레벨 2에서 클릭 가능한 도시 타일을 찾지 못함');
+      const cityInfo = await page.evaluate((cid) => { const sim = window.__worldflow.sim; const c = sim.getCity(cid); const civ = c ? sim.getCiv(c.ownerId) : null; return c && civ ? { cityName: c.name, ownerId: c.ownerId, ownerName: civ.name } : null; }, cityPt.cityId);
+      assert(cityInfo, '도시 정보 조회 실패');
+      await page.mouse.click(cityPt.cx, cityPt.cy); await page.waitForTimeout(430);
+      let sel = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent || '', viewHidden: document.getElementById('civ-view').hidden, label: document.getElementById('map-mode-label').textContent }));
+      assert(sel.sel === cityInfo.ownerId && sel.title === '문명 관찰' && sel.viewHidden === false && sel.name === cityInfo.ownerName, `레벨 2 도시 클릭 선택 실패: ${JSON.stringify({ cityInfo, sel })}`);
+      assertEq(sel.label, '정치 지도 · 사람들', '도시 선택 후에도 라벨 유지');
+      await page.mouse.click(cityPt.cx, cityPt.cy); await page.waitForTimeout(400);
+      sel = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, viewHidden: document.getElementById('civ-view').hidden }));
+      assert(sel.sel === null && sel.title === '세계 총람' && sel.viewHidden === true, `레벨 2 도시 재클릭 해제 실패: ${JSON.stringify(sel)}`);
+      await page.mouse.move(720, 20); await page.waitForTimeout(140);
+      await page.mouse.move(cityPt.cx, cityPt.cy); await page.waitForTimeout(300);
+      const tip = await page.evaluate(() => { const t = document.getElementById('map-tooltip'); const tr = t.getBoundingClientRect(); const sr = document.getElementById('map-stage').getBoundingClientRect(); return { hidden: t.hidden, text: t.innerText.replace(/\n+/g, ' | '), inside: tr.left >= sr.left - 0.5 && tr.right <= sr.right + 0.5 && tr.top >= sr.top - 0.5 && tr.bottom <= sr.bottom + 0.5 }; });
+      assert(tip.hidden === false && tip.text.includes(cityInfo.cityName) && tip.text.includes('인구') && tip.inside, `레벨 2 도시 툴팁 이상: ${JSON.stringify(tip)}`);
+      await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(260);
+      assertEq(await page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden })).then((x) => `${x.tool}/${x.bannerHidden}`), 'bless/false', '레벨 2 축복 도구 활성');
+      const pt = await findTilePoint(page, 'civ');
+      assert(pt, '레벨 2에서 호버 가능한 문명 영토 타일 없음');
+      await page.mouse.move(pt.cx, pt.cy); await page.waitForTimeout(280);
+      const toolTip = await page.evaluate(() => ({ hidden: document.getElementById('map-tooltip').hidden, cls: document.querySelector('#map-tooltip .tt-valid')?.className || '', text: document.querySelector('#map-tooltip .tt-valid')?.innerText || '', label: document.getElementById('map-mode-label').textContent }));
+      assert(toolTip.hidden === false && toolTip.cls.includes('is-ok') && toolTip.text.includes('축복'), `레벨 2 도구 호버 안내 이상: ${JSON.stringify(toolTip)}`);
+      assertEq(toolTip.label, '정치 지도 · 사람들', '도구 호버 중 라벨 유지');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+      assertEq(await page.evaluate(() => window.__worldflow.state.activeTool), null, '레벨 2 도구 Esc 취소');
+      await page.mouse.move(720, 20); await page.waitForTimeout(120);
+      // 축소로 레벨 0 복귀 (버튼 3회)
+      for (let i = 0; i < 3; i += 1) st = await clickZoomStep(page, { selector: '#btn-zoom-out', waitMs: 280 });
+      st = await waitDetailSettled(page, 300);
+      assert(st.pxPerTile < st.info.buildingThreshold, `축소 후 임계값 미만 아님: ${st.pxPerTile} vs ${st.info.buildingThreshold}`);
+      assertEq(st.detailLevel, 0, '축소 후 detailLevel 0'); assertEq(st.label, '정치 지도', '축소 후 라벨'); assertEq(st.info.buildings, 0, '축소 후 buildings 0'); assertEq(st.info.people, 0, '축소 후 people 0'); assertEq(st.pillLevel, '0', '축소 후 pill dataset');
+      // F 전체보기 (키보드)
+      await page.locator('#world-canvas').focus(); await page.keyboard.press('f'); await waitDetailSettled(page, 350);
+      st = await readDetailState(page);
+      assertClose(st.rel, 1, 0.01, 'F 전체보기 배율'); assertEq(st.detailLevel, 0, 'F 후 detailLevel 0'); assertEq(st.label, '정치 지도', 'F 후 라벨');
+      // 다시 레벨 1까지 확대 후 전체보기 버튼 리셋
+      for (let i = 0; i < 4; i += 1) st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 260 });
+      st = await waitDetailSettled(page, 300);
+      assertEq(st.detailLevel, 1, '리셋 전 레벨 1 재진입');
+      await page.click('#btn-reset-view'); st = await waitDetailSettled(page, 350);
+      assertClose(st.rel, 1, 0.01, '전체보기 버튼 배율'); assertEq(st.detailLevel, 0, '전체보기 버튼 후 detailLevel 0'); assertEq(st.label, '정치 지도', '전체보기 버튼 후 라벨'); assertEq(st.info.buildings, 0, '전체보기 후 buildings 0'); assertEq(st.info.people, 0, '전체보기 후 people 0');
+      const canvasReset = await canvasPng(page);
+      assert(!canvasReset.equals(canvasL2), '전체보기 복귀 후 캔버스가 레벨 2와 동일');
+      assertClean(qa, 'DETAIL-01');
+      metrics.detail = { ...(metrics.detail || {}), desktop1440: { fit: { fitZoom: +fit.fitZoom.toFixed(3), pxPerTile: +fit.pxPerTile.toFixed(2), label: fit.label, buildings: fit.info.buildings, people: fit.info.people, canvasBytes: canvasFit.length }, level1, level2, reset: { rel: +st.rel.toFixed(3), label: st.label, buildings: st.info.buildings, people: st.info.people }, cityInteraction: { city: cityInfo.cityName, owner: cityInfo.ownerName }, toolHover: toolTip.text.slice(0, 40), canvasBytes: { fit: canvasFit.length, level1: canvasL1.length, level2: canvasL2.length, reset: canvasReset.length } } };
+      return metrics.detail.desktop1440;
+    } finally { await s.close(); }
+  });
+
+  await test('DETAIL-02', '확대 안내 힌트(세션 1회)·레벨 직행 시 생략·모바일 390/가로 844 터치 줌 레벨 1·2·1920 fit 레벨 0·기존 모바일 시트/툴 유지', async () => {
+    const out = {};
+    // A) 데스크톱 1440×900 — 125%에서 힌트 1회, 축소/재확대/새 세계 후 재표시 없음
+    {
+      const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await installHintRecorder(page);
+        const fit = await waitDetailSettled(page, 300);
+        assertEq(fit.label, '정치 지도', 'A fit 라벨'); assertEq(fit.hintShown, false, 'A fit 힌트 미소진');
+        let st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 850 });
+        assertClose(st.rel, 1.25, 0.03, 'A 125% 배율');
+        assert(st.pxPerTile < st.info.buildingThreshold, `125%에서 이미 건물 임계값 도달: ${st.pxPerTile} vs ${st.info.buildingThreshold}`);
+        assertEq(st.detailLevel, 0, 'A 125% 레벨 0'); assertEq(st.label, '정치 지도', 'A 125% 라벨');
+        let hints = await hintToasts(page);
+        assertEq(hints.length, 1, `A 첫 확대 후 힌트 토스트 수: ${JSON.stringify(hints)}`);
+        const h0 = hints[0];
+        assert(h0.kind === 'info' && h0.role === 'status' && h0.title === '지도 확대' && h0.msg === DETAIL_HINT_TEXT, `힌트 토스트 내용/속성 이상: ${JSON.stringify(h0)}`);
+        assertEq(st.hintShown, true, 'A 힌트 소진 플래그');
+        await shot(page, '29c-desktop-detail-hint.png');
+        // 축소 → 재확대 → 힌트 재표시 없음
+        await page.click('#btn-zoom-out'); await waitDetailSettled(page, 420);
+        st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 850 });
+        hints = await hintToasts(page);
+        assertEq(hints.length, 1, `A 재확대 후 힌트 재표시: ${JSON.stringify(hints)}`);
+        // 새 세계 후에도 재표시 없음
+        await page.click('#btn-new-world'); await waitReady(page); await page.waitForTimeout(500);
+        if (await page.evaluate(() => window.__worldflow.state.playing)) { await page.click('#btn-play'); await page.waitForTimeout(160); }
+        const nf = await waitDetailSettled(page, 250);
+        assertEq(nf.label, '정치 지도', '새 세계 fit 라벨'); assertEq(nf.detailLevel, 0, '새 세계 fit 레벨 0'); assertEq(nf.hintShown, true, '새 세계 힌트 플래그 유지');
+        st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 850 });
+        hints = await hintToasts(page);
+        assertEq(hints.length, 1, `A 새 세계 후 재확대 힌트 재표시: ${JSON.stringify(hints)}`);
+        assertEq(st.hintShown, true, 'A 새 세계 후 힌트 플래그 유지');
+        assertEq(st.label, '정치 지도', 'A 새 세계 재확대 125% 라벨'); assertEq(st.detailLevel, 0, 'A 새 세계 재확대 125% 레벨 0');
+        assertClean(qa, 'DETAIL-02 A');
+        out.desktopHint = { first: h0, totalHintToasts: hints.length, newWorldSeed: nf.seed, oldWorldSeed: fit.seed };
+      } finally { await s.close(); }
+    }
+    // B) 데스크톱 — 350ms 유예 내 휠로 레벨 1 직행 시 힌트 생략
+    {
+      const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await installHintRecorder(page);
+        const cbox = await page.locator('#world-canvas').boundingBox();
+        await page.mouse.move(cbox.x + cbox.width / 2, cbox.y + cbox.height / 2);
+        await page.mouse.wheel(0, -400); // 1.8× fit (7.8px/tile) — 레벨 0
+        await page.mouse.wheel(0, -130); // ×1.247 → 2.24× fit (9.72px/tile) — 레벨 1
+        const st = await waitDetailSettled(page, 950);
+        const expRel = 1.8 * Math.exp(0.0017 * 130);
+        assertClose(st.rel, expRel, 0.08, 'B 휠 확대 배율');
+        assert(st.detailLevel === 1 && st.info.level === 1, `휠 직접 확대가 레벨 1 도달 실패: ${JSON.stringify({ rel: st.rel, px: st.pxPerTile, level: st.detailLevel })}`);
+        assert(st.info.buildings > 0 && st.info.people === 0, `B 레벨 1 건물/사람 수 이상: ${JSON.stringify(st.info)}`);
+        assertEq(st.label, '정치 지도 · 건물', 'B 라벨');
+        let hints = await hintToasts(page);
+        assertEq(hints.length, 0, `350ms 유예 내 레벨 1 직행인데 힌트 표시됨: ${JSON.stringify(hints)}`);
+        assertEq(st.hintShown, true, 'B 힌트 생략 플래그');
+        await page.click('#btn-reset-view'); await waitDetailSettled(page, 320);
+        await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 850 });
+        hints = await hintToasts(page);
+        assertEq(hints.length, 0, `B 레벨 직행 후 재확대 힌트 표시: ${JSON.stringify(hints)}`);
+        assertClean(qa, 'DETAIL-02 B');
+        out.directZoom = { rel: +st.rel.toFixed(3), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, hints: 0 };
+      } finally { await s.close(); }
+    }
+    // C) 모바일 390×844 DPR2 터치 — 힌트 1회, 줌 버튼으로 레벨 1·2, 레이아웃, 시트/툴 유지
+    {
+      const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await installHintRecorder(page);
+        const fit = await waitDetailSettled(page, 300);
+        const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); if (!b) throw new Error(`tap target not found: ${sel}`); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+        assertEq(fit.detailLevel, 0, 'C mobile fit level'); assertEq(fit.label, '정치 지도', 'C mobile fit 라벨'); assert(fit.info.buildings === 0 && fit.info.people === 0, 'C mobile fit counts');
+        assert(fit.doc.sw <= 391 && fit.doc.sh <= 845, `C mobile fit 문서 넘침: ${JSON.stringify(fit.doc)}`);
+        assert(fit.modePill.left >= 0 && fit.modePill.right <= 390 && fit.mapControls.right <= 390 && fit.modePill.right <= fit.mapControls.left + 0.5, `C mobile fit pill/controls 겹침/넘침: pill=${JSON.stringify(fit.modePill)} ctrl=${JSON.stringify(fit.mapControls)}`);
+        let cur = await clickZoomStep(page, { selector: '#btn-zoom-in', mobile: true, waitMs: 850 });
+        let hints = await hintToasts(page);
+        assertEq(hints.length, 1, `C mobile 첫 확대 힌트 수: ${JSON.stringify(hints)}`);
+        assert(hints[0].kind === 'info' && hints[0].msg === DETAIL_HINT_TEXT, `C mobile 힌트 내용: ${JSON.stringify(hints[0])}`);
+        assertEq(cur.detailLevel, 0, 'C mobile 125% 레벨 0'); assertEq(cur.label, '정치 지도', 'C mobile 125% 라벨');
+        await shot(page, '29d-mobile-390-hint.png');
+        let taps = 1; let l1 = null; let l2 = null;
+        for (let i = 0; i < 16; i += 1) {
+          if (cur.detailLevel === 1 && !l1) l1 = { ...cur, taps };
+          if (cur.detailLevel === 2) { l2 = { ...cur, taps }; break; }
+          cur = await clickZoomStep(page, { selector: '#btn-zoom-in', mobile: true, waitMs: 320 });
+          taps += 1;
+        }
+        assert(l1 && l1.info.level === 1 && l1.info.buildings > 0 && l1.info.people === 0 && l1.label === '정치 지도 · 건물', `C mobile 레벨 1 상태 이상: ${JSON.stringify(l1 && { taps: l1.taps, info: l1.info, label: l1.label })}`);
+        assert(l2 && l2.info.level === 2 && l2.info.buildings > 0 && l2.info.people > 0 && l2.info.people <= 300 && l2.label === '정치 지도 · 사람들', `C mobile 레벨 2 상태 이상: ${JSON.stringify(l2 && { taps: l2.taps, info: l2.info, label: l2.label })}`);
+        for (const [tag, x] of [['L1', l1], ['L2', l2]]) {
+          assert(x.doc.sw <= 391 && x.doc.sh <= 845, `C mobile ${tag} 문서 넘침: ${JSON.stringify(x.doc)}`);
+          assert(x.modePill.left >= 0 && x.modePill.right <= 390 && x.mapControls.right <= 390 && x.modePill.right <= x.mapControls.left + 0.5, `C mobile ${tag} pill/controls 겹침/넘침: ${JSON.stringify({ pill: x.modePill, ctrl: x.mapControls })}`);
+          assertEq(x.pillLevel, String(x.detailLevel), `C mobile ${tag} pill dataset`);
+        }
+        hints = await hintToasts(page);
+        assertEq(hints.length, 1, `C mobile 힌트 1회성 위반: ${JSON.stringify(hints)}`);
+        await shot(page, '29e-mobile-390-people.png');
+        // 기존 모바일 상호작용 유지: 시트 열기/닫기, 도구 선택/해제
+        await tap('.mtab[data-tab="chronicle"]'); await page.waitForTimeout(420);
+        let sheet = await page.evaluate(() => ({ tab: document.body.dataset.mobileTab, vis: getComputedStyle(document.getElementById('chronicle-panel')).visibility, rect: (() => { const r = document.getElementById('chronicle-panel').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })(), label: document.getElementById('map-mode-label').textContent }));
+        assert(sheet.tab === 'chronicle' && sheet.vis === 'visible' && sheet.rect[0] >= 0 && sheet.rect[2] <= 390, `C mobile 연대기 시트 이상: ${JSON.stringify(sheet)}`);
+        await tap('#chronicle-panel [data-close-panel]'); await page.waitForTimeout(420);
+        sheet = await page.evaluate(() => ({ tab: document.body.dataset.mobileTab, vis: getComputedStyle(document.getElementById('chronicle-panel')).visibility, label: document.getElementById('map-mode-label').textContent }));
+        assert(sheet.tab === 'map' && sheet.vis === 'hidden' && sheet.label === '정치 지도 · 사람들', `C mobile 시트 닫기 후 상태/라벨 이상: ${JSON.stringify(sheet)}`);
+        await tap('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(280);
+        let toolSt = await page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed') }));
+        assert(toolSt.tool === 'bless' && toolSt.bannerHidden === false && toolSt.pressed === 'true', `C mobile 도구 선택 실패: ${JSON.stringify(toolSt)}`);
+        await tap('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(280);
+        toolSt = await page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, label: document.getElementById('map-mode-label').textContent }));
+        assert(toolSt.tool === null && toolSt.bannerHidden === true && toolSt.label === '정치 지도 · 사람들', `C mobile 도구 취소/라벨 유지 실패: ${JSON.stringify(toolSt)}`);
+        assertClean(qa, 'DETAIL-02 C');
+        out.mobile390 = { fitZoom: +fit.fitZoom.toFixed(3), fitPxPerTile: +fit.pxPerTile.toFixed(2), fit: { label: fit.label, buildings: fit.info.buildings, people: fit.info.people }, level1: { taps: l1.taps, rel: +l1.rel.toFixed(3), pxPerTile: +l1.pxPerTile.toFixed(2), buildings: l1.info.buildings, people: l1.info.people, label: l1.label }, level2: { taps: l2.taps, rel: +l2.rel.toFixed(3), pxPerTile: +l2.pxPerTile.toFixed(2), buildings: l2.info.buildings, people: l2.info.people, label: l2.label }, hint: hints[0], sheetAndToolStable: true };
+      } finally { await s.close(); }
+    }
+    // D) 가로 모바일 844×390 DPR2 터치 — 레벨 1·2 진입/라벨/레이아웃
+    {
+      const s = await openPage({ width: 844, height: 390, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await installHintRecorder(page);
+        const fit = await waitDetailSettled(page, 300);
+        assertEq(fit.detailLevel, 0, 'D landscape fit level'); assertEq(fit.label, '정치 지도', 'D landscape fit 라벨');
+        assert(fit.doc.sw <= 845 && fit.doc.sh <= 391, `D landscape fit 문서 넘침: ${JSON.stringify(fit.doc)}`);
+        assert(fit.modePill.left >= 0 && fit.modePill.right <= 844 && fit.mapControls.right <= 844 && fit.modePill.right <= fit.mapControls.left + 0.5, `D landscape fit pill/controls 겹침/넘침: ${JSON.stringify({ pill: fit.modePill, ctrl: fit.mapControls })}`);
+        let cur = await clickZoomStep(page, { selector: '#btn-zoom-in', mobile: true, waitMs: 850 });
+        let hints = await hintToasts(page);
+        assertEq(hints.length, 1, `D landscape 첫 확대 힌트 수: ${JSON.stringify(hints)}`);
+        let taps = 1; let l1 = null; let l2 = null;
+        for (let i = 0; i < 18; i += 1) {
+          if (cur.detailLevel === 1 && !l1) l1 = { ...cur, taps };
+          if (cur.detailLevel === 2) { l2 = { ...cur, taps }; break; }
+          cur = await clickZoomStep(page, { selector: '#btn-zoom-in', mobile: true, waitMs: 320 });
+          taps += 1;
+        }
+        assert(l1 && l1.info.level === 1 && l1.info.buildings > 0 && l1.info.people === 0 && l1.label === '정치 지도 · 건물', `D landscape 레벨 1 상태 이상: ${JSON.stringify(l1 && { taps: l1.taps, info: l1.info, label: l1.label, rel: l1.rel })}`);
+        assert(l2 && l2.info.level === 2 && l2.info.buildings > 0 && l2.info.people > 0 && l2.info.people <= 300 && l2.label === '정치 지도 · 사람들', `D landscape 레벨 2 상태 이상: ${JSON.stringify(l2 && { taps: l2.taps, info: l2.info, label: l2.label, rel: l2.rel })}`);
+        for (const [tag, x] of [['L1', l1], ['L2', l2]]) {
+          assert(x.doc.sw <= 845 && x.doc.sh <= 391, `D landscape ${tag} 문서 넘침: ${JSON.stringify(x.doc)}`);
+          assert(x.modePill.left >= 0 && x.modePill.right <= 844 && x.mapControls.right <= 844 && x.modePill.right <= x.mapControls.left + 0.5, `D landscape ${tag} pill/controls 겹침/넘침: ${JSON.stringify({ pill: x.modePill, ctrl: x.mapControls })}`);
+        }
+        hints = await hintToasts(page);
+        assertEq(hints.length, 1, `D landscape 힌트 1회성 위반: ${JSON.stringify(hints)}`);
+        await shot(page, '29f-landscape-844-level2.png');
+        assertClean(qa, 'DETAIL-02 D');
+        out.landscape844 = { fitZoom: +fit.fitZoom.toFixed(3), fitPxPerTile: +fit.pxPerTile.toFixed(2), level1: { taps: l1.taps, rel: +l1.rel.toFixed(3), pxPerTile: +l1.pxPerTile.toFixed(2), buildings: l1.info.buildings, people: l1.info.people, label: l1.label }, level2: { taps: l2.taps, rel: +l2.rel.toFixed(3), pxPerTile: +l2.pxPerTile.toFixed(2), buildings: l2.info.buildings, people: l2.info.people, label: l2.label }, hintCount: hints.length };
+      } finally { await s.close(); }
+    }
+    // E) 1920×1080 fit에서도 항상 레벨 0
+    {
+      const s = await openPage({ width: 1920, height: 1080, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        const st = await waitDetailSettled(page, 300);
+        assertEq(st.detailLevel, 0, '1920 fit detailLevel'); assertEq(st.info.level, 0, '1920 fit info.level');
+        assert(st.info.buildings === 0 && st.info.people === 0, `1920 fit 건물/사람 0 아님: ${JSON.stringify(st.info)}`);
+        assertEq(st.label, '정치 지도', '1920 fit 라벨'); assert(st.pxPerTile < st.info.buildingThreshold, `1920 fit px(${st.pxPerTile})가 건물 임계값 이상`);
+        assertClean(qa, 'DETAIL-02 E');
+        out.fit1920 = { fitZoom: +st.fitZoom.toFixed(3), pxPerTile: +st.pxPerTile.toFixed(2), buildingThreshold: st.info.buildingThreshold, label: st.label };
+      } finally { await s.close(); }
+    }
+    metrics.detail = { ...(metrics.detail || {}), hintMobile: out };
+    return out;
+  });
+
+  await test('DETAIL-VIS', '고배율 상세 레이어 시각/성능 — 시대별 도시 확대(고대·중세·산업·현대)·도구 호버·모바일/가로·FPS/프레임/메모리·1280/1024/1920 진입 배율', async () => {
+    const vis = {};
+    const snap = snapshotAnalysis;
+    const early = snap?.eraSamples?.[1] || null;
+    const mid = snap?.eraSamples?.[3] || null;
+    const ind = snap?.eraSamples?.[5] || null;
+    assert(early && mid && ind, `시대 표본 누락: ${JSON.stringify({ early, mid, ind })}`);
+    // 1) 데스크톱 1440×900 — 시대별 스크린샷 + FPS/메모리
+    {
+      const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+      try {
+        const { page, qa, context } = s;
+        const beforeMem = await getHeapAndDom(context, page);
+        const focusCity = async (c, rel, waitMs = 950) => {
+          await page.evaluate(({ x, y, rel }) => { window.__worldflow.state.renderer.focusOn(x, y, rel); }, { x: c.x, y: c.y, rel });
+          return waitDetailSettled(page, waitMs);
+        };
+        let st = await focusCity(early, 2.6, 950);
+        assertEq(st.detailLevel, 1, '초기 레벨 1 detailLevel');
+        assert(st.info.buildings > 0 && st.info.people === 0, `초기 레벨 1 상태 이상(${early.civName}/${early.cityName}): ${JSON.stringify(st.info)}`);
+        assertEq(st.label, '정치 지도 · 건물', '초기 레벨 1 라벨');
+        await shot(page, '31-desktop-detail-early.png');
+        vis.earlyLevel1 = { era: 1, year: early.year, civ: early.civName, city: early.cityName, rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+        // 초기 근접(사람들)
+        st = await focusCity(early, 7.5, 1100);
+        assertEq(st.detailLevel, 2, '초기 레벨 2 detailLevel');
+        assert(st.info.buildings > 0 && st.info.people > 0 && st.info.people <= 300, `초기 레벨 2 상태 이상: ${JSON.stringify(st.info)}`);
+        assertEq(st.label, '정치 지도 · 사람들', '초기 레벨 2 라벨');
+        await shot(page, '32-desktop-detail-people-early.png');
+        vis.earlyLevel2 = { rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+        // 레벨 1/2 FPS 샘플(2초) + 메모리
+        await focusCity(early, 2.6, 750);
+        const fpsL1 = await sampleRaf(page, 2000);
+        const atL1 = await readDetailState(page);
+        await focusCity(early, 7.5, 750);
+        const fpsL2 = await sampleRaf(page, 2000);
+        const atL2 = await readDetailState(page);
+        const afterMem = await getHeapAndDom(context, page);
+        assert(fpsL1.fps >= 8 && fpsL1.max < 600, `레벨 1 FPS 이상: ${JSON.stringify(fpsL1)}`);
+        assert(fpsL2.fps >= 8 && fpsL2.max < 600, `레벨 2 FPS 이상: ${JSON.stringify(fpsL2)}`);
+        assert(atL1.detailLevel === 1 && atL2.detailLevel === 2, `FPS 샘플 중 레벨 유지 실패: L1=${atL1.detailLevel}, L2=${atL2.detailLevel}`);
+        assert(afterMem.heapUsedMB < 120, `고배율 힙 과다: ${afterMem.heapUsedMB}MB`);
+        assert(afterMem.heapUsedMB - beforeMem.heapUsedMB < 45, `고배율 진입 후 힙 급증: ${beforeMem.heapUsedMB}→${afterMem.heapUsedMB}MB`);
+        assert(afterMem.domNodes - beforeMem.domNodes < 1200, `고배율 진입 후 DOM 노드 급증: ${beforeMem.domNodes}→${afterMem.domNodes}`);
+        vis.perf = { level1: { fps: fpsL1, buildings: atL1.info.buildings, people: atL1.info.people, pxPerTile: +atL1.pxPerTile.toFixed(2) }, level2: { fps: fpsL2, buildings: atL2.info.buildings, people: atL2.info.people, pxPerTile: +atL2.pxPerTile.toFixed(2) }, heap: { before: { heapUsedMB: beforeMem.heapUsedMB, domNodes: beforeMem.domNodes }, after: { heapUsedMB: afterMem.heapUsedMB, domNodes: afterMem.domNodes } } };
+        // 레벨 2에서 축복 도구 호버(시각 증거)
+        await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(260);
+        const pt = await page.evaluate(({ x, y }) => {
+          const wf = window.__worldflow; const sim = wf.sim; const r = wf.state.renderer; const canvas = document.getElementById('world-canvas'); const cr = canvas.getBoundingClientRect();
+          let best = null; let bestD = Infinity;
+          for (let ty = 0; ty < 104; ty += 1) for (let tx = 0; tx < 168; tx += 1) {
+            const owner = sim.tileOwner[ty * 168 + tx];
+            if (owner < 0) continue; const civ = sim.getCiv(owner); if (!civ || !civ.alive) continue;
+            const p = r.tileToScreen(tx, ty); const cx = cr.left + p.x; const cy = cr.top + p.y;
+            if (p.x < 8 || p.y < 8 || p.x > cr.width - 8 || p.y > cr.height - 8) continue;
+            if (document.elementFromPoint(cx, cy) !== canvas) continue;
+            const d = Math.hypot(tx - x, ty - y); if (d >= 1.2 && d < bestD) { bestD = d; best = { x: tx, y: ty, cx, cy }; }
+          }
+          return best;
+        }, { x: early.x, y: early.y });
+        assert(pt, '고배율 도구 호버용 영토 타일을 찾지 못함');
+        await page.mouse.move(pt.cx, pt.cy); await page.waitForTimeout(300);
+        const toolTip = await page.evaluate(() => ({ hidden: document.getElementById('map-tooltip').hidden, cls: document.querySelector('#map-tooltip .tt-valid')?.className || '', text: document.querySelector('#map-tooltip .tt-valid')?.innerText || '', label: document.getElementById('map-mode-label').textContent, people: window.__worldflow.state.renderer.getDetailInfo().people }));
+        assert(toolTip.hidden === false && toolTip.cls.includes('is-ok') && toolTip.text.includes('축복'), `고배율 도구 호버 안내 이상: ${JSON.stringify(toolTip)}`);
+        assertEq(toolTip.label, '정치 지도 · 사람들', '고배율 도구 호버 라벨');
+        await shot(page, '35-desktop-detail-tool.png');
+        vis.toolHover = { text: toolTip.text.replace(/\n+/g, ' | ').slice(0, 60), label: toolTip.label, people: toolTip.people, tile: [pt.x, pt.y] };
+        await page.keyboard.press('Escape'); await page.waitForTimeout(180);
+        await page.mouse.move(720, 20); await page.waitForTimeout(120);
+        // 중세
+        await syncUiAfterTick(page, mid.year); await page.waitForTimeout(520);
+        st = await focusCity(mid, 6.5, 1100);
+        const midOwner = await page.evaluate((cityId) => { const sim = window.__worldflow.sim; const city = sim.getCity(cityId); const civ = city ? sim.getCiv(city.ownerId) : null; return city ? { alive: city.alive !== false, ownerName: civ?.name, era: civ?.era, cityName: city.name, year: sim.year } : null; }, mid.cityId);
+        assert(midOwner && midOwner.alive && midOwner.era === 3, `중세 표본 도시 시대 이상: ${JSON.stringify(midOwner)}`);
+        assertEq(st.detailLevel, 2, '중세 detailLevel'); assert(st.info.buildings > 0 && st.info.people > 0, `중세 상세 수 이상: ${JSON.stringify(st.info)}`); assertEq(st.label, '정치 지도 · 사람들', '중세 라벨');
+        await shot(page, '33-desktop-detail-mid.png');
+        vis.mid = { era: 3, year: mid.year, civ: midOwner.ownerName, city: midOwner.cityName, rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+        // 산업
+        await syncUiAfterTick(page, ind.year); await page.waitForTimeout(520);
+        st = await focusCity(ind, 6.5, 1100);
+        const indOwner = await page.evaluate((cityId) => { const sim = window.__worldflow.sim; const city = sim.getCity(cityId); const civ = city ? sim.getCiv(city.ownerId) : null; return city ? { alive: city.alive !== false, ownerName: civ?.name, era: civ?.era, cityName: city.name, year: sim.year } : null; }, ind.cityId);
+        assert(indOwner && indOwner.alive && indOwner.era === 5, `산업 표본 도시 시대 이상: ${JSON.stringify(indOwner)}`);
+        assertEq(st.detailLevel, 2, '산업 detailLevel'); assert(st.info.buildings > 0 && st.info.people > 0, `산업 상세 수 이상: ${JSON.stringify(st.info)}`);
+        await shot(page, '33b-desktop-detail-industrial.png');
+        vis.industrial = { era: 5, year: ind.year, civ: indOwner.ownerName, city: indOwner.cityName, rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+        // 현대(1,301년)
+        await syncUiAfterTick(page, 1301); await page.waitForTimeout(700);
+        const lateTarget = await page.evaluate(() => { const sim = window.__worldflow.sim; const acts = sim.getActiveCivs().filter((c) => c.era === 6).sort((a, b) => (b.pop - a.pop) || (a.id - b.id)); const c = acts[0] || sim.getActiveCivs().sort((a, b) => b.pop - a.pop)[0]; const cap = sim.getCity(c.capitalCityId); return { civId: c.id, civName: c.name, era: c.era, cityId: cap.id, cityName: cap.name, x: cap.x, y: cap.y }; });
+        assert(lateTarget && lateTarget.era === 6, `현대 문명 표본 없음: ${JSON.stringify(lateTarget)}`);
+        st = await focusCity(lateTarget, 7.5, 1200);
+        assertEq(st.detailLevel, 2, '현대 detailLevel'); assert(st.info.buildings > 0 && st.info.people > 0 && st.info.people <= 300, `현대 상세 수 이상: ${JSON.stringify(st.info)}`); assertEq(st.label, '정치 지도 · 사람들', '현대 라벨');
+        await shot(page, '34-desktop-detail-late.png');
+        vis.late = { era: 6, year: 1301, civ: lateTarget.civName, city: lateTarget.cityName, rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label };
+        assertClean(qa, 'DETAIL-VIS desktop');
+      } finally { await s.close(); }
+    }
+    // 2) 모바일 390×844 DPR2 — 초기 도시 근접 레벨 2
+    {
+      const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await page.evaluate(({ x, y }) => { window.__worldflow.state.renderer.focusOn(x, y, 11); }, { x: early.x, y: early.y });
+        const st = await waitDetailSettled(page, 1100);
+        assert(st.detailLevel === 2 && st.info.buildings > 0 && st.info.people > 0, `모바일 390 상세 레벨 2 상태 이상: ${JSON.stringify({ level: st.detailLevel, info: st.info, rel: st.rel, px: st.pxPerTile })}`);
+        assertEq(st.label, '정치 지도 · 사람들', '모바일 390 상세 라벨');
+        assert(st.doc.sw <= 391 && st.doc.sh <= 845, `모바일 390 상세 문서 넘침: ${JSON.stringify(st.doc)}`);
+        assert(st.modePill.left >= 0 && st.modePill.right <= 390 && st.mapControls.right <= 390 && st.modePill.right <= st.mapControls.left + 0.5, `모바일 390 상세 pill/controls 겹침/넘침: ${JSON.stringify({ pill: st.modePill, ctrl: st.mapControls })}`);
+        await shot(page, '36-mobile-390-detail.png');
+        vis.mobile390 = { rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label, doc: st.doc, pill: st.modePill, controls: st.mapControls };
+        assertClean(qa, 'DETAIL-VIS mobile');
+      } finally { await s.close(); }
+    }
+    // 3) 가로 모바일 844×390 DPR2 — 초기 도시 근접 레벨 2
+    {
+      const s = await openPage({ width: 844, height: 390, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await page.evaluate(({ x, y }) => { window.__worldflow.state.renderer.focusOn(x, y, 13); }, { x: early.x, y: early.y });
+        const st = await waitDetailSettled(page, 1100);
+        assert(st.detailLevel === 2 && st.info.buildings > 0 && st.info.people > 0, `가로 844 상세 레벨 2 상태 이상: ${JSON.stringify({ level: st.detailLevel, info: st.info, rel: st.rel, px: st.pxPerTile })}`);
+        assertEq(st.label, '정치 지도 · 사람들', '가로 844 상세 라벨');
+        assert(st.doc.sw <= 845 && st.doc.sh <= 391, `가로 844 상세 문서 넘침: ${JSON.stringify(st.doc)}`);
+        assert(st.modePill.left >= 0 && st.modePill.right <= 844 && st.mapControls.right <= 844 && st.modePill.right <= st.mapControls.left + 0.5, `가로 844 상세 pill/controls 겹침/넘침: ${JSON.stringify({ pill: st.modePill, ctrl: st.mapControls })}`);
+        await shot(page, '37-landscape-844-detail.png');
+        vis.landscape844 = { rel: +st.rel.toFixed(2), pxPerTile: +st.pxPerTile.toFixed(2), buildings: st.info.buildings, people: st.info.people, label: st.label, doc: st.doc, pill: st.modePill, controls: st.mapControls };
+        assertClean(qa, 'DETAIL-VIS landscape');
+      } finally { await s.close(); }
+    }
+    // 4) 1280×720 / 1024×768 / 1920×1080 진입 배율(실제 #btn-zoom-in 클릭) 및 가시성
+    {
+      const thresholds = {};
+      for (const [label, w, h] of [['1280', 1280, 720], ['1024', 1024, 768], ['1920', 1920, 1080]]) {
+        const s = await openPage({ width: w, height: h, pause: true, waitMs: 500 });
+        try {
+          const { page, qa } = s;
+          const fit = await waitDetailSettled(page, 300);
+          assertEq(fit.detailLevel, 0, `${label} fit detailLevel`); assertEq(fit.info.buildings, 0, `${label} fit buildings`); assertEq(fit.info.people, 0, `${label} fit people`); assertEq(fit.label, '정치 지도', `${label} fit 라벨`);
+          const steps = [{ step: 0, rel: +fit.rel.toFixed(4), pxPerTile: +fit.pxPerTile.toFixed(3), level: 0, buildings: 0, people: 0, label: fit.label }];
+          let st = fit; let firstL1 = null; let firstL2 = null;
+          for (let i = 1; i <= 12; i += 1) {
+            st = await clickZoomStep(page, { selector: '#btn-zoom-in', waitMs: 300 });
+            const rec = { step: i, rel: +st.rel.toFixed(4), pxPerTile: +st.pxPerTile.toFixed(3), level: st.detailLevel, buildings: st.info.buildings, people: st.info.people, label: st.label };
+            steps.push(rec);
+            if (!firstL1 && st.detailLevel >= 1) firstL1 = { ...rec, info: { ...st.info }, stateLevel: st.stateDetailLevel, pillLevel: st.pillLevel, pillTitle: st.pillTitle };
+            if (!firstL2 && st.detailLevel === 2) { firstL2 = { ...rec, info: { ...st.info }, stateLevel: st.stateDetailLevel, pillLevel: st.pillLevel, pillTitle: st.pillTitle }; break; }
+          }
+          assert(firstL1, `${label}: 레벨 1에 진입하지 못함 (steps=${JSON.stringify(steps.map((x) => [x.step, x.level, x.pxPerTile]))})`);
+          assert(firstL2, `${label}: 레벨 2에 진입하지 못함 (steps=${JSON.stringify(steps.map((x) => [x.step, x.level, x.pxPerTile]))})`);
+          assert(firstL1.level === 1 && firstL1.buildings > 0 && firstL1.people === 0 && firstL1.label === '정치 지도 · 건물' && firstL1.stateLevel === 1 && firstL1.pillLevel === '1', `${label} 레벨 1 가시성/라벨 이상: ${JSON.stringify(firstL1)}`);
+          assert(firstL2.level === 2 && firstL2.buildings > 0 && firstL2.people > 0 && firstL2.people <= 300 && firstL2.label === '정치 지도 · 사람들' && firstL2.stateLevel === 2 && firstL2.pillLevel === '2', `${label} 레벨 2 가시성/라벨 이상: ${JSON.stringify(firstL2)}`);
+          const bThr = firstL1.info.buildingThreshold; const pThr = firstL2.info.peopleThreshold;
+          const prev1 = steps[firstL1.step - 1]; const prev2 = steps[firstL2.step - 1];
+          assert(firstL1.pxPerTile >= bThr && prev1.pxPerTile < bThr, `${label} 건물 임계값 교차 이상: prev=${prev1.pxPerTile}, cur=${firstL1.pxPerTile}, thr=${bThr}`);
+          assert(firstL2.pxPerTile >= pThr && prev2.pxPerTile < pThr, `${label} 사람 임계값 교차 이상: prev=${prev2.pxPerTile}, cur=${firstL2.pxPerTile}, thr=${pThr}`);
+          const bRelExpected = bThr / fit.fitZoom; const pRelExpected = pThr / fit.fitZoom;
+          assert(firstL1.rel >= bRelExpected - 0.01 && firstL1.rel <= bRelExpected * 1.26 + 0.03, `${label} 건물 진입 상대 배율 이상: ${firstL1.rel}× vs 임계 ${bRelExpected.toFixed(3)}×`);
+          assert(firstL2.rel >= pRelExpected - 0.01 && firstL2.rel <= pRelExpected * 1.26 + 0.03, `${label} 사람 진입 상대 배율 이상: ${firstL2.rel}× vs 임계 ${pRelExpected.toFixed(3)}×`);
+          thresholds[label] = { viewport: [w, h], fitZoom: +fit.fitZoom.toFixed(3), buildingThreshold: +bThr.toFixed(2), peopleThreshold: +pThr.toFixed(2), level1: { step: firstL1.step, rel: +firstL1.rel.toFixed(3), pxPerTile: +firstL1.pxPerTile.toFixed(2), relPct: Math.round(firstL1.rel * 100), buildings: firstL1.buildings, people: firstL1.people, thresholdRelPct: Math.round(bRelExpected * 100), label: firstL1.label }, level2: { step: firstL2.step, rel: +firstL2.rel.toFixed(3), pxPerTile: +firstL2.pxPerTile.toFixed(2), relPct: Math.round(firstL2.rel * 100), buildings: firstL2.buildings, people: firstL2.people, thresholdRelPct: Math.round(pRelExpected * 100), label: firstL2.label } };
+          assertClean(qa, `DETAIL-VIS ${label}`);
+        } finally { await s.close(); }
+      }
+      vis.thresholds = thresholds;
+    }
+    metrics.detail = { ...(metrics.detail || {}), vis };
+    return vis;
+  });
+
+  await test('HEIR-01', '멸망 연속성 UI(내란 후계·이웃 흡수, 시드 70417) — 옛 카드 "멸망함"+계승 블록·배지/칩·칩 클릭 새 후계("○○의 후계")·흡수 이웃(배지 없음)·영토/도시 존속·연대기·이후 멸망한 흡수 이웃', async () => {
+    const snap = snapshotAnalysis;
+    const succ = snap?.milestones?.firstSuccessorCollapse;
+    const abs = snap?.milestones?.firstAbsorbCollapse;
+    assert(succ && succ.kind === 'successor' && succ.heirIds.length > 0, `스냅샷에서 내란 후계 붕괴를 찾지 못함: ${JSON.stringify(succ)}`);
+    assert(abs && abs.kind === 'absorb' && abs.heirIds.length > 0 && (abs.successorIds || []).length === 0, `스냅샷에서 이웃 흡수 붕괴를 찾지 못함: ${JSON.stringify(abs)}`);
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const out = { successor: null, absorb: null, laterDeadHeir: null };
+      // ── A. 내란 후계형 ──
+      await syncUiAfterTick(page, succ.preYear); await page.waitForTimeout(420);
+      const preSucc = await page.evaluate((civId) => { const sim = window.__worldflow.sim; const c = sim.getCiv(civId); return { year: sim.year, alive: c.alive, name: c.name, land: c.land, cityIds: c.cityIds.slice(), cityNames: c.cityIds.map((id) => sim.getCity(id)?.name || ''), colorName: c.colorName, colorMain: c.color?.main || '' }; }, succ.civId);
+      assert(preSucc.alive === true && preSucc.year === succ.preYear, `후계 붕괴 직전 상태 이상: ${JSON.stringify(preSucc)}`);
+      await clickTile(page, 'civ', { civId: succ.civId }); await page.waitForTimeout(420);
+      let card = await legacyCardState(page);
+      assert(card.sel === succ.civId && card.name === succ.name && card.status === '생존' && card.legacyHidden === true, `후계 붕괴 직전 선택/카드 이상: ${JSON.stringify({ sel: card.sel, name: card.name, status: card.status, legacyHidden: card.legacyHidden })}`);
+      await page.evaluate((postYear) => { const sim = window.__worldflow.sim; let g = 0; while (sim.year < postYear && g++ < 100) sim.tick(1); window.__worldflow.refreshAll(); }, succ.postYear);
+      await page.waitForTimeout(480);
+      card = await legacyCardState(page);
+      const postSucc = await page.evaluate(({ civId, oldCityIds }) => { const sim = window.__worldflow.sim; const c = sim.getCiv(civId); const heirs = (c.heirIds || []).map((id) => { const h = sim.getCiv(id); return h ? { id, name: h.name, alive: h.alive, colorMain: h.color?.main || '', colorName: h.colorName, predecessorId: h.predecessorId, land: h.land, cityIds: h.cityIds.slice() } : null; }); let oldTilesLeft = 0; let heirTiles = 0; for (let i = 0; i < sim.tileOwner.length; i += 1) { if (sim.tileOwner[i] === civId) oldTilesLeft += 1; if ((c.heirIds || []).includes(sim.tileOwner[i])) heirTiles += 1; } const cities = oldCityIds.map((id) => { const city = sim.getCity(id); return city ? { id, name: city.name, alive: city.alive !== false, ownerId: city.ownerId, ownerName: sim.getCiv(city.ownerId)?.name || '' } : { id, missing: true }; }); const ev = sim.events.find((e) => e.type === 'collapse' && e.civId === civId); const old = sim.getCiv(civId); return { year: sim.year, alive: old.alive, diedYear: old.diedYear, cause: old.causeOfDeath, heirIds: (old.heirIds || []).slice(), successorIds: (old.successorIds || []).slice(), heirs, oldTilesLeft, heirTiles, cities, event: ev ? { id: ev.id, year: ev.year, title: ev.title, text: ev.text, successorIds: ev.successorIds || [], heirIds: ev.heirIds || [] } : null, oldColor: old.color?.main || '' }; }, { civId: succ.civId, oldCityIds: preSucc.cityIds });
+      assert(postSucc.alive === false && postSucc.year === succ.postYear, `후계 붕괴 미발생: ${JSON.stringify({ year: postSucc.year, alive: postSucc.alive, diedYear: postSucc.diedYear })}`);
+      assert(succ.heirIds.every((id) => postSucc.heirIds.includes(id)) && postSucc.successorIds.length > 0, `후계 id/successorIds 이상: ${JSON.stringify({ heirIds: postSucc.heirIds, successorIds: postSucc.successorIds })}`);
+      assert(card.sel === succ.civId && card.name === succ.name && card.status === '멸망함' && card.statusDead === true && card.deathHidden === false && card.deathText.includes('멸망함'), `후계 멸망 카드 상태 이상: ${JSON.stringify({ sel: card.sel, name: card.name, status: card.status, deathText: card.deathText })}`);
+      assert(card.legacyHidden === false && card.legacyTitle === '땅과 백성은 이어졌습니다', `후계 계승 블록 누락: ${JSON.stringify({ hidden: card.legacyHidden, title: card.legacyTitle })}`);
+      assert(/이어받은 나라들?에서 계속 살아갑니다/.test(card.legacyNote), `후계 계승 문구 이상: ${card.legacyNote}`);
+      assertEq(card.chips.length, postSucc.heirIds.length, '후계 칩 수'); assertEq(card.chips.length, succ.heirIds.length, '후계 칩 수(분석)');
+      assert(card.chips.every((ch) => ch.kind === '후계' && ch.kindClass.includes('is-successor') && postSucc.heirIds.includes(ch.id) && ch.disabled === false), `후계 칩 종류/표시 이상: ${JSON.stringify(card.chips)}`);
+      assert(card.chips.every((ch) => ch.insidePanel && !ch.overflowX), `후계 칩이 패널 밖/넘침: ${JSON.stringify(card.chips)}`);
+      assert(card.legacyOverflowX === false, '후계 계승 블록 가로 넘침');
+      const heirNames = postSucc.heirs.filter(Boolean).map((h) => h.name);
+      assert(card.chips.every((ch) => heirNames.includes(ch.name) && ch.text.includes(ch.kind)), `후계 칩 이름 불일치: ${JSON.stringify(card.chips)} vs ${JSON.stringify(heirNames)}`);
+      assert(postSucc.heirs[0] && postSucc.heirs[0].colorMain === postSucc.oldColor, `제1 후계 색 계승 안 됨: ${postSucc.heirs[0]?.colorMain} vs 옛 ${postSucc.oldColor}`);
+      assert(succ.heirs[0].colorInherited === true, '분석 단계 제1 후계 색 계승 플래그 false');
+      assertEq(postSucc.oldTilesLeft, 0, '옛 문명 소유 타일 잔존'); assert(postSucc.heirTiles >= preSucc.land, `후계 영토 타일(${postSucc.heirTiles}) < 옛 영토(${preSucc.land})`);
+      assert(postSucc.cities.every((c) => c.alive === true && postSucc.heirIds.includes(c.ownerId)), `옛 도시가 후계 소유로 남지 않음: ${JSON.stringify(postSucc.cities)}`);
+      assert(postSucc.event && Array.isArray(postSucc.event.successorIds) && postSucc.event.successorIds.length === succ.heirIds.length && succ.heirIds.every((id) => postSucc.event.successorIds.includes(id)) && Array.isArray(postSucc.event.heirIds) && succ.heirIds.every((id) => postSucc.event.heirIds.includes(id)), `collapse 이벤트 successorIds/heirIds 이상: ${JSON.stringify(postSucc.event && { s: postSucc.event.successorIds, h: postSucc.event.heirIds })}`);
+      assert(postSucc.event.title.includes(succ.name) && /혼란과 쇠퇴|하늘의 분노/.test(postSucc.event.title), `후계 collapse 제목 이상: ${postSucc.event.title}`);
+      assert(postSucc.event.text.includes('도시와 백성') && postSucc.event.text.includes('이어받') && heirNames.some((n) => postSucc.event.text.includes(n)), `후계 collapse 본문에 도시·백성 존속/후계 이름 누락: ${postSucc.event.text}`);
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '38-desktop-successor-card.png');
+      const chip0 = card.chips[0];
+      await page.click(`#civ-view .civ-legacy-chip[data-successor-id="${chip0.id}"]`); await page.waitForTimeout(950);
+      const heirCard = await legacyCardState(page);
+      assert(heirCard.sel === chip0.id && heirCard.name === chip0.name && heirCard.status === '생존' && heirCard.legacyHidden === true, `후계 칩 클릭 후 카드 이상: ${JSON.stringify({ sel: heirCard.sel, name: heirCard.name, status: heirCard.status, legacyHidden: heirCard.legacyHidden })}`);
+      assert(heirCard.lineageHidden === false && heirCard.lineageText.includes(`${succ.name}의 후계`), `후계 문명 "○○의 후계" 배지 누락: hidden=${heirCard.lineageHidden}, text=${heirCard.lineageText}`);
+      assert(heirCard.lineageTitle.includes(succ.name), `후계 배지 title에 옛 문명 이름 누락: ${heirCard.lineageTitle}`);
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await dismissToasts(page);
+      await shot(page, '38b-desktop-successor-heir.png');
+      // 연대기 재구축 후 실제 멸망 사건 클릭 → 옛 카드+계승 블록 유지, 1.55× 포커스
+      await syncUiAfterTick(page, succ.postYear); await page.waitForTimeout(420);
+      const evSucc = await page.evaluate((id) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === id); return e ? { id: e.id, title: e.title, inDom: !!document.querySelector(`#chronicle-list .chron-btn[data-event-id="${e.id}"]`) } : null; }, succ.civId);
+      assert(evSucc && evSucc.inDom, `후계 붕괴 연대기 항목 DOM 누락: ${JSON.stringify(evSucc)}`);
+      const btnSucc = page.locator(`#chronicle-list .chron-btn[data-event-id="${evSucc.id}"]`); await btnSucc.scrollIntoViewIfNeeded(); await btnSucc.click(); await page.waitForTimeout(950);
+      const chronSucc = await legacyCardState(page);
+      const chronZoom = await page.evaluate(() => ({ z: window.__worldflow.state.renderer.cam.zoom, fit: window.__worldflow.state.renderer.fitZoom }));
+      assert(chronSucc.sel === succ.civId && chronSucc.status === '멸망함' && chronSucc.legacyHidden === false && chronSucc.chips.length === succ.heirIds.length, `연대기 클릭 후 옛 카드/계승 블록 이상: ${JSON.stringify({ sel: chronSucc.sel, status: chronSucc.status, legacyHidden: chronSucc.legacyHidden, chips: chronSucc.chips.length })}`);
+      assertClose(chronZoom.z / chronZoom.fit, 1.55, 0.04, '후계 붕괴 연대기 클릭 포커스 줌');
+      out.successor = { year: succ.year, old: { id: succ.civId, name: succ.name, color: preSucc.colorName, land: preSucc.land, cities: preSucc.cityIds.length }, heirs: postSucc.heirs.filter(Boolean).map((h) => ({ id: h.id, name: h.name, predId: h.predecessorId, color: h.colorName })), block: { title: card.legacyTitle, note: card.legacyNote, chips: card.chips.map((ch) => ({ id: ch.id, name: ch.name, kind: ch.kind })) }, heirBadge: heirCard.lineageText, event: { title: postSucc.event.title, text: postSucc.event.text }, citySurvived: postSucc.cities.length, tilesSurvived: postSucc.heirTiles };
+      // ── B. 이웃 흡수형 ──
+      await syncUiAfterTick(page, abs.preYear); await page.waitForTimeout(420);
+      const preAbs = await page.evaluate((civId) => { const sim = window.__worldflow.sim; const c = sim.getCiv(civId); return { year: sim.year, alive: c.alive, name: c.name, land: c.land, cityIds: c.cityIds.slice(), cityNames: c.cityIds.map((id) => sim.getCity(id)?.name || ''), colorName: c.colorName, colorMain: c.color?.main || '' }; }, abs.civId);
+      assert(preAbs.alive === true && preAbs.year === abs.preYear, `흡수 붕괴 직전 상태 이상: ${JSON.stringify(preAbs)}`);
+      await clickTile(page, 'civ', { civId: abs.civId }); await page.waitForTimeout(420);
+      let cardA = await legacyCardState(page);
+      assert(cardA.sel === abs.civId && cardA.name === abs.name && cardA.status === '생존' && cardA.legacyHidden === true, `흡수 붕괴 직전 선택/카드 이상: ${JSON.stringify({ sel: cardA.sel, name: cardA.name, status: cardA.status, legacyHidden: cardA.legacyHidden })}`);
+      await page.evaluate((postYear) => { const sim = window.__worldflow.sim; let g = 0; while (sim.year < postYear && g++ < 100) sim.tick(1); window.__worldflow.refreshAll(); }, abs.postYear);
+      await page.waitForTimeout(480);
+      cardA = await legacyCardState(page);
+      const postAbs = await page.evaluate(({ civId, oldCityIds }) => { const sim = window.__worldflow.sim; const c = sim.getCiv(civId); const heirs = (c.heirIds || []).map((id) => { const h = sim.getCiv(id); return h ? { id, name: h.name, alive: h.alive, predecessorId: h.predecessorId, land: h.land, colorMain: h.color?.main || '' } : null; }); let oldTilesLeft = 0; let heirTiles = 0; for (let i = 0; i < sim.tileOwner.length; i += 1) { if (sim.tileOwner[i] === civId) oldTilesLeft += 1; if ((c.heirIds || []).includes(sim.tileOwner[i])) heirTiles += 1; } const cities = oldCityIds.map((id) => { const city = sim.getCity(id); return city ? { id, name: city.name, alive: city.alive !== false, ownerId: city.ownerId, ownerName: sim.getCiv(city.ownerId)?.name || '' } : { id, missing: true }; }); const ev = sim.events.find((e) => e.type === 'collapse' && e.civId === civId); const old = sim.getCiv(civId); return { year: sim.year, alive: old.alive, diedYear: old.diedYear, cause: old.causeOfDeath, heirIds: (old.heirIds || []).slice(), successorIds: (old.successorIds || []).slice(), heirs, oldTilesLeft, heirTiles, cities, event: ev ? { id: ev.id, year: ev.year, title: ev.title, text: ev.text, successorIds: ev.successorIds || [], heirIds: ev.heirIds || [] } : null }; }, { civId: abs.civId, oldCityIds: preAbs.cityIds });
+      assert(postAbs.alive === false && postAbs.year === abs.postYear, `흡수 붕괴 미발생: ${JSON.stringify({ year: postAbs.year, alive: postAbs.alive })}`);
+      assertEq(postAbs.successorIds.length, 0, '흡수형 successorIds는 비어 있어야 함');
+      assert(abs.heirIds.every((id) => postAbs.heirIds.includes(id)), `흡수 heirIds 이상: ${JSON.stringify(postAbs.heirIds)} vs ${JSON.stringify(abs.heirIds)}`);
+      assert(cardA.sel === abs.civId && cardA.status === '멸망함' && cardA.legacyHidden === false && cardA.legacyTitle === '땅과 백성은 이어졌습니다', `흡수 멸망 카드/계승 블록 이상: ${JSON.stringify({ status: cardA.status, legacyHidden: cardA.legacyHidden, legacyTitle: cardA.legacyTitle })}`);
+      assert(/이어받은 나라들?에서 계속 살아갑니다/.test(cardA.legacyNote), `흡수 계승 문구 이상: ${cardA.legacyNote}`);
+      assertEq(cardA.chips.length, postAbs.heirIds.length, '흡수 칩 수');
+      assert(cardA.chips.every((ch) => ch.kind === '이웃 흡수' && ch.kindClass.includes('is-absorbed') && postAbs.heirIds.includes(ch.id) && ch.disabled === false), `흡수 칩 종류/표시 이상: ${JSON.stringify(cardA.chips)}`);
+      assert(cardA.chips.every((ch) => ch.insidePanel && !ch.overflowX), `흡수 칩이 패널 밖/넘침: ${JSON.stringify(cardA.chips)}`);
+      const heirNamesA = postAbs.heirs.filter(Boolean).map((h) => h.name);
+      assert(cardA.chips.every((ch) => heirNamesA.includes(ch.name)), `흡수 칩 이름 불일치: ${JSON.stringify(cardA.chips.map((c) => c.name))} vs ${JSON.stringify(heirNamesA)}`);
+      assert(postAbs.heirs.every((h) => h && h.predecessorId !== abs.civId), `흡수 이웃이 새 후계처럼 predecessorId를 가짐: ${JSON.stringify(postAbs.heirs)}`);
+      assertEq(postAbs.oldTilesLeft, 0, '흡수 옛 문명 소유 타일 잔존'); assert(postAbs.heirTiles >= preAbs.land, `흡수 이웃 영토 타일(${postAbs.heirTiles}) < 옛 영토(${preAbs.land})`);
+      assert(postAbs.cities.every((c) => c.alive === true && postAbs.heirIds.includes(c.ownerId)), `흡수된 옛 도시가 이웃 소유로 남지 않음: ${JSON.stringify(postAbs.cities)}`);
+      assert(postAbs.event && postAbs.event.successorIds.length === 0 && abs.heirIds.every((id) => postAbs.event.heirIds.includes(id)), `흡수 collapse 이벤트 필드 이상: ${JSON.stringify(postAbs.event && { s: postAbs.event.successorIds, h: postAbs.event.heirIds })}`);
+      assert(postAbs.event.title.includes('흡수') && postAbs.event.text.includes('도시와 백성') && postAbs.event.text.includes('흡수') && postAbs.event.text.includes('이어받'), `흡수 collapse 제목/본문 이상: title=${postAbs.event.title} / text=${postAbs.event.text}`);
+      assert(heirNamesA.some((n) => postAbs.event.text.includes(n)), `흡수 collapse 본문에 이웃 이름 누락: ${postAbs.event.text}`);
+      await page.mouse.move(720, 20); await page.waitForTimeout(100);
+      await shot(page, '39-desktop-absorb-card.png');
+      const chipA = cardA.chips[0];
+      await page.click(`#civ-view .civ-legacy-chip[data-successor-id="${chipA.id}"]`); await page.waitForTimeout(950);
+      const neighCard = await legacyCardState(page);
+      assert(neighCard.sel === chipA.id && neighCard.name === chipA.name && neighCard.status === '생존' && neighCard.legacyHidden === true, `흡수 칩 클릭 후 이웃 카드 이상: ${JSON.stringify({ sel: neighCard.sel, name: neighCard.name, status: neighCard.status })}`);
+      assertEq(neighCard.lineageHidden, true, '흡수한 기존 이웃에 "○○의 후계" 배지가 표시됨'); assertEq(neighCard.lineageText, '', '흡수한 기존 이웃 계승 배지 텍스트');
+      out.absorb = { year: abs.year, old: { id: abs.civId, name: abs.name, land: preAbs.land, cities: preAbs.cityIds.length }, heirs: postAbs.heirs.filter(Boolean).map((h) => ({ id: h.id, name: h.name, predId: h.predecessorId })), block: { title: cardA.legacyTitle, note: cardA.legacyNote, chips: cardA.chips.map((ch) => ({ id: ch.id, name: ch.name, kind: ch.kind })) }, neighborCard: { name: neighCard.name, status: neighCard.status, lineageHidden: neighCard.lineageHidden }, event: { title: postAbs.event.title, text: postAbs.event.text }, tilesSurvived: postAbs.heirTiles, citySurvived: postAbs.cities.length };
+      // 이후 다시 멸망한 흡수 이웃도 이름 표시·클릭 가능
+      const deadHeirs = Array.isArray(abs.laterDeadHeirs) ? abs.laterDeadHeirs : [];
+      if (deadHeirs.length > 0) {
+        const dh = deadHeirs[0];
+        const targetYear = dh.diedYear + 5;
+        await syncUiAfterTick(page, targetYear); await page.waitForTimeout(420);
+        const evAbs = await page.evaluate(({ civId, heirId }) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === civId); const heir = sim.getCiv(heirId); return e ? { id: e.id, inDom: !!document.querySelector(`#chronicle-list .chron-btn[data-event-id="${e.id}"]`), heirAlive: heir ? heir.alive : null, year: sim.year } : null; }, { civId: abs.civId, heirId: dh.id });
+        assert(evAbs && evAbs.heirAlive === false, `이후 멸망한 흡수 이웃 상태 이상: ${JSON.stringify(evAbs)}`);
+        if (evAbs.inDom) {
+          const btnAbs = page.locator(`#chronicle-list .chron-btn[data-event-id="${evAbs.id}"]`); await btnAbs.scrollIntoViewIfNeeded(); await btnAbs.click(); await page.waitForTimeout(950);
+        } else {
+          await page.evaluate((id) => window.__worldflow.selectCiv(id), abs.civId); await page.waitForTimeout(550);
+        }
+        const lateCard = await legacyCardState(page);
+        assert(lateCard.sel === abs.civId && lateCard.status === '멸망함' && lateCard.legacyHidden === false, `이후 시점 옛 카드/계승 블록 이상: ${JSON.stringify({ sel: lateCard.sel, status: lateCard.status, legacyHidden: lateCard.legacyHidden })}`);
+        const deadChip = lateCard.chips.find((ch) => ch.id === dh.id);
+        assert(deadChip && deadChip.name === dh.name && deadChip.kind === '이웃 흡수' && deadChip.disabled === false, `이후 멸망한 흡수 이웃 이름/클릭 가능 상태 이상: ${JSON.stringify({ dh, chips: lateCard.chips })}`);
+        await page.mouse.move(720, 20); await page.waitForTimeout(100);
+        await dismissToasts(page);
+        await shot(page, '39b-desktop-absorb-dead-heir.png');
+        await page.click(`#civ-view .civ-legacy-chip[data-successor-id="${dh.id}"]`); await page.waitForTimeout(950);
+        const deadHeirCard = await legacyCardState(page);
+        assert(deadHeirCard.sel === dh.id && deadHeirCard.name === dh.name && deadHeirCard.status === '멸망함' && deadHeirCard.lineageHidden === true, `이후 멸망한 흡수 이웃 클릭 후 카드 이상: ${JSON.stringify({ sel: deadHeirCard.sel, name: deadHeirCard.name, status: deadHeirCard.status, lineageHidden: deadHeirCard.lineageHidden })}`);
+        await page.mouse.move(720, 20); await page.waitForTimeout(100);
+        await dismissToasts(page);
+        await shot(page, '39c-desktop-dead-heir-card.png');
+        out.laterDeadHeir = { year: targetYear, heir: dh, viaChron: evAbs.inDom, chipText: deadChip.text, cardStatus: deadHeirCard.status };
+      }
+      assertClean(qa, 'HEIR-01');
+      metrics.heir = { ...(metrics.heir || {}), desktop: out };
+      return out;
+    } finally { await s.close(); }
+  });
+
+  await test('HEIR-02', '계승 UI 확장 — 정복 멸망 카드에는 계승 블록 없음·모바일 390 계승 블록/칩 레이아웃·다중 후계/다중 이웃 흡수 칩 줄바꿈', async () => {
+    const snap = snapshotAnalysis;
+    const conq = snap?.milestones?.firstConquestCollapse;
+    assert(conq && conq.kind === 'conquest' && conq.heirIds.length === 0 && conq.successorIds.length === 0, `스냅샷에서 정복 멸망을 찾지 못함: ${JSON.stringify(conq)}`);
+    const out = {};
+    // A. 정복 멸망 카드: 계승 블록 없음
+    {
+      const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        await syncUiAfterTick(page, conq.preYear); await page.waitForTimeout(400);
+        await clickTile(page, 'civ', { civId: conq.civId }); await page.waitForTimeout(420);
+        let card = await legacyCardState(page);
+        assert(card.sel === conq.civId && card.name === conq.name && card.status === '생존' && card.legacyHidden === true, `정복 직전 카드 이상: ${JSON.stringify({ sel: card.sel, name: card.name, status: card.status, legacyHidden: card.legacyHidden })}`);
+        await page.evaluate((postYear) => { const sim = window.__worldflow.sim; let g = 0; while (sim.year < postYear && g++ < 100) sim.tick(1); window.__worldflow.refreshAll(); }, conq.postYear);
+        await page.waitForTimeout(480);
+        card = await legacyCardState(page);
+        assert(card.sel === conq.civId && card.name === conq.name && card.status === '멸망함' && card.statusDead === true && card.deathHidden === false, `정복 멸망 카드 이상: ${JSON.stringify({ sel: card.sel, status: card.status, death: card.deathText })}`);
+        assert(card.deathText.includes('정복') && card.deathText.includes(String(conq.diedYear)), `정복 사유/연도 표시 이상: ${card.deathText}`);
+        assertEq(card.legacyHidden, true, '정복 멸망 카드에 계승 블록이 표시됨'); assertEq(card.legacyDisplay, 'none', '계승 블록 display'); assertEq(card.chips.length, 0, '정복 멸망 카드 계승 칩');
+        const evInfo = await page.evaluate((civId) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === civId); return e ? { successorIds: e.successorIds || [], heirIds: e.heirIds || [], title: e.title, text: e.text } : null; }, conq.civId);
+        assert(evInfo && evInfo.successorIds.length === 0 && evInfo.heirIds.length === 0, `정복 collapse 이벤트에 계승 필드 잔존: ${JSON.stringify(evInfo)}`);
+        assert(evInfo.title.includes(conq.name) && evInfo.text.includes('연대기 속에만'), `정복 collapse 제목/본문이 기존 정복 서사가 아님: title=${evInfo.title} / text=${evInfo.text}`);
+        await page.mouse.move(720, 20); await page.waitForTimeout(100);
+        await shot(page, '40-desktop-conquest-no-legacy.png');
+        await syncUiAfterTick(page, conq.postYear); await page.waitForTimeout(420);
+        const evDom = await page.evaluate((civId) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === civId); return e ? { id: e.id, inDom: !!document.querySelector(`#chronicle-list .chron-btn[data-event-id="${e.id}"]`) } : null; }, conq.civId);
+        assert(evDom && evDom.inDom, `정복 멸망 연대기 항목 DOM 누락: ${JSON.stringify(evDom)}`);
+        const btn = page.locator(`#chronicle-list .chron-btn[data-event-id="${evDom.id}"]`); await btn.scrollIntoViewIfNeeded(); await btn.click(); await page.waitForTimeout(950);
+        const card2 = await legacyCardState(page);
+        assert(card2.sel === conq.civId && card2.status === '멸망함' && card2.legacyHidden === true && card2.chips.length === 0, `연대기 클릭 후 정복 카드에 계승 블록 표시: ${JSON.stringify({ sel: card2.sel, status: card2.status, legacyHidden: card2.legacyHidden, chips: card2.chips.length })}`);
+        assertClean(qa, 'HEIR-02 A');
+        out.conquest = { year: conq.diedYear, civ: conq.name, card: { status: card.status, death: card.deathText, legacyHidden: card.legacyHidden, legacyDisplay: card.legacyDisplay }, event: { title: evInfo.title, text: evInfo.text } };
+      } finally { await s.close(); }
+    }
+    // B. 모바일 390×844 계승 블록/칩 레이아웃(내란 후계)
+    const succ = snap?.milestones?.firstSuccessorCollapse;
+    if (succ) {
+      const s = await openPage({ width: 390, height: 844, mobile: true, dpr: 2, pause: true, waitMs: 500 });
+      try {
+        const { page, qa } = s;
+        const tap = async (sel) => { const b = await page.locator(sel).first().boundingBox(); if (!b) throw new Error(`tap target not found: ${sel}`); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); };
+        await syncUiAfterTick(page, succ.preYear); await page.waitForTimeout(420);
+        await tap('.mtab[data-tab="overview"]'); await page.waitForTimeout(420);
+        const rankSel = `#overview-view .rank-btn[data-civ-id="${succ.civId}"]`;
+        assert((await page.locator(rankSel).count()) > 0, `모바일 총람 순위에 옛 문명(${succ.name})이 없음(year ${succ.preYear})`);
+        await page.locator(rankSel).scrollIntoViewIfNeeded(); await page.waitForTimeout(160);
+        await tap(rankSel); await page.waitForTimeout(950);
+        const selected = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, tab: document.body.dataset.mobileTab, name: document.querySelector('#civ-view .civ-name')?.textContent || '', title: document.getElementById('overview-title').textContent }));
+        assert(selected.sel === succ.civId && selected.tab === 'map' && selected.name === succ.name && selected.title === '문명 관찰', `모바일 옛 문명 선택 이상: ${JSON.stringify(selected)}`);
+        await page.evaluate((postYear) => { const sim = window.__worldflow.sim; let g = 0; while (sim.year < postYear && g++ < 100) sim.tick(1); window.__worldflow.refreshAll(); }, succ.postYear);
+        await page.waitForTimeout(480);
+        await tap('.mtab[data-tab="overview"]'); await page.waitForTimeout(520);
+        const card = await legacyCardState(page);
+        assert(card.sel === succ.civId && card.status === '멸망함' && card.legacyHidden === false && card.legacyTitle === '땅과 백성은 이어졌습니다', `모바일 계승 블록/카드 이상: ${JSON.stringify({ sel: card.sel, status: card.status, legacyHidden: card.legacyHidden, title: card.legacyTitle })}`);
+        assertEq(card.chips.length, succ.heirIds.length, '모바일 계승 칩 수');
+        assert(card.chips.every((ch) => ch.kind === '후계' && ch.insidePanel && ch.insideViewport && !ch.overflowX && ch.disabled === false), `모바일 계승 칩 레이아웃 이상: ${JSON.stringify(card.chips)}`);
+        assert(card.legacyRect && card.legacyRect.left >= card.panelRect.left - 0.5 && card.legacyRect.right <= card.panelRect.right + 0.5 && card.legacyRect.left >= 0 && card.legacyRect.right <= 390, `모바일 계승 블록 패널 이탈: ${JSON.stringify({ legacy: card.legacyRect, panel: card.panelRect })}`);
+        assert(card.legacyOverflowX === false && card.panelOverflowX === false, `모바일 계승 블록/패널 가로 넘침: legacy=${card.legacyOverflowX}, panel=${card.panelOverflowX}`);
+        assert(card.legacyRect.top >= card.scrollRect.top - 1 && card.legacyRect.bottom <= card.scrollRect.bottom + 1, `모바일 계승 블록이 스크롤 뷰포트 밖: ${JSON.stringify({ legacy: card.legacyRect, scroll: card.scrollRect })}`);
+        assert(card.doc[0] <= 391 && card.doc[1] <= 845, `모바일 계승 카드 문서 넘침: ${JSON.stringify(card.doc)}`);
+        await shot(page, '41-mobile-390-legacy-card.png');
+        const chip0 = card.chips[0];
+        const cb = await page.locator(`#civ-view .civ-legacy-chip[data-successor-id="${chip0.id}"]`).boundingBox();
+        await page.touchscreen.tap(cb.x + cb.width / 2, cb.y + cb.height / 2); await page.waitForTimeout(950);
+        const heirCard = await legacyCardState(page);
+        const tabAfter = await page.evaluate(() => document.body.dataset.mobileTab);
+        assert(heirCard.sel === chip0.id && heirCard.name === chip0.name && heirCard.status === '생존' && heirCard.legacyHidden === true, `모바일 계승 칩 탭 후 후계 카드 이상: ${JSON.stringify({ sel: heirCard.sel, name: heirCard.name, status: heirCard.status })}`);
+        assert(heirCard.lineageHidden === false && heirCard.lineageText.includes(`${succ.name}의 후계`), `모바일 후계 배지 누락: hidden=${heirCard.lineageHidden}, text=${heirCard.lineageText}`);
+        assert(tabAfter === 'overview' && heirCard.doc[0] <= 391 && heirCard.panelOverflowX === false, `모바일 후계 카드 레이아웃/탭 이상: tab=${tabAfter}, doc=${JSON.stringify(heirCard.doc)}`);
+        await shot(page, '41b-mobile-390-legacy-heir.png');
+        assertClean(qa, 'HEIR-02 B');
+        out.mobileLegacy = { old: succ.name, heirs: card.chips.map((ch) => ({ id: ch.id, name: ch.name, kind: ch.kind })), legacyRect: card.legacyRect, scrollRect: card.scrollRect, panelRect: card.panelRect, heirBadge: heirCard.lineageText, tabAfterChip: tabAfter };
+      } finally { await s.close(); }
+    }
+    // C. 다중 이웃 흡수/다중 후계 칩 줄바꿈(다른 시드에서 동적으로 탐색한 쇼케이스)
+    const show = snap?.multiHeirShowcases || {};
+    for (const [kind, item] of [['multiAbsorb', show.multiAbsorb], ['multiSuccessor', show.multiSuccessor]]) {
+      if (!item) continue;
+      const isAbsorb = kind === 'multiAbsorb';
+      const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500, query: `?seed=${item.seed}` });
+      try {
+        const { page, qa } = s;
+        await syncUiAfterTick(page, item.postYear); await page.waitForTimeout(520);
+        const ev = await page.evaluate(({ civId }) => { const sim = window.__worldflow.sim; const e = sim.events.find((x) => x.type === 'collapse' && x.civId === civId); return e ? { id: e.id, title: e.title, text: e.text, heirIds: e.heirIds || [], successorIds: e.successorIds || [], inDom: !!document.querySelector(`#chronicle-list .chron-btn[data-event-id="${e.id}"]`) } : null; }, { civId: item.civId });
+        assert(ev && ev.inDom, `${kind} showcase 연대기 항목 누락(seed ${item.seed}, year ${item.year}): ${JSON.stringify(ev)}`);
+        const btn = page.locator(`#chronicle-list .chron-btn[data-event-id="${ev.id}"]`); await btn.scrollIntoViewIfNeeded(); await btn.click(); await page.waitForTimeout(950);
+        const card = await legacyCardState(page);
+        assert(card.sel === item.civId && card.legacyHidden === false && card.status === '멸망함' && card.legacyTitle === '땅과 백성은 이어졌습니다', `${kind} 카드/계승 블록 이상(seed ${item.seed}, year ${item.year}): ${JSON.stringify({ sel: card.sel, status: card.status, legacyHidden: card.legacyHidden })}`);
+        assertEq(card.chips.length, item.heirIds.length, `${kind} 칩 수(seed ${item.seed})`);
+        const expectKind = isAbsorb ? '이웃 흡수' : '후계';
+        assert(card.chips.every((ch) => ch.kind === expectKind && ch.insidePanel && !ch.overflowX && item.heirIds.includes(ch.id) && ch.disabled === false), `${kind} 칩 표시/레이아웃 이상: ${JSON.stringify(card.chips)}`);
+        assert(card.legacyOverflowX === false && card.legacyRect.right <= card.panelRect.right + 0.5, `${kind} 계승 블록 패널 넘침: ${JSON.stringify({ legacy: card.legacyRect, panel: card.panelRect })}`);
+        if (isAbsorb) assert(ev.successorIds.length === 0 && item.heirIds.every((id) => ev.heirIds.includes(id)), `${kind} 이벤트 필드 이상: ${JSON.stringify({ s: ev.successorIds, h: ev.heirIds })}`);
+        else assert(item.heirIds.every((id) => ev.successorIds.includes(id)), `${kind} 이벤트 successorIds 이상: ${JSON.stringify(ev.successorIds)}`);
+        await page.mouse.move(720, 20); await page.waitForTimeout(100);
+        await dismissToasts(page);
+        await shot(page, isAbsorb ? '42-desktop-multi-absorb-card.png' : '43-desktop-multi-successor-card.png');
+        assertClean(qa, `HEIR-02 ${kind}`);
+        out[kind] = { seed: item.seed, year: item.year, civ: item.name, chipCount: card.chips.length, chips: card.chips.map((ch) => ch.name), legacyRect: card.legacyRect, rows: [...new Set(card.chips.map((ch) => Math.round(ch.rect.top)))].length, eventTitle: ev.title };
+      } finally { await s.close(); }
+    }
+    metrics.heir = { ...(metrics.heir || {}), ...out };
+    return out;
+  });
+}
+
 /* ── 메인 ──────────────────────────────────────────────────────────────── */
 
 async function main() {
@@ -2858,7 +3793,7 @@ async function main() {
   const srv = await startServer();
   console.log(`server=${BASE_URL} (port ${srv.port}, prefix ${REPO_PREFIX})`);
   snapshotAnalysis = await analyzeSnapshot(srv.siteDir);
-  console.log(`snapshot milestones: multiWar=${JSON.stringify(snapshotAnalysis.milestones.multiWar && { year: snapshotAnalysis.milestones.multiWar.year, target: snapshotAnalysis.milestones.multiWar.targetName, wars: snapshotAnalysis.milestones.multiWar.wars })} collapse=${JSON.stringify(snapshotAnalysis.milestones.collapse && { year: snapshotAnalysis.milestones.collapse.year, name: snapshotAnalysis.milestones.collapse.name })} at1301.events=${snapshotAnalysis.at1301 && snapshotAnalysis.at1301.events}`);
+  console.log(`snapshot milestones: multiWar=${JSON.stringify(snapshotAnalysis.milestones.multiWar && { year: snapshotAnalysis.milestones.multiWar.year, target: snapshotAnalysis.milestones.multiWar.targetName, wars: snapshotAnalysis.milestones.multiWar.wars })} collapse=${JSON.stringify(snapshotAnalysis.milestones.collapse && { year: snapshotAnalysis.milestones.collapse.year, name: snapshotAnalysis.milestones.collapse.name, kind: snapshotAnalysis.milestones.collapse.kind })} firstSuccessor=${JSON.stringify(snapshotAnalysis.milestones.firstSuccessorCollapse && { year: snapshotAnalysis.milestones.firstSuccessorCollapse.year, name: snapshotAnalysis.milestones.firstSuccessorCollapse.name, heirs: snapshotAnalysis.milestones.firstSuccessorCollapse.heirIds })} firstAbsorb=${JSON.stringify(snapshotAnalysis.milestones.firstAbsorbCollapse && { year: snapshotAnalysis.milestones.firstAbsorbCollapse.year, name: snapshotAnalysis.milestones.firstAbsorbCollapse.name, heirs: snapshotAnalysis.milestones.firstAbsorbCollapse.heirIds })} majorChartYear=${snapshotAnalysis.milestones.firstMajorChartYear} at1301=${JSON.stringify(snapshotAnalysis.at1301 && { events: snapshotAnalysis.at1301.events, active: snapshotAnalysis.at1301.active, dead: snapshotAnalysis.at1301.dead })}`);
   browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -2871,6 +3806,7 @@ async function main() {
     await testDesktopFunctional();
     await testLongRunAndPerf();
     await testResponsiveA11yVisual();
+    await testDetailAndHeir();
   } catch (err) {
     fatal = String(err?.stack || err);
     console.error('\n[FATAL] 테스트 실행 중 예외:', fatal);
