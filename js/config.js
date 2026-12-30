@@ -13,7 +13,9 @@ export const BASE_TICKS_PER_SECOND = 2;
 export const SPEED_OPTIONS = [1, 2, 4, 8];
 
 export const INITIAL_CIVS = 6;
-export const MAX_ACTIVE_CIVS = 12;
+// Gradual city-by-city breakaways need room for many small successor polities;
+// the 24-color palette below covers this soft ceiling one-to-one.
+export const MAX_ACTIVE_CIVS = 24;
 export const WARM_START_YEARS = 100;
 
 /** Observer providence ("섭리") resource. */
@@ -151,6 +153,14 @@ export const CIV_PALETTE = [
   { main: '#de9f6e', bright: '#ffcda6', dark: '#835a3b', name: '모래' },
   { main: '#6fa6c9', bright: '#b3d7f0', dark: '#3a5f78', name: '쪽빛' },
   { main: '#cc7d8d', bright: '#f2b3c0', dark: '#7a4150', name: '동백' },
+  { main: '#65b8d8', bright: '#b2e3f4', dark: '#35667d', name: '물빛' },
+  { main: '#d7a65c', bright: '#f4d6a4', dark: '#7e6034', name: '호박' },
+  { main: '#b18be0', bright: '#dcc3f4', dark: '#624a80', name: '연보라' },
+  { main: '#86c27a', bright: '#c2e6ba', dark: '#4a7044', name: '이끼' },
+  { main: '#e37e62', bright: '#f8b6a4', dark: '#864435', name: '산호' },
+  { main: '#6d9fd6', bright: '#b3d2f2', dark: '#3b5b7d', name: '푸른강' },
+  { main: '#d19a9a', bright: '#efcaca', dark: '#7a5656', name: '분홍회' },
+  { main: '#c2c56a', bright: '#e7e9a4', dark: '#6f7137', name: '올리브' },
 ];
 
 export const CIV_NAMES = [

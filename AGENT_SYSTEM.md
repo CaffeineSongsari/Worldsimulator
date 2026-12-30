@@ -159,20 +159,21 @@ city.capturedYear = null | number
   - 건물 피해: 도시의 active 건물 중 일부(확률적, 최소 1개)를 `damaged`/`ruined`로 전환(hp 조정, `agentStats.buildingsDamaged++`). building 상태 건물은 공사 중단·복구 대기(`damaged`/`ruined` 처리 또는 progress 유지).
   - 도로/코호트/군단 정리: 소유가 바뀐 도시에 연결된 도로는 다음 동기화에서 제거/재소유. `city` 소유 변경 시 건물 `civId` 갱신.
   - `army`가 전달되면 `conquest` 이벤트 제목/본문에 장군·군단 이름을 포함(예: "장군 {leaderName}의 군단, {city.name} 함락"). 없으면 기존 문구.
-- **독립/분열/흡수/멸망**: 기존 후계/이웃 흡수/계승 로직은 유지. 시설·도로·코호트·군단·전투는 문명 이전/멸망 시 일관되게 정리(건물은 도시를 따라 소유 변경, 도로는 양 끝 도시 소유자 기준, 군단/배틀은 제거/귀환, rebel cohort는 해산 또는 대상 재설정).
+- **분열/시민 혁명/정복**: 자연 실행에서 내란·대재앙 즉시 붕괴와 이웃 흡수는 제거되었다(레거시 `_collapseCiv` 비정복 분기·`_tryAbsorbCiv`는 직접 호출용으로만 잔존, 자연 호출 0). 도시 1개씩 이탈은 `_createSuccessorCiv(legacy:false, founderLeader)`로, 마지막 도시 시민 혁명은 `_citizenRevolution`으로 처리하며 정복 멸망만 `_collapseCiv(civ,'정복')`을 쓴다. 시설·도로·코호트·군단·전투는 소유 변경/멸망 시 일관되게 정리(건물은 도시를 따라 소유 변경, 도로는 양 끝 도시 소유자 기준, 군단/배틀은 제거/귀환, rebel cohort는 해산 또는 대상 재설정).
 
 #### 도시 불만·반란 (Phase 3 — 기존 무작위 독립 대체)
 - 매년 `_tickUnrest(civ)`로 도시별 `unrest`와 `unrestReasons` 갱신. 실제 원인에서 도출:
-  - 기반 불만(예 8) + 낮은 문명 안정도(<45) + 전쟁 피로(참전 수·기간) + 수도와의 거리 및 도로 미연결 + 정복지 불만(`lastOwnerId != ownerId`, `capturedYear` 이후 감쇠) + 과팽창 + 인구 과밀(pop/capacity>0.95) + 재앙(`calUntil>year`) + 포위/약탈.
+  - 기반 불만(예 8) + 낮은 문명 안정도(<45) + 전쟁 피로(참전 수·기간) + 수도와의 거리 및 도로 미연결 + 정복지 불만(`lastOwnerId != ownerId`, `capturedYear` 이후 감쇠) + 과팽창 + 인구 과밀(pop/capacity>0.95) + 재앙(`calUntil>year`) + 포위/약탈 + 국가 위기(`inCrisis`: +12).
   - 경감: 사원(-8×f), 시장(-4×f), 학당(-3×f), 황금기, 축복, 높은 안정도(>70), 수도(-).
-  - `unrestReasons`: 인스펙터용 짧은 한국어 문자열 배열(최대 4개, 예: '전쟁 피로 +12', '수도와 단절 +10', '정복지의 불만 +12', '사원의 위안 -8').
+  - `unrestReasons`: 인스펙터용 짧은 한국어 문자열 배열(최대 4개, 예: '전쟁 피로 +12', '수도와 단절 +10', '정복지의 불만 +12', '국가 위기의 혼란 +12', '사원의 위안 -8').
 - **기존 `_checkIndependence` 무작위 분열은 비활성화**(함수는 남겨도 호출하지 않음; `_spawnIndependence`는 미사용/레거시). 대신 `_tickRebellions()`:
-  - 활성 문명 < MAX_ACTIVE_CIVS이고 쿨다운 지난 문명에서 `unrest >= UNREST_THRESHOLD`(초기 62 → 밸런스 조정 후 45; 월경지 도시는 후보 점수 +8 가중)인 도시가 있으면, 그 도시를 향하는 **rebel 코호트**를 스폰(지도자 이름 `LEADER_NAMES`에서 선택, 도시 외곽 2~4타일에서 출발, figures 4~6, count 100~300, `label='반란 민병대'`, `cargo='민병대'`, speed 1.5~1.8). 문명당 쿨다운 25~35년, 동시 rebel 1개(문명당).
-  - 코호트가 도시에 도착하면: 도시가 여전히 같은 소유이고 활성 슬롯이 있으면, 대상 도시 + 근처(≤6타일)의 같은 소유 도시 중 `unrest>=50`인 도시 최대 2개를 묶어 `_createSuccessorCiv(parent, cities, { legacy:false, techRatio:0.68~0.80, cultureRatio:0.35~0.45, stabilityMin:54, stabilityMax:64, popFactor:0.94~0.98, graceYears:15~22 })`로 새 문명 창설. 새 문명 `founderLeader = leaderName`(추가 필드). 도시 unrest 25로 완화, parent.stability -7, truce/relation 설정(기존 독립 분열과 동일하게 25~35년 휴전, 관계 -18). 이벤트 `independence` (importance 2~3, "봉기 — {leaderName}의 시민군, {city.name}에 새 나라 {newCiv.name}을 세우다"). `agentStats.rebellions++`. rebel 코호트 제거.
-  - 슬롯이 없거나 도시를 잃으면 rebel 해산(문명 안정도 -2 등 소폭).
+  - 활성 문명 < MAX_ACTIVE_CIVS(24)이고 쿨다운 지난 다도시 문명에서 `unrest >= UNREST_THRESHOLD`(45; 월경지 도시는 후보 점수 +8 가중)인 도시가 있으면, 그 도시를 향하는 **rebel 코호트**를 스폰(지도자 이름 `LEADER_NAMES`에서 선택, 도시 외곽 2~4타일에서 출발, figures 4~6, count 100~300, `label='반란 민병대'`, `cargo='민병대'`, speed 1.5~1.8). 문명당 쿨다운 정상 25~35년·분열 위기 중 7~13년(`REBEL_CRISIS_COOLDOWN_MIN/MAX`), 동시 rebel 1개(문명당). 활성 24 상한에서는 다도시 문명의 반란 코호트 스폰/도착을 해산하며 즉시 붕괴로 대체하지 않는다.
+  - 코호트가 도시에 도착하면: 도시가 여전히 같은 소유이고 활성 슬롯이 있으면 **대상 도시 1개만** `_createSuccessorCiv(parent, [target], { legacy:false, techRatio:0.68~0.80, cultureRatio:0.35~0.45, stabilityMin:54, stabilityMax:64, popFactor:0.94~0.98, graceYears:15~22, founderLeader })`로 새 문명을 세운다. 주변 도시 묶음은 없다. 새 문명 `founderLeader = leaderName`, 도시 unrest 25로 완화. 부모는 잔존하며 안정 +`REBEL_RELIEF_STAB`(2), 남은 도시 불만 -`REBEL_RELIEF_UNREST`(4), `_renewedYear` 완화(쇠퇴 시계), truce/relation 25~35년/-18. 이벤트 `independence` (importance 2~3, "봉기 — {leaderName}의 시민군, {city.name}에 새 나라 {newCiv.name}을 세우다"). `agentStats.rebellions++`. rebel 코호트 제거.
+  - 슬롯이 없거나 도시를 잃으면 rebel 해산(문명 안정도 -2 등 소폭). **단 1도시 문명이 위기(`inCrisis`)이고 반란 코호트가 도착하면 활성 24 상한에서도 시민 혁명 허용** — 옛 문명은 `causeOfDeath='시민 혁명'`으로 멸망하고 새 정권이 그 도시·영토·건물·색·인구(0.94~0.98배)를 계승(`successorIds=heirIds=[newId]`, `predecessorId=old`, `founderLeader`), 활성 수 -1+1 불변, `collapse` importance 3("멸망 — …, 시민 혁명으로 …"), `agentStats.revolutions++`. 다도시 문명에는 적용되지 않는다.
   - 반란은 `_warming` 중에는 스폰하지 않음(warm start의 6개 창건 문명 유지). 단 기존 warm start 중 전쟁/사건은 유지.
-  - 목표: 12시드×1,200년에서 반란(독립) 이벤트가 기존과 비슷한 빈도로 발생하고, 자연 다중 후계/흡수/정복/시대 도약 등 흥망 순환이 유지되어야 한다. 필요 시 불만 임계값/쿨다운/상승 계수를 튜닝.
-- **재앙/전쟁 건물 피해**: `intervene('calamity')` 시 도시에 active 건물이 있으면 1개를 `damaged`(또는 50% 확률 `ruined`)로 만들고 인스펙터에 반영. 복구는 자동 건설 우선순위로 진행. `bless`/`reveal`은 건설 속도 보너스(축복 +15%, 황금기 +15%)로 실제 영향.
+  - 목표: 12시드×1,200년에서 반란(독립)은 전부 한 도시씩 일어나고, 점진적 이탈→재기/시민 혁명·정복/시대 도약 등 흥망 순환이 유지되어야 한다. 내란·대재앙 즉시 붕괴·이웃 흡수·다중 후계는 자연 실행 0건. 필요 시 불만 임계값/쿨다운/상승 계수를 튜닝.
+- **분열 위기·재기 (v2.3)**: `stability < COLLAPSE_STAB`(24) → `inCrisis=true`, `crisisYears++`(유예 `_collapseGraceUntil` 중에는 해제·카운터 0). 위기 도시 불만 +`UNREST_CRISIS`(12), 반란 쿨다운 7~13년. `stability >= RECOVERY_STAB`(36)을 `RECOVERY_STREAK`(2년) 연속 유지 → `inCrisis=false, crisisYears=0, recoveryCount++`, 안정 +4·도시 불만 -6, `golden` "재기 — …"(importance 2). `_checkCollapse`는 위기 관리만 하며 비정복 `_collapseCiv`를 호출하지 않는다. `MAX_ACTIVE_CIVS=24`(팔레트 24색과 1:1).
+- **재앙/전쟁 건물 피해**: `intervene('calamity')` 시 도시에 active 건물이 있으면 1개를 `damaged`(또는 50% 확률 `ruined`)로 만들고 인스펙터에 반영. 대상 도시 불만 +`CALAMITY_UNREST_SPIKE`(25), 취약 문명은 분열 위기 진입/악화(`CALAMITY_CRISIS_BOOST=2`) 및 반란 쿨다운 해제. 즉시 문명 붕괴/후계는 없고 메시지는 "…정국이 크게 흔들리고 있습니다." 복구는 자동 건설 우선순위로 진행. `bless`/`reveal`은 건설 속도 보너스(축복 +15%, 황금기 +15%)로 실제 영향.
 - **도시 중심 연결 영토 (v2.1 추가)**: 모든 영토 타일은 살아있는 도시 하나에 속하고 그 도시 영토는 중심을 포함한 8방향 연결 영역이다. `city.influenceTarget`(인구·시대·활성 건물·수도·안정도 공식, 10..150)이 한도이며, 확장은 자기 영토 인접 미소유 육지만·성장 반경 `2+sqrt(tiles)*1.4` 안·연 최대 2타일. 한도가 줄면 외곽 잎부터 연차 축소(이탈 타일은 인접 같은 편 도시 흡수 또는 무주지), 포위 중에는 외곽이 축소되어 인접 공격자 도시에 합류하거나 무주지로 방출된다. 도시 함락 시 남은 영토 전체 이전. `_normalizeTerritories()`가 고립 조각·잘못된 소유를 정리해 고립 영토 타일을 남기지 않는다.
 - **월경지 (v2.1 추가)**: `city.isExclave`는 자기 문명 영토 연결 요소 중 수도 본토와 떨어진 도시. 불만 +15(활성 항구 보유 시 +9), `unrestReasons` 첫 줄에 `'월경지 — 통제 어려움 +15'`/`'월경지(항구) — 통제 어려움 +9'`, 반란 후보 점수 +8, 문명 안정도 드리프트 월경지당 0.075/년(최대 0.75/년). 영토 재연결/수도 변경 시 재계산.
 
@@ -186,8 +187,8 @@ city.capturedYear = null | number
 6. diplomacy (선전포고)
 7. `_tickWars()` (점수, 원정 발령, 평화 판정—활성 원정 중 평화 보류)
 8. `_tickArmies()` (행군·공성/전투·점령·귀환·패배)
-9. society (안정도·황금기·상한 압력·붕괴; 무작위 독립 호출 제거)
-10. `_tickUnrest()` + `_tickRebellions()` (도시 불만·반란 스폰/도착)
+9. society (안정도·황금기·분열 위기/재기; `_checkCollapse`는 위기 관리만 수행하고 비정복 `_collapseCiv` 호출 없음, 캡 압박 제거; 무작위 독립 호출 제거)
+10. `_tickUnrest()` + `_tickRebellions()` (도시 불만 + 위기 혼란, 반란 코호트 스폰/도착 → 1도시 이탈 또는 마지막 도시 시민 혁명)
 11. rebirth / chronicle gap / recalc / providence / history / version +++
 (세부 순서는 조정 가능. 새로 추가되는 시스템이 매년 O(도시+도로+코호트+군단) 정도로 가볍게 유지될 것. warm start 중에도 건설·도로·코호트·상인은 돌 수 있으며 rebel/원정은 가능하면 warm 중 최소화.)
 
@@ -217,9 +218,9 @@ sim.getBattle(id) -> Battle|null
 (배열 인덱스와 id가 같도록 유지하면 조회가 빠르지만, 삭제가 생기면 `find` 또는 Map 인덱스 사용. 반드시 id로 조회 가능해야 함.)
 
 ### 1.5 밸런스/성능/테스트
-- 기존 계약(도시·타일 소유/인구/안정도/후계·흡수/불변식/결정론/이벤트 텍스트/조사) 유지.
-- `tests/simulation.test.mjs`를 새 시스템에 맞게 갱신·추가: 건물 건설→효과(수용력/기술/문화/방어), 도로 건설→효과/코호트, 상인 왕복→trade/교환, 건물 손상/복구, 군단 발령→행군→공성→점령/퇴각→귀환, 평화 시 귀환, 반란 코호트→새 문명 탄생, 전투/점령 시 도시 생존·인구 연속성, 불변식 전수. 기존 56 테스트 중 새 메커니즘과 충돌하는 기대값은 새 정책에 맞게 갱신(약화 금지).
-- 12시드×1,200년 + 5,000년 1~2시드 밸런스 재측정: 반란/독립, 도로·건물 수, 원정/점령 수, 활성 문명/상한, 독점, 사건 공백, 초기 문명 생존, 성능(클린 틱 평균/p99; 목표 평균 <1ms/tick 수준 유지). 밸런스가 무너지면 `TUNING` 조정.
+- 기존 계약(도시·타일 소유/인구/안정도/시민 혁명 계승/불변식/결정론/이벤트 텍스트/조사) 유지.
+- `tests/simulation.test.mjs`를 새 시스템에 맞게 갱신·추가(78 테스트): 건물 건설→효과(수용력/기술/문화/방어), 도로 건설→효과/코호트, 상인 왕복→trade/교환, 건물 손상/복구, 군단 발령→행군→공성→점령/퇴각→귀환, 평화 시 귀환, 반란 코호트→1도시 이탈, 점진적 위기→재기 통제 시나리오, 마지막 도시 시민 혁명(상한 24 포함), 전투/점령 시 도시 생존·인구 연속성, 불변식 전수. 기존 테스트 중 새 메커니즘과 충돌하는 기대값은 새 정책에 맞게 갱신(약화 금지).
+- 12시드×1,200년 + 5,000년 1~2시드 밸런스 재측정: 반란/도시 이탈, 위기/재기/시민 혁명, 도로·건물 수, 원정/점령 수, 활성 문명/상한 24, 독점, 사건 공백, 초기 문명 생존, 성능(클린 틱 평균/p99; QA-L v2.3 실측 1,200년 평균 1.21ms/p99 3.70ms, 5,000년 평균 1.72ms/p99 4.60ms). 밸런스가 무너지면 `TUNING` 조정.
 - 성능: 도로/건물/코호트/군단 수 상한과 연 1회 처리로 오버헤드 최소화. `sim.agentStats`/배열은 모두 결정론적.
 
 ---

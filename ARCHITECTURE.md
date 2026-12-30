@@ -114,14 +114,16 @@ export class Simulation {
   alive, bornYear, diedYear /* null */, causeOfDeath /* null */,
   capitalCityId, capitalX, capitalY,
   tech, culture, stability /* 0..100 */, era /* index */,
+  inCrisis /* false | true — 분열 위기(안정도 < COLLAPSE_STAB) */,
+  crisisYears /* 위기 지속 연수(비위기 0) */, recoveryCount /* 위기에서 재기한 횟수 */,
   goldenAgeUntil /* 연도, 없으면 -1 */,
   cityIds /* 생존 도시 id 배열 */, cityCount, pop, land, power,
   trait: { expansion, militarism, ingenuity, spirituality }, traitLabel /* 예: '상인 기질' */,
   peakPop, peakLand, peakPower,
   wars /* 현재 교전 중인 상대 id 배열 (파생 캐시) */,
-  predecessorId /* null | 옛 civ id — 붕괴 후 새로 세워진 후계 문명만 */,
-  successorIds /* [] | 새 후계 문명 id 목록 */,
-  heirIds /* [] | 땅과 백성을 실제로 이어받은 문명 id 목록(새 후계 + 이웃 흡수). 생존 civ는 항상 [] */
+  predecessorId /* null | 옛 civ id — 마지막 도시 시민 혁명으로 태어난 새 정권만 */,
+  successorIds /* [] | 시민 혁명으로 태어난 새 정권 id 목록(단일) */,
+  heirIds /* [] | 땅과 백성을 실제로 이어받은 문명 id 목록(시민 혁명의 새 정권). 생존 civ는 항상 [] */
 }
 ```
 
@@ -131,17 +133,19 @@ export class Simulation {
 ```
 도시 점령 시 `ownerId`가 바뀌고 `cityIds`·타일 소유권이 함께 이전. 문명 id는 재사용 금지.
 
-**멸망/계승 정책 (정치체의 종말 ≠ 사회의 소멸)**:
-- `정복` 멸망: 마지막 도시가 이미 정복자에게 넘어간 상태이므로 새 후계 없음. `alive=false, diedYear, causeOfDeath='정복'`, `successorIds=[]`, `heirIds=[]`.
-- `내란과 쇠퇴`/`대재앙` 멸망: 옛 문명은 `alive=false, diedYear, causeOfDeath, cityIds=[], capitalCityId=-1`(capitalX/Y는 마지막 수도 유지)이 되지만, **모든 도시는 생존한 채 후계 세력에게 이전**된다. 도시를 죽이거나 인구를 0으로 만들거나 타일을 무주지로 풀지 않으며 `ruins`도 만들지 않는다.
-  - 새 후계 국가(k=1~3, 활성 12 상한 내): 후계별 `popFactor 0.86~0.92`, `predecessorId=옛 civ.id`, `successorIds=heirIds=[후계 id들]`. 제1 후계(주계)는 옛 문명의 색을 계승하고, 추가 후계는 새 색을 받는다. 후계·흡수 이웃에는 18~25년 내란 붕괴 유예(`_collapseGraceUntil`)가 주어진다.
-  - 상한 포화(`slotsAfter === 1`)이고 국경 이웃이 있으면 확률적으로 **이웃 흡수**: 국경을 맞댄 기존 이웃 문명들이 옛 도시를 분할 이전받는다(새 civ 없음, 활성 수 1 감소, `successorIds=[]`, `heirIds=[흡수한 이웃 id들]`, 이웃의 기존 수도/계보 불변, 인구 0.86~0.92 보존). 흡수 후 28년간 재탄생·독립을 유예해 빈 슬롯이 순환하도록 한다. 투영 점유율 32% 초과 시 흡수는 취소되고 k=1 후계로 폴백한다.
-  - 모든 경우 폐허 0, 죽은 도시 0, 무주지 증가 0, 옛 문명 소유 타일 0을 유지한다.
+**멸망/계승 정책 (정치체의 종말 ≠ 사회의 소멸 — v2.3 점진적 분열)**:
+- 자연 실행에서 비정복 `_collapseCiv`/`_tryAbsorbCiv`(내란·대재앙 즉시 붕괴, 이웃 흡수, k=2~3 다중 후계)는 호출되지 않는다. 해당 분기는 레거시/직접 호출 호환용으로만 남아 있으며 자연 틱 호출 0을 테스트·QA가 검증한다.
+- **분열 위기**: `stability < COLLAPSE_STAB`(24)이면 `inCrisis=true`, `crisisYears++`(안정 회복 시 감소). `_collapseGraceUntil` 동안은 위기 아님·카운터 0 유지. 위기 중 도시 불만 압력 +`UNREST_CRISIS`(12), 반란 쿨다운 7~13년(정상 25~35년).
+- **봉기·도시 이탈**(`independence`): 활성 < `MAX_ACTIVE_CIVS`(24)일 때 불만 45 이상 도시 1개가 rebel 코호트 도착으로 새 문명(`legacy:false`, `predecessorId=null`, `founderLeader`, `popFactor 0.94~0.98`)으로 떨어져 나간다. 한 번에 정확히 1도시만 이탈하며 부모는 잔존한다. 부모는 안정 +`REBEL_RELIEF_STAB`(2), 남은 도시 불만 -`REBEL_RELIEF_UNREST`(4), 쇠퇴 시계 완화(`_renewedYear`)를 받는다. 상한 24에서 다도시 문명의 반란 코호트는 해산하며 즉시 붕괴로 대체하지 않는다.
+- **재기**: 위기 중 `stability >= RECOVERY_STAB`(36)을 `RECOVERY_STREAK`(2년) 연속 유지하면 `inCrisis=false, crisisYears=0, recoveryCount++`, 안정 +4, 도시 불만 -6, 반란 쿨다운 정상화, `golden` 이벤트("재기 — …", importance 2)를 발생시킨다.
+- **마지막 도시 시민 혁명**(`collapse`): 활성 수와 무관하게(상한 24 포함) 1도시 위기 문명의 rebel 코호트가 도착하면 옛 문명은 `alive=false, causeOfDeath='시민 혁명'`으로 멸망하고, 새 정권이 마지막 도시·영토·건물·인구(0.94~0.98)·문명 색을 계승한다(`predecessorId=옛 civ.id`, `successorIds=heirIds=[새 civ.id]`, `founderLeader`). 활성 수 -1+1로 동일하며 `collapse` importance 3만 발생한다(independence 중복 없음). 다도시 문명에는 적용되지 않는다.
+- **정복 멸망**: 마지막 도시가 이미 정복자에게 넘어간 상태이므로 새 후계 없음. `alive=false, diedYear, causeOfDeath='정복'`, `successorIds=[]`, `heirIds=[]`.
+- 활성 문명은 `MAX_ACTIVE_CIVS=24`(24색 팔레트와 1:1)를 넘지 않는다. 모든 경우 폐허 0, 죽은 도시 0, 무주지 증가 0, 옛 문명 소유 타일 0을 유지한다.
 
 `Event`:
 ```js
 { id, year, type, title, text, civId?, cityId?, x?, y?, importance? /* 1..3, 기본 1 */, involved?: number[] /* 관련 civ id */,
-  successorIds?: number[], heirIds?: number[] /* collapse 이벤트: 새 후계/흡수 이웃. 정복 멸망은 없음/빈 배열 */ }
+  successorIds?: number[], heirIds?: number[] /* collapse 이벤트: 시민 혁명의 단일 새 정권. 정복 멸망은 없음/빈 배열 */ }
 ```
 `type`은 `EVENT_META` 키 중 하나. `importance` 3은 세계적 사건(제국 멸망, 대전쟁, 새 시대 등)으로 연대기 강조/차트 마커에 사용.
 
@@ -161,7 +165,7 @@ export class Simulation {
   - `bless` (축복, cost 18): 대상 문명 30년 풍요(성장/수용력 보너스) + 안정 +6. 연대기/`intervene` 사건 기록, 효과음 대신 시각효과용 `effects` 힌트 제공 가능.
   - `reveal` (계시, cost 30): 기술 대폭 상승 + 문화 +18 + 안정 +8 + 20년 황금기. 시대로 도약하면 `era` 사건도 기록.
   - `peace` (중재, cost 16): 전쟁 중인 대상 문명의 모든 전쟁 종료. 전쟁 중이 아니면 invalid.
-  - `calamity` (재앙, cost 26): 대상 영토에서 가장 가까운 도시(반경 12타일 내)에 재앙. 인구 25~30% 감소, 안정 -16, 10년간 수용력 저하. 사건 기록. 이후 붕괴 위험 증가.
+  - `calamity` (재앙, cost 26): 대상 영토에서 가장 가까운 도시(반경 12타일 내)에 재앙. 인구 25~30% 감소, 안정 -16, 10년간 수용력 저하, 대상 도시 불만 +`CALAMITY_UNREST_SPIKE`(25), 취약 문명은 분열 위기 진입/악화 및 반란 쿨다운 해제. 즉시 문명 붕괴/후계 없음. 사건 기록 및 "정국이 크게 흔들리고 있습니다" 메시지.
   - `seed` (씨앗, cost 40): 무주지·육지·적합도 0.35 이상·기존 도시와 거리 5타일 이상인 곳에 새 문명/도시 탄생.
 - `intervene` 반환 `message`는 UI 토스트용 짧은 한국어 문장. 실패 사유도 한국어.
 - `effects`는 `{ type: toolId, x, y, civId?, cityId?, radius? }` 형태를 권장(렌더러가 시각효과에 사용).
@@ -232,10 +236,10 @@ export class MapRenderer {
 
 기존 거시 시뮬레이션(도시·인구·기술·시대·외교·안정도·후계/흡수) 위에 **실제 상태를 가진 건설·인프라·코호트·군단·반란 계층**이 추가되었다. 상세 스키마·규칙·튜닝은 `AGENT_SYSTEM.md`를 단일 계약으로 한다.
 
-- **Simulation 추가 상태**: `sim.buildings`(8종 실제 건물, `building/active/damaged/ruined`, 공사·복구 진행률, 실제 위치), `sim.roads`(도시 간 도로, `building/active`, 소유 동기화), `sim.cohorts`(builder·merchant·rebel), `sim.armies`(실제 원정 군단: 행군→공성/전투→점령/퇴각→귀환), `sim.battles`, `sim.agentStats`. 도시: `unrest/unrestReasons/underSiege/capturedYear`. 문명: `trade/founderLeader`. 조회: `getBuilding/getRoad/getCohort/getArmy/getBattle/getEntityDetails(kind,id)`.
+- **Simulation 추가 상태**: `sim.buildings`(8종 실제 건물, `building/active/damaged/ruined`, 공사·복구 진행률, 실제 위치), `sim.roads`(도시 간 도로, `building/active`, 소유 동기화), `sim.cohorts`(builder·merchant·rebel), `sim.armies`(실제 원정 군단: 행군→공성/전투→점령/퇴각→귀환), `sim.battles`, `sim.agentStats`(rebellions·revolutions 등). 도시: `unrest/unrestReasons/underSiege/capturedYear`. 문명: `trade/founderLeader/inCrisis/crisisYears/recoveryCount`. 조회: `getBuilding/getRoad/getCohort/getArmy/getBattle/getEntityDetails(kind,id)`.
 - **Phase 1 — 건설·도로·생활**: 건물 8종(`BUILDING_TYPES`: housing·market·temple·walls·aqueduct·academy·harbor·workshop)이 실제 수용력·성장·연구·문화·안정·불만·방어·공사속도·교역에 영향을 준다. 건물·도로 공사에는 builder 코호트가 현장으로 이동해 작업을 가속하고, 시장/항구 도시에서는 merchant 대상이 도로를 왕복하며 실제 교역 효과를 만든다. 재앙·점령·재난은 건물을 손상/폐허로 만들고 자동 복구된다.
 - **Phase 2 — 실제 군단 전쟁**: 기존의 즉시 정복을 제거했다. `war.score`가 임계치에 도달하면 `_launchCampaign`이 인구를 차출해 실제 군단을 창설하고 A* 경로로 행군시킨다. 도착하면 Battle을 만들고 매년 공성/전투 라운드(성벽·인구·시대·안정도 방어, 도시 피해)를 진행하며, progress가 차면 `_conquerCity(..., army)`로 실제 점령한다. 약화/교착 시 퇴각, 평화/멸망 시 귀환·정리. 점령 이벤트에는 장군/군단 이름이 들어간다.
-- **Phase 3 — 불만·반란·복구**: 무작위 `_checkIndependence` 자연 호출을 제거하고, 도시별 `unrest`(전쟁·수도 단절·정복지·과밀·재앙·안정도, 사원·시장·학당 등으로 경감)를 계산한다. 불만이 높은 도시로 rebel 코호트(지도자 포함)가 행군해 도착하면 새 문명이 봉기한다(`independence` "봉기 — …", `founderLeader`). 기존 후계/이웃 흡수/멸망 연속성은 유지된다.
+- **Phase 3 — 불만·반란·복구**: 무작위 `_checkIndependence` 자연 호출을 제거하고, 도시별 `unrest`(전쟁·수도 단절·정복지·과밀·재앙·안정도·국가 위기, 사원·시장·학당 등으로 경감)를 계산한다. 불만이 높은 도시로 rebel 코호트(지도자 포함)가 행군해 도착하면 그 도시 하나가 새 문명으로 떨어져 나간다(`independence` "봉기 — …", `founderLeader`). 자연 실행의 내란·대재앙 즉시 붕괴/이웃 흡수는 제거되고 점진적 이탈·재기·마지막 도시 시민 혁명으로 대체된다(§8).
 - **Renderer 추가**: 실제 `sim.buildings`(타입·시대·상태별 랜드마크/비계/손상/폐허), `sim.roads`(흙길/포장/철도/공사), `sim.cohorts`(인부·상인·반란 민병대), `sim.armies`/`sim.battles`(개요에서도 보이는 군단 마커·경로, 고배율 병사/공성 연출), `underSiege`/`unrest` 표식. `info.entity={kind,id}`, `setSelectedEntity`, `getVisibleEntities`, 스무스 위치 보간. 기존 fit/라벨/이펙트/인셋/상세 레이어 위에 통합.
 - **UI 추가**: 지도에서 건물·도로·코호트·군단·전투를 클릭하면 우측 `#entity-view` "관찰 대상" 인스펙터에 `sim.getEntityDetails`의 실제 상태(제목·상태·진행률·수치·설명)를 표시하고 "위치로 이동"/"이 문명 관찰"/"총람으로" 동작. 도구 활성 중에는 기존 도구 개입이 우선. 호버 툴팁도 엔티티 요약을 표시.
 - **배포**: 기본 브랜치 `master` 푸시 시 `.github/workflows/static.yml`이 런타임 파일만 `_site`로 모아 GitHub Pages에 배포한다(`.github/workflows/pages.yml`은 `main`/수동용 대체 워크플로). QA 산출물은 배포물에 포함되지 않는다.
@@ -254,13 +258,22 @@ export class MapRenderer {
 - `city.influenceTarget = clamp(round(8 + sqrt(pop)*0.65 + era*5 + activeBuildings*2 + (isCapital?6:0) + clamp((stability-50)*0.08,-4,4)), 10, 150)`. 매년/변경 시 갱신.
 - 확장: 도시별 `_expAcc` 예산, 자기 영토에 8방향 인접한 미소유 육지만, 지형/거리/구멍메우기 점수, 성장 반경 `2+sqrt(tiles)*1.4`, `tiles>=influenceTarget`이면 중단, 연 최대 2타일. 문명 프런티어 전역 무작위 확장 폐기.
 - 축소: 한도 초과 시 BFS 최대거리 잎부터 연 최대 `max(1, ceil(tiles*0.05))` 제거(연결 유지·중심 보존). 이탈 타일은 인접 같은 문명 도시가 한도·반경 내이면 합류, 아니면 무주지. 포위(`underSiege`) 중에는 연 최대 `min(8,max(1,ceil(tiles*0.08)))` 축소하며 인접 공격자 도시가 한도·반경 내이면 합류, 아니면 무주지. 함락 연도에는 축소 보류.
-- `_normalizeTerritories()`(전체 정리: 중심 보호, 잘못된 소유/도시/물 타일 수정, 도시별 연결 조각 병합/방출, 카운터·월경지 재계산)을 소유 변경 직후·20년마다 수행하고 매년 증분 정리. `_conquerCity`는 남은 영토 전체를 승자에게 이전. 후계/흡수/반란/멸망도 도시별 연결 영토를 그대로 이전. `_syncRoads`는 영토 병합 후 문명당 `building` 도로가 최대 1개가 되도록 초과분을 제거한다.
+- `_normalizeTerritories()`(전체 정리: 중심 보호, 잘못된 소유/도시/물 타일 수정, 도시별 연결 조각 병합/방출, 카운터·월경지 재계산)을 소유 변경 직후·20년마다 수행하고 매년 증분 정리. `_conquerCity`는 남은 영토 전체를 승자에게 이전. 분열 이탈·시민 혁명·정복도 도시별 연결 영토를 그대로 이전한다. `_syncRoads`는 영토 병합 후 문명당 `building` 도로가 최대 1개가 되도록 초과분을 제거한다.
 
 ### 7.3 월경지 (`city.isExclave`)
 - 각 문명의 자기 영토 8방향 연결 컴포넌트 중 수도가 속한 본토 밖의 도시는 `isExclave=true`(수도·단일 도시 문명은 false). 영토 정리/확장/축소/점령/수도 변경 시 재계산되며 재연결 시 해제.
 - 불만 가중: `_tickUnrest`에서 월경지 도시 +15(활성 항구 보유 시 +9, 손상·폐허 항구는 미경감). `unrestReasons` 첫 줄에 `'월경지 — 통제 어려움 +15'`/`'월경지(항구) — 통제 어려움 +9'` 노출. 반란 후보 점수 `unrest + (isExclave ? 8 : 0)`(임계값 `UNREST_THRESHOLD` 45). 문명 안정도 드리프트 월경지당 0.075/년(최대 0.75/년).
 
-### 7.4 QA (v2.1 최종)
-- 로직 QA v2.2: **176/176 하드 체크 통과 (`--strict`, exit 0)**, Low 5·Info 1. classic 불변(312시드 mismatch 0), 유형 5종×60시드 게이트 0 실패·시뮬 smoke, 34,400틱 연결 영토/월경지 독립 BFS 감사 위반 0, `_syncRoads` 문명당 building 도로 1개 검증(L-19 해결), 통제 시나리오(확장/축소/포위/정규화/월경지/반란 가중), `qa/logic-report.md`.
-- 브라우저 QA v2.2: 전체 **77/77 통과(exit 0)** + 공사 현장 클릭 수정 후 영향권 서브셋 **15/15**(신규 `LIVING-03` 포함; 전체 테스트 구성 78개). 5종 세계 유형·무작위 첫 방문·새 세계 다양성·URL 재현·월경지→봉기·포위 축소→함락·연결 영토·공사 현장 클릭 검증, `qa/browser-report.md`.
-- 알려진 잔여: 5,000년 장기전 월경지 비율 상승(≈44%), 12개 상한 유지 ≈49%, 1타일 도시 소수, 사건 밀도 증가, 원정 실패율 낮음, 공사 현장 외 밀집 가림(B7-02/05) 등은 비차단.
+### 7.4 QA (v2.3 최종)
+- 로직 QA v2.3: **164/164 하드 체크 통과 (`--strict`, exit 0)**, Critical/High/Medium 0, Low 5·Info 2. classic 불변(312시드 mismatch 0), 유형 5종×60시드 게이트 0 실패, 34,400틱 연결 영토/월경지 독립 BFS 감사(도시 검사 4,448,564회) 위반 0, `_syncRoads` 도로 상한 유지, 점진적 분열·재기·시민 혁명 통제 시나리오 (a)~(h), 자연 실행 붕괴 1,725=정복 1,647+시민 혁명 78(흡수·k2/3·비정복 legacy 0), 도시 이탈 1,837건 전부 단일 도시, 위기 855/재기 757, `qa/logic-report.md`.
+- 브라우저 QA v2.3: **80/80 통과(exit 0)**, High/Medium 0, 신규 정책 결함 0. `CRISIS-01`(위기 배지/순위 칩, 670년 1도시 이탈→682년 재기, 827년 시민 혁명 카이로스→아케론, 상한 24), `CARRY-01`(이탈·재기·혁명 후 영토/인스펙터/차트/모바일 회귀), 기존 세계 유형 5종·무작위 첫 방문·연결 영토·월경지·건설·군단·반란·인스펙터 검증, `qa/browser-report.md`.
+- 알려진 잔여: 24 상한 체류 27.6%(5,000년 31~60%)·정착 포화·씨앗 제한, 5,000년 최대 `crisisYears` 104년(상한 위기 정체), 1타일 도시 약 2.1%, 사건 밀도, 성능 꼬리(p99 4.6ms), 공사 현장 외 밀집 가림(B7-02/05) 등은 비차단.
+
+## 8. 점진적 분열·재기·시민 혁명 (v2.3)
+
+- **동기**: 기존 `_checkCollapse`가 확률 한 번으로 문명 전체를 1~3개 후계 국가로 분열시키거나 이웃에게 흡수시키던 즉시 붕괴를 제거했다. 사용자 피드백("불만이 심한 도시부터 조금씩 반란으로 떨어져 나가며 나라가 작아져야 하고, 수급을 잘하면 재기할 수 있어야 한다")을 반영한 모델이다.
+- **핵심 필드/상수**: `civ.inCrisis`, `civ.crisisYears`, `civ.recoveryCount`, `agentStats.revolutions`. `COLLAPSE_STAB=24`, `RECOVERY_STAB=36`, `RECOVERY_STREAK=2`, `RECOVERY_STAB_BONUS=4`, `RECOVERY_UNREST_RELIEF=6`, `CRISIS_PEACE_RECOVERY_BONUS=0.4`, `CRISIS_DECLINE_RELIEF=0.35`, `UNREST_CRISIS=12`, `REBEL_CRISIS_COOLDOWN_MIN/MAX=7/13`(정상 25/35), `REBEL_RELIEF_STAB=2`, `REBEL_RELIEF_UNREST=4`, `REBEL_RENEWAL_RELIEF=60`, `CALAMITY_UNREST_SPIKE=25`, `CALAMITY_CRISIS_BOOST=2`, `MAX_ACTIVE_CIVS=24`, `CIV_PALETTE` 24색. 레거시 `REBEL_STAB_HIT=7`·`CAP_PRESSURE_*`·`CALAMITY_COLLAPSE_STAB`는 미사용/호환용.
+- **틱 순서**: 8) `_tickCivSociety`에서 안정도·쇠퇴·황금기·위기/재기 판정(`_checkCollapse`는 위기 관리만 수행), 9) `_tickUnrest`+`_tickRebellions`에서 불만·반란 코호트 스폰/도착(1도시 이탈 또는 1도시 시민 혁명). 정복은 `_tickArmies`의 함락 시 `_collapseCiv(civ, '정복')`만 호출한다.
+- **이벤트**: `independence`("봉기 — …", importance 2/3) = 단일 도시 이탈. `collapse` importance 3 = 시민 혁명("멸망 — … 시민 혁명으로 …", `successorIds=heirIds=[newId]`) 또는 정복 멸망(계승 없음). `golden` importance 2 = 재기("재기 — …"). 새 이벤트 타입은 없다.
+- **UI**: 문명 카드 `.civ-badge.is-crisis`("분열 위기"/"분열 위기 · N년째", 전쟁→위기→황금기 순), 총람 순위 `.rank-crisis`("위기" 칩, title/aria-label). `inCrisis !== true`면 미표시.
+- **불변식/검증**: `tests/simulation.test.mjs` 78개(점진적 위기→1도시 이탈→재기 통제 시나리오, 1도시 시민 혁명, 상한 24 시민 혁명·다도시 비적용, 12시드×1,200년 자연 회귀), `tests/world.test.mjs` 226 체크 유지. QA-L v2.3 164/164(`--strict` exit 0), QA-B v2.3 80/80(exit 0).

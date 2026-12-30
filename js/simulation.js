@@ -145,23 +145,34 @@ export const TUNING = Object.freeze({
   GOLDEN_COOLDOWN: 80,
   GOLDEN_DURATION: 28,
 
-  // Crisis / rise & fall
+  // Crisis / rise & fall (Dev-S7: gradual crisis -> city-by-city breakaway -> recovery / revolution)
   INDEP_STAB: 47,
   INDEP_BASE_RATE: 0.0026,
-  COLLAPSE_STAB: 24,
+  COLLAPSE_STAB: 24, // below this stability a polity enters crisis (decline is now gradual)
+  RECOVERY_STAB: 36, // crisis ends after holding stability >= this for RECOVERY_STREAK years
+  RECOVERY_STREAK: 2,
+  RECOVERY_STAB_BONUS: 4,
+  RECOVERY_UNREST_RELIEF: 6,
+  CRISIS_PEACE_RECOVERY_BONUS: 0.4, // extra yearly stability recovery for a crisis polity at peace
+  CRISIS_DECLINE_RELIEF: 0.35, // peace-time crisis eases old decline pressure so reform can succeed
+  REBEL_RENEWAL_RELIEF: 60, // shedding a breakaway city rolls the decline clock back to at most 60y
+  // Legacy probabilistic internal-collapse constants stay exported for compatibility, but natural
+  // ticks never call _collapseCiv for non-conquest causes (see _checkCollapse).
   COLLAPSE_BASE: 0.035,
   COLLAPSE_SLOPE: 0.019,
   CALAMITY_COLLAPSE_STAB: 6,
-  // Cap pressure: when the world stays at MAX_ACTIVE_CIVS for a long time, the most fragile
-  // civilization is squeezed until it breaks (frees a slot so rebirth/independence can continue).
+  CALAMITY_UNREST_SPIKE: 25,
+  CALAMITY_CRISIS_BOOST: 2,
+  // Cap pressure is disabled in the gradual model: reaching MAX_ACTIVE_CIVS simply blocks new
+  // multi-city breakaways/seed/rebirth until conquest or a last-city revolution frees a slot.
   CAP_PRESSURE_START: 25,
   CAP_PRESSURE_BASE: 0.18,
   CAP_PRESSURE_RAMP: 0.016,
   CAP_FRAGILE_BASE: 55,
 
   // Succession reconstruction grace (L-12): a newly created successor — and a neighbour that
-  // absorbed a collapsed polity — cannot collapse from internal strife for 18..25 years.
-  // Conquest collapse is never blocked by this grace (it is resolved when the last city falls).
+  // absorbed a collapsed polity — cannot enter crisis or collapse from internal strife for
+  // 18..25 years. Conquest collapse is never blocked by this grace.
   COLLAPSE_GRACE_MIN: 18,
   COLLAPSE_GRACE_MAX: 25,
 
@@ -291,6 +302,7 @@ export const TUNING = Object.freeze({
   UNREST_THRESHOLD: 45,
   UNREST_LOW_STAB: 45,
   UNREST_LOW_STAB_MULT: 1.0,
+  UNREST_CRISIS: 12, // additional city unrest pressure while the polity is in crisis
   UNREST_WAR_BASE: 5,
   UNREST_WAR_RATE: 0.4,
   UNREST_WAR_RATE_CAP: 12,
@@ -321,6 +333,8 @@ export const TUNING = Object.freeze({
   STAB_EXCLAVE_CAP: 0.75,
   REBEL_COOLDOWN_MIN: 25,
   REBEL_COOLDOWN_MAX: 35,
+  REBEL_CRISIS_COOLDOWN_MIN: 7,
+  REBEL_CRISIS_COOLDOWN_MAX: 13,
   REBEL_SPEED_MIN: 1.5,
   REBEL_SPEED_RANGE: 0.3,
   REBEL_COUNT_MIN: 100,
@@ -329,7 +343,9 @@ export const TUNING = Object.freeze({
   REBEL_SPAWN_RADIUS_MAX: 4,
   REBEL_NEAR_CITY_DIST: 6,
   REBEL_NEAR_UNREST: 50,
-  REBEL_STAB_HIT: 7,
+  REBEL_STAB_HIT: 7, // legacy constant; breakaways no longer apply a stability hit
+  REBEL_RELIEF_STAB: 2, // burden relief for the rump state after a city breaks away
+  REBEL_RELIEF_UNREST: 4, // small unrest relief for remaining cities after a breakaway
   REBEL_DISSOLVE_STAB: 2,
   REBEL_TRUCE_MIN: 25,
   REBEL_TRUCE_RANGE: 10,
@@ -585,6 +601,7 @@ export class Simulation {
       campaignsLost: 0,
       citiesStormed: 0,
       rebellions: 0,
+      revolutions: 0,
     };
     this._buildingById = new Map();
     this._roadById = new Map();
@@ -603,6 +620,7 @@ export class Simulation {
     this._roadDirty = true;
     this._roadConnected = new Set(); // cities touching an active road
     this._capitalConnected = new Map(); // civId -> Set of cities linked to capital by active roads
+    this._roadSaturated = new Map(); // civId -> cityCount:roadCount signature with no road candidate
     this._rebellionCooldownUntil = new Map(); // civId -> year
     this._campaignTally = 0;
 
@@ -986,6 +1004,34 @@ export class Simulation {
         this._damageBuilding(hit, this.rng.chance(0.5));
       }
       this._recalcCityCapacity(city, civ);
+      // A calamity no longer ends a polity in one year. It spikes unrest in the stricken city
+      // and pushes an already fragile polity into (or deeper into) a gradual crisis.
+      city.unrest = clamp((city.unrest || 0) + TUNING.CALAMITY_UNREST_SPIKE, 0, 100);
+      if (Array.isArray(city.unrestReasons)) {
+        city.unrestReasons = [
+          `재앙 직격의 충격 +${TUNING.CALAMITY_UNREST_SPIKE}`,
+          ...city.unrestReasons,
+        ].slice(0, 4);
+      } else {
+        city.unrestReasons = [`재앙 직격의 충격 +${TUNING.CALAMITY_UNREST_SPIKE}`];
+      }
+      const inGrace = this.year < (civ._collapseGraceUntil || -1);
+      const vulnerable = civ.alive && !inGrace && (civ.inCrisis || civ.stability < TUNING.COLLAPSE_STAB);
+      if (vulnerable) {
+        this._markCrisis(civ, civ.inCrisis ? TUNING.CALAMITY_CRISIS_BOOST : 1);
+        // Make the next rebel cohort eligible promptly (the next tick may spawn it).
+        let hasRebel = false;
+        for (const co of this.cohorts) {
+          if (co.kind === 'rebel' && co.civId === civ.id) {
+            hasRebel = true;
+            break;
+          }
+        }
+        if (!hasRebel) {
+          const cd = this._rebellionCooldownUntil.get(civ.id);
+          if (cd === undefined || cd > this.year) this._rebellionCooldownUntil.set(civ.id, this.year);
+        }
+      }
       this._recalcCiv(civ);
       this._recalcAllCityInfluences(civ);
       event = this._emitEvent('intervene', {
@@ -999,42 +1045,9 @@ export class Simulation {
         involved: [civ.id],
       });
       effects = { type: 'calamity', x: city.x, y: city.y, civId: civ.id, cityId: city.id, radius: 12 };
-      message = `${city.name}에 재앙이 내렸습니다.`;
-      // Collapse cascade: a decisive blow can topple a fragile civilization.
-      if (civ.alive) {
-        let doomed = false;
-        if (civ.stability <= TUNING.CALAMITY_COLLAPSE_STAB) {
-          doomed = true;
-        } else if (civ.stability < 16) {
-          civ._crisisYears += 1;
-          if (this.rng.chance(0.3)) doomed = true;
-        }
-        if (doomed) {
-          this._collapseCiv(civ, '대재앙');
-          const successors = civ.successorIds
-            .map((sid) => this.civs[sid])
-            .filter((sc) => sc && sc.alive);
-          // Absorption (L-02): no new successors, existing neighbours inherited instead.
-          const heirs = successors.length
-            ? successors
-            : (Array.isArray(civ.heirIds) ? civ.heirIds : [])
-                .map((hid) => this.civs[hid])
-                .filter((hc) => hc && hc.alive);
-          if (heirs.length === 0) {
-            message = `${city.name}에 재앙이 내렸고, ${josa(civ.name, '이', '가')} 무너졌습니다.`;
-          } else {
-            const names = heirs.map((sc) => sc.name);
-            let who;
-            if (names.length === 1) {
-              who = `${names[0]}에게`;
-            } else {
-              const head = names.slice(0, -1).map((n) => josa(n, '과', '와')).join(' ');
-              who = `${head} ${names[names.length - 1]}에게`;
-            }
-            message = `${city.name}에 재앙이 내렸고, ${josa(civ.name, '이', '가')} 무너졌습니다. 땅과 백성은 ${who} 이어졌습니다.`;
-          }
-        }
-      }
+      message = vulnerable
+        ? `${city.name}에 재앙이 내렸고, ${civ.name}의 정국이 크게 흔들리고 있습니다.`
+        : `${city.name}에 재앙이 내렸습니다.`;
     } else if (toolId === 'seed') {
       const active = this.getActiveCivs();
       let maxTech = 2;
@@ -1312,12 +1325,17 @@ export class Simulation {
       wars: [],
       trade: 0,
       founderLeader: null,
+      // Public crisis state (additive contract for UI/QA; natural ticks never instantly collapse)
+      inCrisis: false,
+      crisisYears: 0,
+      recoveryCount: 0,
       // internal bookkeeping
       _armyCount: 0,
       _frontier: [],
       _frontierFlags: new Uint8Array(this.N),
       _expAcc: 0,
-      _crisisYears: 0,
+      _crisisYears: 0, // legacy alias kept equal to crisisYears
+      _crisisRecoveryStreak: 0,
       _renewedYear: this.year,
       _lastGoldenYear: -999,
       _blessUntil: -1,
@@ -1638,10 +1656,12 @@ export class Simulation {
     civ.goldenAgeUntil = -1;
     civ._frontier = [];
     civ._crisisYears = 0;
+    civ.crisisYears = 0;
+    civ.inCrisis = false;
+    civ._crisisRecoveryStreak = 0;
     civ._expAcc = 0;
-    // Lineage fields (successorIds / heirIds) are intentionally left intact as history.
-    // A collapse is a change of regime, not a reason to keep squeezing the same slot:
-    // restart cap-pressure accumulation so the replacement is not immediately crushed.
+    // Lineage fields (successorIds / heirIds) and recoveryCount are intentionally left intact
+    // as history. Reset cap bookkeeping for the next polity in the freed/same slot.
     if (this._capPressureTargetId === civ.id) this._capPressureTargetId = -1;
     this._capStreak = 0;
     this._contactDirty = true;
@@ -1652,6 +1672,12 @@ export class Simulation {
     this._syncWorldOwnership();
   }
 
+  /**
+   * Legacy polity-ending helper. Natural ticks only call this for `cause === '정복'` (last city
+   * captured by an army). The non-conquest branch is retained for direct legacy tests/tools, but
+   * natural internal decline now unfolds through crisis, city-by-city breakaways and recovery
+   * (see _checkCollapse / _tryRebelRevolt) and never invokes this path.
+   */
   _collapseCiv(civ, cause, killer = null, fallenCity = null) {
     if (!civ.alive) return;
     const lastCapX = civ.capitalX;
@@ -2356,11 +2382,16 @@ export class Simulation {
       wars: [],
       trade: 0,
       founderLeader: opts.founderLeader || null,
+      // Public crisis state (every civ creation path initializes these)
+      inCrisis: false,
+      crisisYears: 0,
+      recoveryCount: 0,
       _armyCount: 0,
       _frontier: [],
       _frontierFlags: new Uint8Array(this.N),
       _expAcc: 0,
-      _crisisYears: 0,
+      _crisisYears: 0, // legacy alias kept equal to crisisYears
+      _crisisRecoveryStreak: 0,
       _renewedYear: this.year,
       _lastGoldenYear: -999,
       _blessUntil: -1,
@@ -2412,7 +2443,11 @@ export class Simulation {
       civ.capitalX = capital.x;
       civ.capitalY = capital.y;
     }
-    this._normalizeTerritories();
+    for (const c of cities) this._dirtyCityIds.add(c.id);
+    // Transferred cities keep their own connected tile lists; incremental repair + exclave refresh
+    // is enough and falls back to full normalization if anything unexpected is found.
+    this._normalizeTerritories(true);
+    this._recalcExclaves();
     this._recalcCiv(civ);
     this._recalcAllCityInfluences(civ);
     // Buildings follow their city; roads/cohorts tied to the old border are cleaned or re-owned.
@@ -3458,6 +3493,7 @@ export class Simulation {
       }
     }
     // Pass 2: outer-first contraction while preserving connectivity and the center tile.
+    let shrunk = false;
     for (const civ of alive) {
       if (!civ.alive) continue;
       for (let i = 0; i < civ.cityIds.length; i += 1) {
@@ -3469,24 +3505,30 @@ export class Simulation {
           let want = Math.ceil(city.tiles * TUNING.SIEGE_SHRINK_RATE);
           if (want < 1) want = 1;
           if (want > TUNING.SIEGE_SHRINK_MAX) want = TUNING.SIEGE_SHRINK_MAX;
-          this._shrinkCity(city, want, {
+          if (this._shrinkCity(city, want, {
             attackerCivId: city.underSiege.attackerCivId,
             siege: true,
-          });
+          }) > 0) shrunk = true;
         } else if (city.tiles > city.influenceTarget) {
           const excess = city.tiles - city.influenceTarget;
           let maxRemove = Math.ceil(city.tiles * TUNING.INFLUENCE_SHRINK_RATE);
           if (maxRemove < TUNING.INFLUENCE_SHRINK_MIN) maxRemove = TUNING.INFLUENCE_SHRINK_MIN;
           const want = Math.min(excess, maxRemove);
-          this._shrinkCity(city, want);
+          if (this._shrinkCity(city, want) > 0) shrunk = true;
         }
       }
     }
     const interval = TUNING.TERRITORY_FULL_NORMALIZE_INTERVAL || 20;
     const fullPass = interval > 0 && this.year % interval === 0;
-    this._normalizeTerritories(!fullPass);
-    // Full normalization already refreshes exclaves; incremental ticks refresh them here yearly.
-    if (!fullPass) this._recalcExclaves();
+    if (fullPass) {
+      // Full normalization repairs everything and refreshes exclaves internally.
+      this._normalizeTerritories(false);
+    } else {
+      const hadDirty = this._dirtyCityIds.size > 0;
+      const changed = this._normalizeTerritories(true);
+      // Exclave flags only need recomputation when territory actually changed this tick.
+      if (hadDirty || changed || shrunk) this._recalcExclaves();
+    }
   }
 
   _adminCapacity(civ) {
@@ -3808,20 +3850,19 @@ export class Simulation {
     // 7. Armies: march, siege/battle, actual capture, retreat, return.
     this._tickArmies();
 
-    // 8. Society: stability, golden ages, cap pressure, collapse.
-    //    Random independence is replaced by unrest-driven rebel cohorts (step 9).
+    // 8. Society: stability, crisis/recovery, golden ages.
+    //    Internal decline is gradual: crisis at low stability -> rebel cohorts peel off one city
+    //    at a time (step 9) -> recovery if stability holds, or last-city revolution if reduced to one.
     alive = this.getActiveCivs();
     if (alive.length >= MAX_ACTIVE_CIVS) this._capStreak += 1;
-    else this._capStreak = 0;
-    if (this._capStreak < TUNING.CAP_PRESSURE_START) {
+    else {
+      this._capStreak = 0;
       this._capPressureTargetId = -1;
-    } else if (!this._warming) {
-      const cur = this._capPressureTargetId >= 0 ? this.civs[this._capPressureTargetId] : null;
-      if (!cur || !cur.alive) this._capPressureTargetId = this._pickCapPressureTarget(alive);
     }
     for (const civ of alive) this._tickCivSociety(civ);
 
-    // 9. City unrest & rebellions (rebel cohort arrival creates a new breakaway polity).
+    // 9. City unrest & rebellions (rebel cohort arrival founds a one-city breakaway or, for a
+    //    one-city polity in crisis, replaces the regime in place via citizen revolution).
     alive = this.getActiveCivs();
     for (const civ of alive) this._tickUnrest(civ);
     this._tickRebellions();
@@ -4361,7 +4402,6 @@ export class Simulation {
     }
     attacker.stability = clamp(attacker.stability + 3, 0, 100);
     defender.stability = clamp(defender.stability - 12, 0, 100);
-    defender._crisisYears += 1;
     this._recalcAllCityInfluences(attacker);
     this._recalcAllCityInfluences(defender);
     if (war) {
@@ -4407,13 +4447,21 @@ export class Simulation {
     this._syncWorldOwnership();
 
     this._recalcCiv(defender);
+    let collapsed = false;
     if (defender.cityIds.length === 0) {
       this._collapseCiv(defender, '정복', attacker, city);
+      collapsed = true;
     } else if (wasCapital || defender.capitalCityId < 0) {
       this._ensureCapital(defender);
     }
     this._recalcCiv(attacker);
-    this._normalizeTerritories();
+    if (!collapsed) {
+      // The captured city keeps its own connected tile list; incremental repair + exclave refresh
+      // is sufficient (and falls back to a full pass if any structural mismatch is detected).
+      this._dirtyCityIds.add(city.id);
+      this._normalizeTerritories(true);
+      this._recalcExclaves();
+    }
     this._syncWars(attacker);
     this._syncWars(defender);
   }
@@ -5207,7 +5255,8 @@ export class Simulation {
   }
 
   _cityBuildingMods(cityId) {
-    let mods = this._cityModsCache.get(cityId);
+    const city = this.cities[cityId];
+    let mods = city && city._bldMods ? city._bldMods : this._cityModsCache.get(cityId);
     if (mods) return mods;
     mods = { housing: 0, aqueduct: 0, harbor: 0, market: 0, temple: 0, academy: 0, walls: 0, workshop: 0 };
     const list = this._cityBuildings.get(cityId);
@@ -5217,12 +5266,15 @@ export class Simulation {
         if (f > 0 && mods[list[i].type] !== undefined) mods[list[i].type] += f;
       }
     }
-    this._cityModsCache.set(cityId, mods);
+    if (city) city._bldMods = mods;
+    else this._cityModsCache.set(cityId, mods);
     return mods;
   }
 
   _invalidateCityMods(cityId) {
     this._cityModsCache.delete(cityId);
+    const city = this.cities[cityId];
+    if (city) city._bldMods = null;
   }
 
   _activeBuildingsOf(cityId) {
@@ -5771,9 +5823,19 @@ export class Simulation {
   }
 
   _startNextRoad(civ) {
-    if (this.roads.some((r) => r.status === 'building' && r.civId === civ.id)) return null;
+    for (let i = 0; i < this.roads.length; i += 1) {
+      const r = this.roads[i];
+      if (r.status === 'building' && r.civId === civ.id) return null;
+    }
+    const sig = `${civ.cityCount}:${this.roads.length}`;
+    if (this._roadSaturated.get(civ.id) === sig) return null;
     const cand = this._findRoadCandidate(civ);
-    if (!cand) return null;
+    if (!cand) {
+      // Signature invalidates when city count or road array length changes (build/remove/transfer).
+      this._roadSaturated.set(civ.id, sig);
+      return null;
+    }
+    this._roadSaturated.delete(civ.id);
     const a = cand.a;
     const b = cand.b;
     const road = {
@@ -5841,7 +5903,8 @@ export class Simulation {
     for (const civ of alive) {
       if (!civ.alive) continue;
       // Buildings & repairs: at most one active project per city.
-      for (const cid of civ.cityIds.slice()) {
+      for (let ci = 0; ci < civ.cityIds.length; ci += 1) {
+        const cid = civ.cityIds[ci];
         const city = this.cities[cid];
         if (!city || !city.alive || city.ownerId !== civ.id) continue;
         let project = null;
@@ -6326,6 +6389,7 @@ export class Simulation {
       civ.stability < TUNING.UNREST_LOW_STAB
         ? (TUNING.UNREST_LOW_STAB - civ.stability) * TUNING.UNREST_LOW_STAB_MULT
         : 0;
+    const crisisPressure = civ.inCrisis ? TUNING.UNREST_CRISIS : 0;
     const highStab =
       civ.stability > TUNING.UNREST_HIGH_STAB
         ? -Math.min(TUNING.UNREST_HIGH_STAB_RELIEF, (civ.stability - TUNING.UNREST_HIGH_STAB) * 0.2)
@@ -6359,6 +6423,7 @@ export class Simulation {
         add(label, val);
       }
       if (lowStab > 0) add('낮은 안정', lowStab);
+      if (crisisPressure > 0) add('국가 위기의 혼란', crisisPressure);
       if (warFatigue >= 1) add('전쟁 피로', warFatigue);
       if (!city.isCapital && capCity) {
         const dist = Math.hypot(city.x - capCity.x, city.y - capCity.y);
@@ -6521,34 +6586,27 @@ export class Simulation {
       this._dissolveRebel(c, true);
       return false;
     }
-    if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS || parent.cityCount < 2) {
+    const activeCount = this.getActiveCivs().length;
+    const lastCityRevolt = parent.cityCount === 1;
+    if (!lastCityRevolt) {
+      if (parent.cityCount < 2 || activeCount >= MAX_ACTIVE_CIVS) {
+        this._dissolveRebel(c, true);
+        return false;
+      }
+    } else if (!parent.inCrisis && target.unrest < TUNING.UNREST_THRESHOLD) {
+      // One-city polity: citizen revolution requires deep crisis/extreme unrest, and swaps the
+      // regime in place (active count -1 +1), so it stays legal even at MAX_ACTIVE_CIVS.
       this._dissolveRebel(c, true);
       return false;
     }
-    const wasCapital = target.isCapital || parent.capitalCityId === target.id;
-    const selected = [target];
-    const maxTotal = Math.min(3, parent.cityIds.length - 1);
-    const near = [];
-    for (const cid of parent.cityIds) {
-      if (cid === target.id) continue;
-      const oc = this.cities[cid];
-      if (!oc || !oc.alive || oc.ownerId !== parent.id) continue;
-      const d = Math.hypot(oc.x - target.x, oc.y - target.y);
-      if (d <= TUNING.REBEL_NEAR_CITY_DIST + 1e-9 && oc.unrest >= TUNING.REBEL_NEAR_UNREST) {
-        near.push({ city: oc, d });
-      }
-    }
-    near.sort((a, b) => a.d - b.d || b.city.pop - a.city.pop || a.city.id - b.city.id);
-    for (const item of near) {
-      if (selected.length >= maxTotal) break;
-      selected.push(item.city);
-    }
-    const selectedIds = selected.map((city) => city.id);
     const leaderName = c.leaderName;
     // Remove the arriving cohort first so the ownership sync inside _createSuccessorCiv
     // cannot misread its lost target as a failed uprising and apply the dissolve penalty.
     this._removeCohort(c);
-    const nc = this._createSuccessorCiv(parent, selected, {
+    if (lastCityRevolt) return this._citizenRevolution(parent, target, leaderName);
+    const wasCapital = target.isCapital || parent.capitalCityId === target.id;
+    // Gradual breakup: exactly one city leaves per uprising (no multi-city near-city grouping).
+    const nc = this._createSuccessorCiv(parent, [target], {
       legacy: false,
       techRatio: [TUNING.REBEL_TECH_MIN, TUNING.REBEL_TECH_MAX],
       cultureRatio: [TUNING.REBEL_CULTURE_MIN, TUNING.REBEL_CULTURE_MAX],
@@ -6560,13 +6618,19 @@ export class Simulation {
       founderLeader: leaderName,
     });
     nc.founderLeader = leaderName;
-    for (const cid of selectedIds) {
-      const sc = this.cities[cid];
-      sc.unrest = Math.round(TUNING.REBEL_UNREST_AFTER);
-      sc.unrestReasons = ['새 나라의 출범'];
-      sc.capturedYear = null;
+    target.unrest = Math.round(TUNING.REBEL_UNREST_AFTER);
+    target.unrestReasons = ['새 나라의 출범'];
+    target.capturedYear = null;
+    // Relief instead of punishment: losing the unruly city eases over-extension/exclave burden,
+    // nudges the rump state's stability slightly up, and cools remaining cities a little.
+    parent.stability = clamp(parent.stability + TUNING.REBEL_RELIEF_STAB, 0, 100);
+    // Post-breakaway reconstruction: the rump state is no longer frozen in old decline.
+    parent._renewedYear = Math.max(parent._renewedYear, this.year - TUNING.REBEL_RENEWAL_RELIEF);
+    for (const cid of parent.cityIds) {
+      const rc = this.cities[cid];
+      if (!rc || !rc.alive || rc.ownerId !== parent.id) continue;
+      if (rc.unrest > 0) rc.unrest = Math.max(0, rc.unrest - TUNING.REBEL_RELIEF_UNREST);
     }
-    parent.stability = clamp(parent.stability - TUNING.REBEL_STAB_HIT, 0, 100);
     this._ensureCapital(parent);
     const key = this._pkey(parent.id, nc.id);
     this._truce.set(
@@ -6578,9 +6642,8 @@ export class Simulation {
     this._recalcCiv(nc);
     this._recalcAllCityInfluences(parent);
     this.agentStats.rebellions += 1;
-    const lostCities = selected.length;
     const title = `봉기 — ${leaderName}의 시민군, ${target.name}에 새 나라 ${josa(nc.name, '을', '를')} 세우다`;
-    const text = `${josa(leaderName, '이', '가')} 이끄는 시민군이 ${josa(target.name, '을', '를')} 점령하고 새 나라 ${josa(nc.name, '을', '를')} 세웠다. ${josa(parent.name, '은', '는')} ${lostCities > 1 ? `${lostCities}개 도시를 잃고` : '한 도시를 잃고'} 흔들렸다.`;
+    const text = `${josa(leaderName, '이', '가')} 이끄는 시민군이 ${josa(target.name, '을', '를')} 점령하고 새 나라 ${josa(nc.name, '을', '를')} 세웠다. ${josa(parent.name, '은', '는')} 한 도시를 잃고 흔들렸다.`;
     this._emitEvent('independence', {
       title,
       text,
@@ -6588,7 +6651,7 @@ export class Simulation {
       cityId: target.id,
       x: target.x,
       y: target.y,
-      importance: wasCapital || lostCities > 1 ? 3 : 2,
+      importance: wasCapital ? 3 : 2,
       involved: [parent.id, nc.id],
     });
     this._contactDirty = true;
@@ -6596,8 +6659,60 @@ export class Simulation {
     return true;
   }
 
+  /** Last-city citizen revolution: old regime falls, rebel leader's polity inherits city + land. */
+  _citizenRevolution(parent, target, leaderName) {
+    const oldCapX = parent.capitalX;
+    const oldCapY = parent.capitalY;
+    const oldName = parent.name;
+    const oldColor = { ...parent.color };
+    const oldColorName = parent.colorName;
+    const nc = this._createSuccessorCiv(parent, [target], {
+      legacy: true,
+      color: { main: oldColor.main, bright: oldColor.bright, dark: oldColor.dark, name: oldColorName },
+      techRatio: [TUNING.REBEL_TECH_MIN, TUNING.REBEL_TECH_MAX],
+      cultureRatio: [TUNING.REBEL_CULTURE_MIN, TUNING.REBEL_CULTURE_MAX],
+      stabilityMin: TUNING.REBEL_STAB_MIN,
+      stabilityMax: TUNING.REBEL_STAB_MAX,
+      popFactor: [TUNING.REBEL_POP_MIN, TUNING.REBEL_POP_MAX],
+      graceYears: [TUNING.REBEL_GRACE_MIN, TUNING.REBEL_GRACE_MAX],
+      collapseGraceYears: [TUNING.COLLAPSE_GRACE_MIN, TUNING.COLLAPSE_GRACE_MAX],
+      founderLeader: leaderName,
+    });
+    nc.founderLeader = leaderName;
+    target.unrest = Math.round(TUNING.REBEL_UNREST_AFTER);
+    target.unrestReasons = ['새 정권의 출범'];
+    target.capturedYear = null;
+    // Exact lineage contract for a regime change in place.
+    parent.successorIds = [nc.id];
+    parent.heirIds = [nc.id];
+    this._retireCiv(parent, '시민 혁명', oldCapX, oldCapY);
+    parent.successorIds = [nc.id];
+    parent.heirIds = [nc.id];
+    this._recalcCiv(nc);
+    this._recalcAllCityInfluences(nc);
+    this.agentStats.revolutions += 1;
+    const title = `멸망 — ${oldName}, 시민 혁명으로 스러지다`;
+    const text = `${target.name}에서 봉기한 시민군이 옛 정권을 무너뜨렸다. 도시와 백성은 사라지지 않았고, ${josa(leaderName, '이', '가')} 이끄는 새 정권 ${josa(nc.name, '이', '가')} 땅과 건물을 그대로 이어받았다.`;
+    this._emitEvent('collapse', {
+      title,
+      text,
+      civId: parent.id,
+      cityId: target.id,
+      x: oldCapX,
+      y: oldCapY,
+      importance: 3,
+      involved: [parent.id, nc.id],
+      successorIds: [nc.id],
+      heirIds: [nc.id],
+    });
+    this._contactDirty = true;
+    this._roadDirty = true;
+    return true;
+  }
+
   _tickRebellions() {
-    // 1) Resolve existing rebel cohorts (arrived cohorts may found a breakaway polity).
+    // 1) Resolve existing rebel cohorts (arrived cohorts may found a one-city breakaway or a
+    //    one-city citizen revolution; multi-city breakaways dissolve at the active-civ cap).
     for (const c of [...this.cohorts]) {
       if (!this._cohortById.has(c.id) || c.kind !== 'rebel') continue;
       const parent = this.civs[c.civId];
@@ -6606,22 +6721,33 @@ export class Simulation {
         this._dissolveRebel(c, true);
         continue;
       }
+      const lastCityRevolt = parent.cityCount === 1;
       if (c.state === 'working') {
-        if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
+        if (!lastCityRevolt && this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
           this._dissolveRebel(c, true);
         } else {
           this._tryRebelRevolt(c);
         }
-      } else if (c.state === 'travel' && this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
+      } else if (c.state === 'travel' && !lastCityRevolt && this.getActiveCivs().length >= MAX_ACTIVE_CIVS) {
         this._dissolveRebel(c, true);
       }
     }
     if (this._warming) return; // founders stay intact during warm start
     if (this.year < this._slotHoldUntil) return;
-    if (this.getActiveCivs().length >= MAX_ACTIVE_CIVS) return;
-    // 2) Spawn new rebel cohorts (one per civilization, cooldown 25~35y, unrest >= 62).
+    const activeCount = this.getActiveCivs().length;
+    const atCap = activeCount >= MAX_ACTIVE_CIVS;
+    // 2) Spawn new rebel cohorts (one per civilization; candidate score = unrest + exclave 8;
+    //    threshold 45). Crisis shortens cooldown to 7~13y vs normal 25~35y. At the cap only
+    //    one-city polities in crisis may spawn (regime swap keeps the active count unchanged).
     for (const civ of this.getActiveCivs()) {
-      if (!civ.alive) continue;
+      if (!civ || !civ.alive) continue;
+      const singleCity = civ.cityCount === 1;
+      if (singleCity) {
+        if (!civ.inCrisis) continue;
+      } else {
+        if (atCap) continue;
+        if (civ.cityCount < 2) continue;
+      }
       const cooldown = this._rebellionCooldownUntil.get(civ.id);
       if (cooldown !== undefined && cooldown > this.year) continue;
       let hasRebel = false;
@@ -6632,7 +6758,6 @@ export class Simulation {
         }
       }
       if (hasRebel) continue;
-      if (civ.cityCount < 2) continue;
       let target = null;
       let targetScore = -Infinity;
       for (const cid of civ.cityIds) {
@@ -6653,10 +6778,9 @@ export class Simulation {
       }
       if (!target) continue;
       this._spawnRebel(civ, target);
-      this._rebellionCooldownUntil.set(
-        civ.id,
-        this.year + this.rng.int(TUNING.REBEL_COOLDOWN_MIN, TUNING.REBEL_COOLDOWN_MAX),
-      );
+      const cdMin = civ.inCrisis ? TUNING.REBEL_CRISIS_COOLDOWN_MIN : TUNING.REBEL_COOLDOWN_MIN;
+      const cdMax = civ.inCrisis ? TUNING.REBEL_CRISIS_COOLDOWN_MAX : TUNING.REBEL_COOLDOWN_MAX;
+      this._rebellionCooldownUntil.set(civ.id, this.year + this.rng.int(cdMin, cdMax));
     }
   }
 
@@ -7060,6 +7184,8 @@ export class Simulation {
     const decline =
       Math.min(TUNING.DECLINE_MAX, Math.max(0, (age - TUNING.DECLINE_START) * TUNING.DECLINE_RATE)) +
       Math.min(TUNING.SIZE_ROT_MAX, Math.max(0, (civ.peakLand - TUNING.SIZE_ROT_START) * TUNING.SIZE_ROT_RATE));
+    const crisisAtPeace = civ.inCrisis && civ.wars.length === 0;
+    const declinePressure = crisisAtPeace ? decline * TUNING.CRISIS_DECLINE_RELIEF : decline;
 
     // --- stability dynamics
     let templeSum = 0;
@@ -7085,7 +7211,7 @@ export class Simulation {
       }
     }
     delta -= overPenalty * 0.2;
-    delta -= decline * TUNING.DECLINE_PRESSURE;
+    delta -= declinePressure * TUNING.DECLINE_PRESSURE;
     let exclaveCities = 0;
     for (let ci = 0; ci < civ.cityIds.length; ci += 1) {
       const c = this.cities[civ.cityIds[ci]];
@@ -7110,10 +7236,12 @@ export class Simulation {
       Math.max(0, landShare - TUNING.HEGEMONY_LAND_START);
     if (hegemony > 0) delta -= hegemony * TUNING.HEGEMONY_PRESSURE;
     if (civ._blessUntil > this.year) delta += 0.5;
-    // Cap pressure (L-02): a world stuck at MAX_ACTIVE_CIVS squeezes its most fragile member.
-    if (this._capPressureTargetId === civ.id && this._capStreak >= TUNING.CAP_PRESSURE_START) {
-      delta -= TUNING.CAP_PRESSURE_BASE + (this._capStreak - TUNING.CAP_PRESSURE_START) * TUNING.CAP_PRESSURE_RAMP;
-    }
+    // Gradual-model recovery aid: a crisis polity at peace slowly regains its footing. War,
+    // over-extension, exclaves, decline and calamities still drag it down (and can keep peeling
+    // cities away), but good stewardship (peace/blessing/revelation/shedding burden) can recover.
+    if (civ.inCrisis && civ.wars.length === 0) delta += TUNING.CRISIS_PEACE_RECOVERY_BONUS;
+    // Cap pressure (L-02) is intentionally disabled: reaching MAX_ACTIVE_CIVS blocks new
+    // multi-city breakaways instead of squeezing a polity to instant collapse.
     delta += (this.rng.next() - 0.5) * 1.0;
     civ.stability = clamp(civ.stability + delta, 0, 100);
 
@@ -7129,9 +7257,9 @@ export class Simulation {
       this._startGoldenAge(civ);
     }
 
-    // --- collapse (no collapse during warm start: keep the founders alive).
-    // Random independence is intentionally no longer called here; breakaways now grow out
-    // of city unrest and arriving rebel cohorts (_tickUnrest / _tickRebellions).
+    // --- crisis management / gradual recovery (no crisis during warm start).
+    // Never collapses a polity outright; low stability enters/worsens a crisis that feeds city
+    // unrest and rebel cohorts while recovery requires sustained stability.
     if (civ.alive && !this._warming) this._checkCollapse(civ);
   }
 
@@ -7225,7 +7353,8 @@ export class Simulation {
     for (const group of groups) created.push(this._createSuccessorCiv(civ, group));
 
     civ.stability = clamp(civ.stability + (deep ? 6 : 8), 0, 100);
-    civ._crisisYears = Math.max(0, civ._crisisYears - 1);
+    civ.crisisYears = Math.max(0, (civ.crisisYears || 0) - 1);
+    civ._crisisYears = civ.crisisYears;
     if (deep) civ._renewedYear = this.year;
     for (const nc of created) {
       const key = this._pkey(civ.id, nc.id);
@@ -7266,27 +7395,115 @@ export class Simulation {
     return true;
   }
 
-  _checkCollapse(civ) {
-    // L-12: reconstruction grace for fresh successors and neighbours that absorbed a collapsed
-    // polity — internal collapse is impossible while the grace lasts (conquest is unaffected).
+  /** Enter or worsen crisis state (used by natural _checkCollapse and calamity hits). */
+  _markCrisis(civ, yearsToAdd = 1) {
+    if (!civ || !civ.alive) return false;
+    // L-12 reconstruction grace: fresh successors/absorbed neighbours stay out of crisis.
     if (this.year < (civ._collapseGraceUntil || -1)) {
+      civ.inCrisis = false;
+      civ.crisisYears = 0;
       civ._crisisYears = 0;
+      civ._crisisRecoveryStreak = 0;
+      return false;
+    }
+    const bump = Math.max(1, Number.isFinite(yearsToAdd) ? Math.round(yearsToAdd) : 1);
+    if (!civ.inCrisis) {
+      civ.inCrisis = true;
+      civ.crisisYears = bump;
+    } else {
+      civ.crisisYears = Math.max(1, civ.crisisYears || 1) + bump;
+    }
+    civ._crisisYears = civ.crisisYears;
+    civ._crisisRecoveryStreak = 0;
+    return true;
+  }
+
+  /** End a crisis through sustained recovery; grants a small rebound and a golden chronicle entry. */
+  _recoverCivFromCrisis(civ) {
+    civ.inCrisis = false;
+    civ.crisisYears = 0;
+    civ._crisisYears = 0;
+    civ._crisisRecoveryStreak = 0;
+    civ.recoveryCount = (civ.recoveryCount || 0) + 1;
+    // Reform renews the polity's mandate: the decline clock restarts so recovery is durable.
+    civ._renewedYear = this.year;
+    civ.stability = clamp(civ.stability + TUNING.RECOVERY_STAB_BONUS, 0, 100);
+    for (const cid of civ.cityIds) {
+      const c = this.cities[cid];
+      if (!c || !c.alive || c.ownerId !== civ.id) continue;
+      c.unrest = Math.max(0, (c.unrest || 0) - TUNING.RECOVERY_UNREST_RELIEF);
+    }
+    // Normal peacetime rebellion cooldown (25~35y) resumes after recovery.
+    const normalUntil = this.year + this.rng.int(TUNING.REBEL_COOLDOWN_MIN, TUNING.REBEL_COOLDOWN_MAX);
+    const cur = this._rebellionCooldownUntil.get(civ.id);
+    if (cur === undefined || cur < normalUntil) this._rebellionCooldownUntil.set(civ.id, normalUntil);
+    this._recalcAllCityInfluences(civ);
+    const variant = ((civ.recoveryCount || 1) - 1) % 3;
+    const endings = [
+      `${josa(civ.name, '은', '는')} 분열의 위기를 딛고 다시 일어섰다.`,
+      `${josa(civ.name, '은', '는')} 등을 돌린 도시들을 되돌리지 않고도 개혁으로 다시 뭉쳤다.`,
+      `${josa(civ.name, '은', '는')} 상처를 딛고 새로운 기틀을 세웠다.`,
+    ];
+    const text = `도시들이 등을 돌린 뒤에도 남은 백성과 정권은 개혁으로 다시 뭉쳤다. ${endings[variant]}`;
+    this._emitEvent('golden', {
+      title: `재기 — ${civ.name}, 분열의 위기를 딛고 다시 일어서다`,
+      text,
+      civId: civ.id,
+      x: civ.capitalX,
+      y: civ.capitalY,
+      importance: 2,
+      involved: [civ.id],
+    });
+  }
+
+  /**
+   * Crisis management (replaces the old one-roll nationwide collapse).
+   * - Below COLLAPSE_STAB (24): enter/worsen crisis (inCrisis=true, crisisYears++).
+   * - While in crisis: stability >= RECOVERY_STAB (36) sustained for RECOVERY_STREAK years
+   *   triggers recovery (inCrisis=false, recoveryCount++, golden "재기" event).
+   * - Never splits or annexes a polity here; breakaways are driven by city unrest/rebel cohorts.
+   * - L-12 _collapseGraceUntil keeps inCrisis=false and counters at 0.
+   * Returns true when the crisis state changed (entered or recovered).
+   */
+  _checkCollapse(civ) {
+    if (!civ || !civ.alive) return false;
+    if (this.year < (civ._collapseGraceUntil || -1)) {
+      civ.inCrisis = false;
+      civ.crisisYears = 0;
+      civ._crisisYears = 0;
+      civ._crisisRecoveryStreak = 0;
       return false;
     }
     const s = civ.stability;
-    if (s < 20) civ._crisisYears += 1;
-    else civ._crisisYears = Math.max(0, civ._crisisYears - 1);
-    if (s >= TUNING.COLLAPSE_STAB) return false;
-    let p =
-      TUNING.COLLAPSE_BASE +
-      (TUNING.COLLAPSE_STAB - s) * TUNING.COLLAPSE_SLOPE +
-      Math.max(0, civ._crisisYears - 1) * 0.035;
-    if (civ.pop < 400) p += 0.02;
-    if (civ.wars.length > 0) p += 0.02;
-    if (this.rng.next() >= p) return false;
-    const cause = this.year - civ._recentCalamityYear <= 5 ? '대재앙' : '내란과 쇠퇴';
-    this._collapseCiv(civ, cause);
-    return true;
+    if (!civ.inCrisis) {
+      civ._crisisRecoveryStreak = 0;
+      if (s < TUNING.COLLAPSE_STAB) {
+        this._markCrisis(civ, 1);
+        return true;
+      }
+      civ.crisisYears = 0;
+      civ._crisisYears = 0;
+      return false;
+    }
+    // Already in crisis.
+    if (s < TUNING.COLLAPSE_STAB) {
+      civ.crisisYears = Math.max(1, civ.crisisYears || 1) + 1;
+      civ._crisisYears = civ.crisisYears;
+      civ._crisisRecoveryStreak = 0;
+      return false;
+    }
+    civ.crisisYears = Math.max(1, (civ.crisisYears || 1) - 1);
+    civ._crisisYears = civ.crisisYears;
+    if (s >= TUNING.RECOVERY_STAB) {
+      civ._crisisRecoveryStreak = (civ._crisisRecoveryStreak || 0) + 1;
+      if (civ._crisisRecoveryStreak >= TUNING.RECOVERY_STREAK) {
+        this._recoverCivFromCrisis(civ);
+        return true;
+      }
+    } else {
+      civ._crisisRecoveryStreak = 0;
+    }
+    return false;
   }
 
   /* ================================================================ */

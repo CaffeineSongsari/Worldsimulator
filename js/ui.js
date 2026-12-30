@@ -1427,6 +1427,7 @@ export class GameUI {
                   <strong class="rank-name"></strong>
                   <span class="rank-era"></span>
                   <span class="rank-war" hidden>${icon('swords')}</span>
+                  <span class="rank-crisis" hidden>위기</span>
                   <span class="rank-pop"></span>
                 </span>
                 <span class="rank-bar"><span class="rank-fill"></span></span>
@@ -1439,6 +1440,7 @@ export class GameUI {
             name: li.querySelector('.rank-name'),
             era: li.querySelector('.rank-era'),
             war: li.querySelector('.rank-war'),
+            crisis: li.querySelector('.rank-crisis'),
             pop: li.querySelector('.rank-pop'),
             fill: li.querySelector('.rank-fill'),
           };
@@ -1451,14 +1453,17 @@ export class GameUI {
         setText(r.name, civ.name || `문명 ${civ.id}`);
         setText(r.era, (ERAS[civ.era] || ERAS[0]).name);
         const atWar = Array.isArray(civ.wars) && civ.wars.length > 0;
+        const inCrisis = civ.inCrisis === true;
         r.war.hidden = !atWar;
         r.war.title = atWar ? `전쟁 중 — ${civ.wars.length}개 전선` : '';
+        r.crisis.hidden = !inCrisis;
+        r.crisis.title = inCrisis ? '분열 위기 — 안정도가 무너져 도시들이 반란으로 이탈할 수 있습니다' : '';
         setText(r.pop, `인구 ${formatNumber(civ.pop || 0)}`);
         setWidth(r.fill, (Math.max(0, Number(civ.power) || 0) / maxPower) * 100);
         r.fill.style.setProperty('--c', color);
         li.classList.toggle('is-selected', this.state.selectedCivId === civ.id);
-        r.btn.title = `${civ.name} — ${(ERAS[civ.era] || ERAS[0]).name}${atWar ? ` · 전쟁 중(${civ.wars.length}개 전선)` : ''} · 국력 ${formatNumber(civ.power || 0)} · 클릭해 관찰 (두 번 클릭하면 수도로 이동)`;
-        r.btn.setAttribute('aria-label', `${idx + 1}위 ${civ.name}, ${(ERAS[civ.era] || ERAS[0]).name}, 국력 ${formatNumber(civ.power || 0)}, 인구 ${formatNumber(civ.pop || 0)}${atWar ? ', 전쟁 중' : ''}`);
+        r.btn.title = `${civ.name} — ${(ERAS[civ.era] || ERAS[0]).name}${atWar ? ` · 전쟁 중(${civ.wars.length}개 전선)` : ''}${inCrisis ? ' · 분열 위기' : ''} · 국력 ${formatNumber(civ.power || 0)} · 클릭해 관찰 (두 번 클릭하면 수도로 이동)`;
+        r.btn.setAttribute('aria-label', `${idx + 1}위 ${civ.name}, ${(ERAS[civ.era] || ERAS[0]).name}, 국력 ${formatNumber(civ.power || 0)}, 인구 ${formatNumber(civ.pop || 0)}${atWar ? ', 전쟁 중' : ''}${inCrisis ? ', 분열 위기' : ''}`);
         if (ov.ranking.children[idx] !== li) ov.ranking.insertBefore(li, ov.ranking.children[idx] || null);
         seen.add(civ.id);
       });
@@ -1793,12 +1798,17 @@ export class GameUI {
       }
     }
 
-    /* badges: war / golden age */
+    /* badges: war / crisis / golden age */
     const wars = alive && typeof sim.getWarsOf === 'function' ? (sim.getWarsOf(civ.id) || []) : (alive && Array.isArray(civ.wars) ? civ.wars.map((enemyId) => ({ enemyId })) : []);
     const goldenUntil = Number.isFinite(civ.goldenAgeUntil) ? civ.goldenAgeUntil : -1;
     const golden = alive && goldenUntil > (Number.isFinite(sim.year) ? sim.year : 0);
+    const inCrisis = alive && civ.inCrisis === true;
+    const crisisYearsNum = Number(civ.crisisYears);
+    const crisisYears = Number.isFinite(crisisYearsNum) && crisisYearsNum >= 1 ? Math.round(crisisYearsNum) : null;
+    const crisisText = crisisYears != null ? `분열 위기 · ${crisisYears}년째` : '분열 위기';
     let badges = '';
     if (alive && wars.length > 0) badges += `<span class="civ-badge is-war">${icon('swords')}전쟁 중 · ${wars.length}개 전선</span>`;
+    if (inCrisis) badges += `<span class="civ-badge is-crisis" title="안정도가 무너져 도시들이 반란으로 이탈할 수 있습니다">${icon('alert')}${escapeHtml(crisisText)}</span>`;
     if (golden) badges += `<span class="civ-badge is-golden">${icon('bless')}황금기 · ${escapeHtml(formatYear(goldenUntil))}까지</span>`;
     if (this.state.civSigs.badges !== badges) {
       this.state.civSigs.badges = badges;
