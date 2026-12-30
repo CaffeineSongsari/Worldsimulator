@@ -11,6 +11,7 @@ import {
   MAX_PROVIDENCE,
   PROVIDENCE_REGEN,
   BASE_TICKS_PER_SECOND,
+  WORLD_ARCHETYPE_BY_KEY,
 } from './config.js';
 
 /* ── constants ─────────────────────────────────────────────────────────── */
@@ -454,6 +455,7 @@ export class GameUI {
     this._seenIds = new Set();
     this._rankEls = new Map();
     this._ov = {};
+    this._archetype = null;
     this._civ = null;
     this._ent = null;
     this._modalTimer = 0;
@@ -870,6 +872,7 @@ export class GameUI {
     }
     this._world = world || null;
     this._seed = seed;
+    this._archetype = this._resolveArchetype(world);
     this._syncFilterChips();
     this._syncMobileTabs('map');
     document.body.dataset.mobileTab = 'map';
@@ -882,6 +885,19 @@ export class GameUI {
     this.el.panelScroll.scrollTop = 0;
     this._rebuildChronicle();
     this.el.chronScroll.scrollTop = 0;
+  }
+
+  _resolveArchetype(world) {
+    const rawKey = world && typeof world.archetype === 'string' ? world.archetype.trim().toLowerCase() : '';
+    const key = rawKey && Object.prototype.hasOwnProperty.call(WORLD_ARCHETYPE_BY_KEY, rawKey) ? rawKey : 'classic';
+    const meta = WORLD_ARCHETYPE_BY_KEY[key] || WORLD_ARCHETYPE_BY_KEY.classic || null;
+    const name = (world && typeof world.archetypeName === 'string' && world.archetypeName.trim())
+      || (meta && meta.name)
+      || '네 대륙의 세계';
+    const desc = (world && typeof world.archetypeDesc === 'string' && world.archetypeDesc.trim())
+      || (meta && meta.desc)
+      || '';
+    return { key, name, desc };
   }
 
   /* ── header / HUD ────────────────────────────────────────────────────── */
@@ -1314,14 +1330,20 @@ export class GameUI {
         <h3 class="sec-title"><span>전쟁 현황</span><span class="sec-note" data-ov="warNote"></span></h3>
         <div data-ov="warsBox"></div>
       </section>
-      <p class="ov-foot">${icon('info')}<span>세계 시드 <strong data-ov="seed"></strong> · 주소 뒤에 <code>?seed=…</code>를 붙이면 같은 세계를 다시 지켜볼 수 있습니다.</span></p>
+      <p class="ov-foot">${icon('info')}<span>세계 유형 <strong data-ov="worldType"></strong> · 시드 <strong data-ov="seed"></strong> · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.</span></p>
     `;
     const q = (k) => view.querySelector(`[data-ov="${k}"]`);
     this._ov = {
       civs: q('civs'), pop: q('pop'), cities: q('cities'), wars: q('wars'), warsTile: q('warsTile'),
       eraNote: q('eraNote'), eraBar: q('eraBar'), eraLegend: q('eraLegend'),
       ranking: q('ranking'), warNote: q('warNote'), warsBox: q('warsBox'), seed: q('seed'),
+      worldType: q('worldType'),
     };
+    if (this._ov.worldType) {
+      const arch = this._archetype || null;
+      this._ov.worldType.textContent = arch && arch.name ? arch.name : '—';
+      this._ov.worldType.title = arch && arch.desc ? arch.desc : '';
+    }
     this.state.eraSig = '';
     this.state.warSig = '';
     this.state.warNoteSig = '';
@@ -1340,6 +1362,12 @@ export class GameUI {
     setText(ov.wars, String(summary.warsCount));
     if (ov.warsTile) ov.warsTile.classList.toggle('is-alert', summary.warsCount > 0);
     setText(ov.seed, String(this._seed ?? (sim.world && sim.world.seed) ?? '—'));
+    if (ov.worldType) {
+      const arch = this._archetype || { name: '—', desc: '' };
+      setText(ov.worldType, arch.name || '—');
+      const desc = arch.desc || '';
+      if (ov.worldType.title !== desc) ov.worldType.title = desc;
+    }
 
     /* 시대 분포 */
     const counts = summary.eraCounts;

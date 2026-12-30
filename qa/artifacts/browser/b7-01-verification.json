@@ -1,0 +1,906 @@
+{
+  "generatedAt": "2026-12-30T02:22:03.771Z",
+  "screenshots": [
+    "72-desktop-live-b7-01-building.png",
+    "74-desktop-live-b7-01-builder.png",
+    "73-desktop-live-b7-01-road.png"
+  ],
+  "sites": {
+    "old": {
+      "renderer": {
+        "hasFix": false,
+        "zoom": 4.3307142857142855,
+        "fit": 4.3307142857142855
+      },
+      "years": {
+        "104": {
+          "buildings": {
+            "sites": 1,
+            "included": 0,
+            "occluded": 1,
+            "centerHitSite": 0,
+            "centerHitCohort": 1,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 77,
+                "name": "시장",
+                "progress": 0.34,
+                "builders": [
+                  "76:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 76
+                },
+                "builderEntries": [
+                  {
+                    "id": 76,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 76
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "roads": {
+            "sites": 1,
+            "included": 0,
+            "occluded": 1,
+            "centerHitSite": 0,
+            "centerHitCohort": 1,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 18,
+                "progress": 0.4,
+                "builders": [
+                  "77:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 77
+                },
+                "builderEntries": [
+                  {
+                    "id": 77,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 77
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "155": {
+          "buildings": {
+            "sites": 14,
+            "included": 1,
+            "occluded": 13,
+            "centerHitSite": 1,
+            "centerHitCohort": 13,
+            "builderEntries": 14,
+            "details": [
+              {
+                "id": 129,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "132:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 132
+                },
+                "builderEntries": [
+                  {
+                    "id": 132,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 132
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 130,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "133:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 133
+                },
+                "builderEntries": [
+                  {
+                    "id": 133,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 133
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 131,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "134:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 134
+                },
+                "builderEntries": [
+                  {
+                    "id": 134,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 134
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 132,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "135:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 135
+                },
+                "builderEntries": [
+                  {
+                    "id": 135,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 135
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "roads": {
+            "sites": 1,
+            "included": 0,
+            "occluded": 1,
+            "centerHitSite": 0,
+            "centerHitCohort": 1,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 31,
+                "progress": 0.46,
+                "builders": [
+                  "141:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 141
+                },
+                "builderEntries": [
+                  {
+                    "id": 141,
+                    "screenX": 387,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 141
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "600": {
+          "buildings": {
+            "sites": 1,
+            "included": 0,
+            "occluded": 1,
+            "centerHitSite": 0,
+            "centerHitCohort": 1,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 548,
+                "name": "성벽",
+                "progress": 0.3,
+                "builders": [
+                  "607:working"
+                ],
+                "included": false,
+                "centerHit": {
+                  "kind": "cohort",
+                  "id": 607
+                },
+                "builderEntries": [
+                  {
+                    "id": 607,
+                    "screenX": 525,
+                    "screenY": 314,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 607
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "roads": {
+            "sites": 0,
+            "included": 0,
+            "occluded": 0,
+            "centerHitSite": 0,
+            "centerHitCohort": 0,
+            "builderEntries": 0,
+            "details": []
+          }
+        }
+      },
+      "errors": []
+    },
+    "new": {
+      "renderer": {
+        "hasFix": true,
+        "zoom": 4.3307142857142855,
+        "fit": 4.3307142857142855
+      },
+      "years": {
+        "104": {
+          "buildings": {
+            "sites": 1,
+            "included": 1,
+            "occluded": 0,
+            "centerHitSite": 1,
+            "centerHitCohort": 0,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 77,
+                "name": "시장",
+                "progress": 0.34,
+                "builders": [
+                  "76:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 77
+                },
+                "builderEntries": [
+                  {
+                    "id": 76,
+                    "screenX": 384.4,
+                    "screenY": 326.1,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 76
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "roads": {
+            "sites": 1,
+            "included": 1,
+            "occluded": 0,
+            "centerHitSite": 1,
+            "centerHitCohort": 0,
+            "builderEntries": 0,
+            "details": [
+              {
+                "id": 18,
+                "progress": 0.4,
+                "builders": [
+                  "77:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "road",
+                  "id": 18
+                },
+                "builderEntries": []
+              }
+            ]
+          }
+        },
+        "155": {
+          "buildings": {
+            "sites": 14,
+            "included": 14,
+            "occluded": 0,
+            "centerHitSite": 14,
+            "centerHitCohort": 0,
+            "builderEntries": 13,
+            "details": [
+              {
+                "id": 129,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "132:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 129
+                },
+                "builderEntries": [
+                  {
+                    "id": 132,
+                    "screenX": 384.4,
+                    "screenY": 326.2,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 132
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 130,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "133:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 130
+                },
+                "builderEntries": [
+                  {
+                    "id": 133,
+                    "screenX": 384.4,
+                    "screenY": 325.9,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 133
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 131,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "134:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 131
+                },
+                "builderEntries": [
+                  {
+                    "id": 134,
+                    "screenX": 384.4,
+                    "screenY": 326,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 134
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 132,
+                "name": "작업장",
+                "progress": 1,
+                "builders": [
+                  "135:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 132
+                },
+                "builderEntries": [
+                  {
+                    "id": 135,
+                    "screenX": 384.4,
+                    "screenY": 325.8,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 135
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "roads": {
+            "sites": 1,
+            "included": 1,
+            "occluded": 0,
+            "centerHitSite": 1,
+            "centerHitCohort": 0,
+            "builderEntries": 1,
+            "details": [
+              {
+                "id": 31,
+                "progress": 0.46,
+                "builders": [
+                  "141:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "road",
+                  "id": 31
+                },
+                "builderEntries": [
+                  {
+                    "id": 141,
+                    "screenX": 381.7,
+                    "screenY": 329.1,
+                    "hit": {
+                      "kind": "cohort",
+                      "id": 141
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "600": {
+          "buildings": {
+            "sites": 1,
+            "included": 1,
+            "occluded": 0,
+            "centerHitSite": 1,
+            "centerHitCohort": 0,
+            "builderEntries": 0,
+            "details": [
+              {
+                "id": 548,
+                "name": "성벽",
+                "progress": 0.3,
+                "builders": [
+                  "607:working"
+                ],
+                "included": true,
+                "centerHit": {
+                  "kind": "building",
+                  "id": 548
+                },
+                "builderEntries": []
+              }
+            ]
+          },
+          "roads": {
+            "sites": 0,
+            "included": 0,
+            "occluded": 0,
+            "centerHitSite": 0,
+            "centerHitCohort": 0,
+            "builderEntries": 0,
+            "details": []
+          }
+        }
+      },
+      "errors": []
+    }
+  },
+  "sampleYears": {
+    "104": {
+      "view": "building77@rel5",
+      "focus": {
+        "x": 79.5,
+        "y": 45.5
+      },
+      "visibleCount": 19,
+      "kinds": {
+        "cohort": 3,
+        "building": 15,
+        "road": 1
+      },
+      "actualClicks": 19,
+      "skippedDom": 0,
+      "mismatches": [],
+      "hitTestMismatches": []
+    },
+    "155": {
+      "view": "firstCentralBuilderSite@rel5",
+      "focus": {
+        "x": 90.5,
+        "y": 72.5,
+        "id": 129
+      },
+      "visibleCount": 33,
+      "kinds": {
+        "cohort": 8,
+        "building": 25
+      },
+      "actualClicks": 33,
+      "skippedDom": 0,
+      "mismatches": [],
+      "hitTestMismatches": []
+    },
+    "600": {
+      "view": "building548@rel5",
+      "focus": {
+        "x": 156.5,
+        "y": 15.5,
+        "id": 548
+      },
+      "visibleCount": 72,
+      "kinds": {
+        "cohort": 4,
+        "building": 62,
+        "road": 6
+      },
+      "actualClicks": 62,
+      "skippedDom": 10,
+      "mismatches": [],
+      "hitTestMismatches": []
+    }
+  },
+  "checks": {
+    "building104": {
+      "inVisible": true,
+      "builderInVisible": true,
+      "visibleCount": 19,
+      "entry": {
+        "sx": 387,
+        "sy": 310.2,
+        "pageX": 702,
+        "pageY": 385.2,
+        "onCanvas": true
+      },
+      "builderEntry": {
+        "sx": 384.4,
+        "sy": 326.1,
+        "pageX": 699.4,
+        "pageY": 401.1,
+        "onCanvas": true
+      },
+      "separationPx": 16
+    },
+    "road104": {
+      "inVisible": true,
+      "builderInVisible": false,
+      "visibleCount": 39,
+      "entry": {
+        "sx": 387,
+        "sy": 314,
+        "pageX": 702,
+        "pageY": 389,
+        "onCanvas": true
+      },
+      "separationPx": null
+    },
+    "road104BuilderAt50": {
+      "builderInVisible": true,
+      "entry": {
+        "sx": 381.7,
+        "sy": 329.1,
+        "pageX": 696.7,
+        "pageY": 404.1,
+        "onCanvas": true
+      }
+    },
+    "detailChecks": {
+      "building": {
+        "tooltip": {
+          "hidden": false,
+          "title": "아젠의 시장",
+          "badge": "건물",
+          "status": "공사 중",
+          "text": "아젠의 시장 | 건물 | 엘리시움 · 아젠 | 상태 | 공사 중 | 종류 | 시장 | 현재 효과 | 효과 없음"
+        },
+        "inspector": {
+          "hidden": false,
+          "text": "건물 | 공사 중 | 아젠의 시장 | 엘리시움 · 아젠 | 공사 진행률 | 34% | 종류 | 시장 | 현재 효과 | 효과 없음 | 위치 | (79, 45) | 내구도 | 0 / 100 | 완공 연도 | 미완공 | 공사 연수 | 3년 | 시대 양식 | 고대 | 아젠에 시장을 짓고 있습니다. 인부들이 현장에서 일하면 공사가 더 빨라집니다. | 위치로 이동 | 이 문명 관찰 | 총람으로",
+          "selectedEntity": {
+            "kind": "building",
+            "id": 77
+          },
+          "overviewHidden": true,
+          "civHidden": true,
+          "title": "관찰 대상"
+        },
+        "errs": []
+      },
+      "builder": {
+        "tooltip": {
+          "hidden": false,
+          "title": "인부 — 시장 현장",
+          "badge": "인부",
+          "status": "작업 중",
+          "text": "인부 — 시장 현장 | 인부 | 엘리시움 · 아젠 | 상태 | 작업 중 | 역할 | 인부 | 인원 | 43명"
+        },
+        "inspector": {
+          "hidden": false,
+          "text": "인부 | 작업 중 | 인부 — 시장 현장 | 엘리시움 · 아젠 | 현장 공정 | 34% | 역할 | 인부 | 인원 | 43명 | 상태 | 작업 중 | 현장 | 시장 현장 | 속도 | 2.6타일/년 | 실은 것 | 자재 | 현장에서 망치와 곡괭이를 들고 일하고 있습니다. 현장 공사가 35% 빨라집니다. | 위치로 이동 | 이 문명 관찰 | 총람으로",
+          "selectedEntity": {
+            "kind": "cohort",
+            "id": 76
+          },
+          "overviewHidden": true,
+          "civHidden": true,
+          "title": "관찰 대상"
+        },
+        "errs": []
+      },
+      "road": {
+        "tooltip": {
+          "hidden": false,
+          "title": "베르난–아젠 도로",
+          "badge": "도로",
+          "status": "공사 중",
+          "text": "베르난–아젠 도로 | 도로 | 엘리시움 · 베르난 ↔ 아젠 | 상태 | 공사 중 | 구간 | 베르난 ↔ 아젠 | 길이 | 5.0타일"
+        },
+        "inspector": {
+          "hidden": false,
+          "text": "도로 | 공사 중 | 베르난–아젠 도로 | 엘리시움 · 베르난 ↔ 아젠 | 공사 진행률 | 40% | 구간 | 베르난 ↔ 아젠 | 길이 | 5.0타일 | 상태 | 공사 중 | 공사 연수 | 3년 | 개통 연도 | 미개통 | 효과 | 성장 +4% · 연구/문화 +6% · 교역 · 행군 +70% | 베르난과 아젠을 잇는 길을 내고 있습니다. 인부들이 터를 다지고 있습니다. | 위치로 이동 | 이 문명 관찰 | 총람으로",
+          "selectedEntity": {
+            "kind": "road",
+            "id": 18
+          },
+          "overviewHidden": true,
+          "civHidden": true,
+          "title": "관찰 대상"
+        },
+        "errs": []
+      },
+      "roadBuilder": {
+        "tooltip": {
+          "hidden": false,
+          "title": "인부 — 베르난–아젠 도로 공사장",
+          "badge": "인부",
+          "status": "작업 중",
+          "text": "인부 — 베르난–아젠 도로 공사장 | 인부 | 엘리시움 · 베르난 | 상태 | 작업 중 | 역할 | 인부 | 인원 | 75명"
+        },
+        "inspector": {
+          "hidden": false,
+          "text": "인부 | 작업 중 | 인부 — 베르난–아젠 도로 공사장 | 엘리시움 · 베르난 | 현장 공정 | 40% | 역할 | 인부 | 인원 | 75명 | 상태 | 작업 중 | 현장 | 베르난–아젠 도로 공사장 | 속도 | 2.6타일/년 | 실은 것 | 자재 | 현장에서 망치와 곡괭이를 들고 일하고 있습니다. 현장 공사가 35% 빨라집니다. | 위치로 이동 | 이 문명 관찰 | 총람으로",
+          "selectedEntity": {
+            "kind": "cohort",
+            "id": 77
+          },
+          "overviewHidden": true,
+          "civHidden": true,
+          "title": "관찰 대상"
+        },
+        "errs": []
+      }
+    },
+    "zoomProbe": [
+      {
+        "label": "y104-road18-builder77",
+        "year": 104,
+        "kind": "road",
+        "id": 18,
+        "builderId": 77,
+        "rows": [
+          {
+            "rel": 2.2,
+            "z": 9.53,
+            "detailLevel": 1,
+            "siteIn": true,
+            "builderInList": true,
+            "builderPointHit": {
+              "kind": "cohort",
+              "id": 77
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          },
+          {
+            "rel": 3.3,
+            "z": 14.29,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 76
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          },
+          {
+            "rel": 4,
+            "z": 17.32,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": true,
+            "builderPointHit": {
+              "kind": "cohort",
+              "id": 77
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          },
+          {
+            "rel": 5,
+            "z": 21.65,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": true,
+            "builderPointHit": {
+              "kind": "cohort",
+              "id": 77
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          },
+          {
+            "rel": 6,
+            "z": 25.98,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": true,
+            "builderPointHit": {
+              "kind": "cohort",
+              "id": 77
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          },
+          {
+            "rel": 8,
+            "z": 34.65,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": true,
+            "builderPointHit": {
+              "kind": "cohort",
+              "id": 77
+            },
+            "builderPoint": {
+              "sx": 381.7,
+              "sy": 329.1
+            }
+          }
+        ]
+      },
+      {
+        "label": "y600-building548-builder607",
+        "year": 600,
+        "kind": "building",
+        "id": 548,
+        "builderId": 607,
+        "rows": [
+          {
+            "rel": 2.2,
+            "z": 9.53,
+            "detailLevel": 1,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 663.3,
+              "sy": 154.8
+            }
+          },
+          {
+            "rel": 3.3,
+            "z": 14.29,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 607.9,
+              "sy": 229.7
+            }
+          },
+          {
+            "rel": 4,
+            "z": 17.32,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 572.7,
+              "sy": 277.3
+            }
+          },
+          {
+            "rel": 5,
+            "z": 21.65,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 522.4,
+              "sy": 323.8
+            }
+          },
+          {
+            "rel": 6,
+            "z": 25.98,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 472.1,
+              "sy": 324.7
+            }
+          },
+          {
+            "rel": 8,
+            "z": 34.65,
+            "detailLevel": 2,
+            "siteIn": true,
+            "builderInList": false,
+            "builderPointHit": {
+              "kind": "building",
+              "id": 540
+            },
+            "builderPoint": {
+              "sx": 382.8,
+              "sy": 326.6
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "errors": []
+}

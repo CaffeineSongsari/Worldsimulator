@@ -1,0 +1,42 @@
+세계의 흐름 — QA-B 브라우저 E2E 검증
+root=C:\Users\82352\source\VSCode\Worldsimulator
+playwright-core=C:/Users/82352/AppData/Local/Temp/opencode/qa-tools/node_modules/playwright-core
+chrome=C:/Program Files/Google/Chrome/Application/chrome.exe
+server=http://127.0.0.1:50505/repo/ (port 50505, prefix /repo/)
+snapshot milestones: multiWar={"year":470,"target":"로한","wars":2} collapse={"year":377,"name":"아스텔리아","kind":"conquest"} firstSuccessor={"year":770,"name":"미라벨","heirs":[16,17]} firstAbsorb={"year":591,"name":"아케론","heirs":[0,4]} majorChartYear=248 at1301={"events":847,"active":11,"dead":26}
+snapshot actors: start={"year":100,"buildings":75,"roads":17,"cohorts":7,"armies":0,"buildingStatus":{"active":75},"roadStatus":{"active":17},"cohortKinds":{"merchant":7},"stats":{"buildingsCompleted":46,"buildingsDamaged":5,"buildingsRepaired":5,"roadsCompleted":17,"caravanTrips":127,"campaigns":0,"campaignsWon":0,"campaignsLost":0,"citiesStormed":0,"rebellions":0}} building@104(#77 시장 아젠) damaged@315(#184) repair@107(#76) clickableRepair@318→319(#186) ruin@105(#76) roadBuild@104(#18) roadDone@106(#18) clickableBld@155(#140) clickableRoad@152(#29) army@308(#1 카스피안→벨카르) siege@310(#1 벨카르) capture@315(벨카르 페르미온→코르반) rebel@315(루카스→벨카르) revolt@317(아스텔리아/루카스) armyReturn@315 armyGone@318 showcases={"ms":70417,"ma":70417}
+snapshot territory: exclave@263(카르멘/네레이아 월경지 — 통제 어려움 +15) exclaveRebel@340(자파르→세레스/revolt@342) siege@310→315(벨카르 13→11→10→9→8→8) archetypes=classic:7255/b4b05cf7, pangaea:7315/f0e8dc32, archipelago:6820/d0cf0499, twin:7169/b75c2af7, fractured:7441/f5020fa7
+
+━━━ 1. 정적 배포 / GitHub Pages 재현 ━━━
+
+━━━ 2. 기능 E2E — 데스크톱 1440×900 ━━━
+[PASS] KEY-SPACE-01 Space 일시정지 단축키 — 각 시나리오를 재생 중에서 시작, 버튼 포커스 후 지도 클릭+Space가 이전 버튼(속도/도움말/새 세계)을 재실행하지 않고 일시정지해야 함 (8267ms)
+[PASS] MAP-01 지도 카메라 — 휠 줌·드래그 팬·+/- 버튼/키·F 전체보기·fit 클램프 (7762ms)
+[PASS] SEL-01 지도 클릭 — 문명 영토 선택, 같은 문명 재클릭 해제, 다른 문명 전환, 바다 클릭 해제 (5601ms)
+[PASS] TOOL-01 축복 — 도구 클릭→지도 클릭: 섭리 -18, 안정 +6·30년 지속, 토스트, 이벤트 +1, 이펙트 (5472ms)
+[PASS] TOOL-02 계시 — 기술/문화/안정 상승·20년 황금기, 섭리 -30, 도구 해제·토스트 (3150ms)
+
+━━━ 3. 장기 실행 / 성능 / 안정성 ━━━
+
+━━━ 4. 반응형 / 모바일 / 접근성 / 시각 리뷰 검증 ━━━
+
+━━━ 5. 고배율 상세 레이어 / 멸망 계승·흡수 UI (Dev-R3/U3) ━━━
+
+━━━ 6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터 ━━━
+[PASS] LIVING-01 실제 건물(공사/완공/손상/폐허/복구) — 고배율 실제 클릭→관찰 대상 인스펙터·진행률 틱 갱신·호버 요약·위치로 이동/이 문명 관찰/총람으로·건물>문명 우선·도구 개입 최우선 (28827ms)
+[PASS] LIVING-02 실제 도로·상인 — 개요 레벨0 제외/고배율 노출, 상인·활성 도로 getVisibleEntities 실제 클릭→인스펙터·호버 요약, 상인 교역(caravanTrips) 증가, 도로 공사→개통 진행·통계 일치 (13002ms)
+[PASS] LIVING-03 B7-01 회귀 — 공사 중 건물·도로와 작업 인부가 같은 중심에 공존해도 getVisibleEntities 포함·중심 호버/실제 클릭 시 공사 현장 인스펙터(sim 일치·진행률), 인부 기준점 실제 클릭 시 cohort 인스펙터, 104/155/600년 전 항목 자가 클릭 일치 (66526ms)
+[PASS] ARMY-01 실제 원정·공성·점령 — 개요(레벨0) 군단 마커·실제 클릭→인스펙터, 고배율 행군·공성/전투 인스펙터(공성 진행률·공격/수비), 1틱 이상 공성 후 실제 점령(사건·소유권·깃발·건물 손상·귀환), 귀환 완료 후 사라짐 안내 (18926ms)
+[PASS] REBEL-01 불만·반란 — 도시 불만(임계 45 이상)·표식, 반란 민병대 고배율 실제 클릭→인스펙터(지도자/병력/목표/상태)·행군 갱신, 반란 성공 후 새 문명·founderLeader·도시 이전·봉기 이벤트/연대기·원 소속 유지 (10258ms)
+[PASS] INSPECTOR-01 관찰 인스펙터 반응형/접근성 — 1440×900·1280×720·1024×768·390×844·844×390에서 건물/군단/전투/반란/사라짐 넘침·가림 없음, 버튼 실제 클릭/터치 가능·접근 이름·포커스 링/Enter, 중복 id 0 (49988ms)
+[PASS] INSPECTOR-02 모바일 엔티티 탭 흐름(390×844·844×390) — 지도에서 실제 터치로 엔티티 선택→총람 시트 인스펙터 표시→"이 문명 관찰"/"총람으로" 터치 동작·터치 타깃·중복 id 0·스크린샷 (19485ms)
+
+━━━ 7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지 ━━━
+[PASS] WORLD-03 세계 유형 5종 로드·시각 차이 — ?seed=70417&world=<key> 5종 실제 로드, 유형 메타/총람/지형 시그니처 차이, 자동 재생·도구·문명 카드, 콘솔 0, 스크린샷 5장 (23937ms)
+[PASS] WORLD-04 무작위 첫 방문·새 세계 다양성·URL 재현 — 파라미터 없음 10회+ 랜덤 시드/유형·새로고침 재현, URL 정규화(seed/archetype/world/무효 world), 새 세계 8연속(새 시드+직전과 다른 유형·로딩/선택/도구/인스펙터 초기화·자동 재생), 총람 하단 1440/1280/390 레이아웃 (69582ms)
+[PASS] TERRITORY-01 도시 중심 연결 영토·월경지·포위 축소 — 모든 도시 8방향 연결(중심 포함)·고립 조각 0·influenceTarget 10..150, 자연 월경지 불만/월경지 반란→봉기, 포위 연간 축소→남은 영토 승자 이전, 실제 지도/스크린샷 (19752ms)
+
+════════════════════════════════════════════════
+총 15개 테스트 — 통과 15 / 실패 0 (354.4s)
+summary: qa/artifacts/browser/summary.json
+screenshots: 38개 → qa/screenshots/

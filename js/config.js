@@ -292,6 +292,36 @@ export const BUILDING_TYPES = [
 
 export const BUILDING_BY_KEY = Object.fromEntries(BUILDING_TYPES.map((b) => [b.key, b]));
 
+/**
+ * World layout archetypes. `classic` is the legacy four-continent layout used
+ * when generateWorld(seed) is called without options. Other archetypes are
+ * selected explicitly ({ archetype }) or at random for new worlds.
+ */
+export const WORLD_ARCHETYPES = [
+  {
+    key: 'classic', name: '네 대륙의 세계',
+    desc: '중앙의 큰 대륙과 서쪽·북동·남동의 대륙이 바다로 나뉜 고전적인 세계.',
+  },
+  {
+    key: 'pangaea', name: '초대륙의 세계',
+    desc: '거대한 초대륙이 세계를 지배하고, 먼 바다 건너 작은 대륙들이 떠 있는 세계.',
+  },
+  {
+    key: 'archipelago', name: '군도의 세계',
+    desc: '크고 작은 섬들이 바다를 가로질러 흩어져 항해와 해상 교역이 중요한 세계.',
+  },
+  {
+    key: 'twin', name: '쌍둥이 대륙의 세계',
+    desc: '두 개의 거대한 대륙이 중앙 바다를 사이에 두고 마주 보는 세계.',
+  },
+  {
+    key: 'fractured', name: '분열된 세계',
+    desc: '네 갈래 대륙이 중앙의 내해를 둘러싸고 조각조각 맞물린 세계.',
+  },
+];
+
+export const WORLD_ARCHETYPE_BY_KEY = Object.fromEntries(WORLD_ARCHETYPES.map((w) => [w.key, w]));
+
 /** Fictional leader names used for generals and rebel organizers. */
 export const LEADER_NAMES = [
   '아르텐', '벨리사', '카이론', '도리안', '엘라라', '파르한', '그리셀', '하르칸',

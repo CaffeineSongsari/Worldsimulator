@@ -226,6 +226,215 @@ function checkEntityDetailsShape(d, label, expectedKind) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Territory audit helpers (Dev-S5 connected city territory)           */
+/* ------------------------------------------------------------------ */
+
+const TERRITORY_AUDIT_SCRATCH = new Map();
+function getTerritoryAuditScratch(n) {
+  let s = TERRITORY_AUDIT_SCRATCH.get(n);
+  if (!s) {
+    s = { mark: new Int32Array(n), queue: new Int32Array(n), gen: 0 };
+    TERRITORY_AUDIT_SCRATCH.set(n, s);
+  }
+  return s;
+}
+
+/** Full public-state territory audit: every owned tile belongs to a living city, every city
+ * is 8-connected to its center, centers are owned by themselves, counters match exactly. */
+function auditTerritory(sim, world, label) {
+  const W = sim.W;
+  const H = sim.H;
+  const N = W * H;
+  const owner = sim.tileOwner;
+  const ct = sim.cityTile;
+  const fail = (msg) => {
+    throw new Error(`TERRITORY INVARIANT ${label} @${sim.year}: ${msg}`);
+  };
+  const counts = new Int32Array(sim.cities.length);
+  let owned = 0;
+  for (let i = 0; i < N; i += 1) {
+    const o = owner[i];
+    const cid = ct[i];
+    if (o < 0) {
+      if (cid !== -1) fail(`unowned tile ${i} has cityTile ${cid}`);
+      continue;
+    }
+    if (o >= sim.civs.length) fail(`tile ${i} owner id ${o} invalid`);
+    const civ = sim.civs[o];
+    if (!civ || !civ.alive) fail(`tile ${i} owned by dead civ ${o}`);
+    if (cid < 0 || cid >= sim.cities.length) fail(`owned tile ${i} has invalid city ${cid}`);
+    const city = sim.cities[cid];
+    if (!city || !city.alive || city.ownerId !== o) fail(`tile ${i} city ${cid} invalid/owner mismatch`);
+    if (world.land[i] !== 1) fail(`water tile ${i} is owned`);
+    counts[cid] += 1;
+    owned += 1;
+  }
+  const scratch = getTerritoryAuditScratch(N);
+  const mark = scratch.mark;
+  const q = scratch.queue;
+  for (let ci = 0; ci < sim.cities.length; ci += 1) {
+    const city = sim.cities[ci];
+    if (!city.alive) {
+      if (counts[ci] !== 0) fail(`dead city ${ci} still has ${counts[ci]} tiles`);
+      if (city.tiles !== 0) fail(`dead city ${ci} tiles ${city.tiles}`);
+      if (city.isExclave !== false) fail(`dead city ${ci} isExclave must be false`);
+      continue;
+    }
+    if (city.tiles !== counts[ci]) fail(`city ${city.id} tiles=${city.tiles} vs array ${counts[ci]}`);
+    if (city.tiles < 1) fail(`city ${city.id} has no territory`);
+    if (typeof city.isExclave !== 'boolean') fail(`city ${city.id} isExclave not boolean`);
+    if (city.isCapital && city.isExclave) fail(`capital city ${city.id} flagged as exclave`);
+    if (
+      !Number.isInteger(city.influenceTarget) ||
+      city.influenceTarget < TUNING.INFLUENCE_MIN ||
+      city.influenceTarget > TUNING.INFLUENCE_MAX
+    ) {
+      fail(`city ${city.id} influenceTarget ${city.influenceTarget} out of range`);
+    }
+    const center = city.y * W + city.x;
+    if (owner[center] !== city.ownerId) fail(`city ${city.id} center tile owner mismatch`);
+    if (ct[center] !== city.id) fail(`city ${city.id} center tile city mismatch`);
+    scratch.gen += 1;
+    const gen = scratch.gen;
+    let head = 0;
+    let tail = 0;
+    let reached = 0;
+    mark[center] = gen;
+    q[tail] = center;
+    tail += 1;
+    reached += 1;
+    while (head < tail) {
+      const cur = q[head];
+      head += 1;
+      const base = cur * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[base + d];
+        if (ni < 0 || mark[ni] === gen || ct[ni] !== city.id) continue;
+        mark[ni] = gen;
+        q[tail] = ni;
+        tail += 1;
+        reached += 1;
+      }
+    }
+    if (reached !== counts[ci]) {
+      fail(`city ${city.id}(${city.name}) territory disconnected (${reached}/${counts[ci]} connected)`);
+    }
+  }
+  for (const civ of sim.getActiveCivs()) {
+    let land = 0;
+    const civCities = [];
+    for (const cid of civ.cityIds) {
+      const c = sim.cities[cid];
+      if (!c || !c.alive || c.ownerId !== civ.id) fail(`civ ${civ.id} cityIds entry ${cid} invalid`);
+      land += c.tiles;
+      civCities.push(c);
+    }
+    if (civ.land !== land) fail(`civ ${civ.id} land=${civ.land} vs city tiles ${land}`);
+    // Independent tile flood from the capital: non-reached city centers must be marked exclaves.
+    const cap = sim.cities[civ.capitalCityId];
+    for (const c of civCities) {
+      if (typeof c.isExclave !== 'boolean') fail(`city ${c.id} isExclave not boolean`);
+      if (c.id === civ.capitalCityId && c.isExclave) fail(`capital ${c.id} flagged exclave`);
+    }
+    if (civCities.length <= 1) {
+      if (civCities[0] && civCities[0].isExclave) fail(`single-city civ ${civ.id} has exclave`);
+      continue;
+    }
+    if (!cap || !cap.alive || cap.ownerId !== civ.id) continue;
+    const capIdx = cap.y * W + cap.x;
+    if (owner[capIdx] !== civ.id) fail(`capital city ${cap.id} center not owned by civ ${civ.id}`);
+    scratch.gen += 1;
+    const exGen = scratch.gen;
+    let head = 0;
+    let tail = 0;
+    mark[capIdx] = exGen;
+    q[tail] = capIdx;
+    tail += 1;
+    while (head < tail) {
+      const cur = q[head];
+      head += 1;
+      const base = cur * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[base + d];
+        if (ni < 0 || mark[ni] === exGen || owner[ni] !== civ.id) continue;
+        mark[ni] = exGen;
+        q[tail] = ni;
+        tail += 1;
+      }
+    }
+    for (const c of civCities) {
+      const ci = c.y * W + c.x;
+      const expected = c.id !== cap.id && mark[ci] !== exGen;
+      if (c.isExclave !== expected) {
+        fail(`city ${c.id}(${c.name}) isExclave=${c.isExclave} expected ${expected}`);
+      }
+    }
+  }
+  return owned;
+}
+
+/** Independent re-computation of the contract influence-target formula. */
+function calcExpectedInfluenceTarget(sim, city, civ) {
+  let active = 0;
+  for (const b of sim.buildings) {
+    if (b.cityId === city.id && b.status === 'active') active += 1;
+  }
+  const stabAdj = Math.max(
+    -TUNING.INFLUENCE_STAB_MAX,
+    Math.min(TUNING.INFLUENCE_STAB_MAX, (civ.stability - 50) * TUNING.INFLUENCE_STAB),
+  );
+  const raw =
+    TUNING.INFLUENCE_BASE +
+    Math.sqrt(Math.max(0, city.pop)) * TUNING.INFLUENCE_POP_SQRT +
+    civ.era * TUNING.INFLUENCE_ERA +
+    active * TUNING.INFLUENCE_BUILDING +
+    (city.isCapital ? TUNING.INFLUENCE_CAPITAL : 0) +
+    stabAdj;
+  return Math.max(TUNING.INFLUENCE_MIN, Math.min(TUNING.INFLUENCE_MAX, Math.round(raw)));
+}
+
+/** BFS hop distance from city center across cityTile===city.id (8-neighbour). */
+function territoryBfsDistances(sim, city) {
+  const W = sim.W;
+  const center = city.y * W + city.x;
+  const dist = new Map();
+  if (sim.cityTile[center] !== city.id) return dist;
+  dist.set(center, 0);
+  const q = [center];
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head];
+    head += 1;
+    const d = dist.get(cur) + 1;
+    const base = cur * 8;
+    for (let k = 0; k < 8; k += 1) {
+      const ni = sim._nbr[base + k];
+      if (ni < 0 || dist.has(ni) || sim.cityTile[ni] !== city.id) continue;
+      dist.set(ni, d);
+      q.push(ni);
+    }
+  }
+  return dist;
+}
+
+/** Deterministically force the first RNG draw to 0 (probability gate) and then spread draws. */
+function withForcedRng(sim, fn) {
+  const rng = sim.rng;
+  const orig = rng.next;
+  let k = 0;
+  rng.next = () => {
+    k += 1;
+    if (k === 1) return 0;
+    return (k * 0.61803398875) % 1;
+  };
+  try {
+    return fn();
+  } finally {
+    rng.next = orig;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Invariant checker                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -416,11 +625,20 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
       assert.ok(owner.cityIds.includes(c.id), cc('city listed in owner.cityIds'));
       assert.ok(c.pop > 0, cc('alive city pop > 0'));
       assert.ok(c.tiles >= 1, cc('alive city owns >= 1 tile'));
+      assert.ok(
+        Number.isInteger(c.influenceTarget) &&
+          c.influenceTarget >= TUNING.INFLUENCE_MIN &&
+          c.influenceTarget <= TUNING.INFLUENCE_MAX,
+        cc(`alive city influenceTarget in range (${c.influenceTarget})`),
+      );
       assert.equal(c.isCapital, owner.capitalCityId === c.id, cc('isCapital consistent'));
+      assert.equal(typeof c.isExclave, 'boolean', cc('isExclave boolean'));
+      if (c.isCapital) assert.equal(c.isExclave, false, cc('capital city is never an exclave'));
       assert.ok(c.capacity > 0, cc('alive city capacity > 0'));
     } else {
       assert.equal(c.pop, 0, cc('dead city pop 0'));
       assert.equal(c.tiles, 0, cc('dead city tiles 0'));
+      assert.equal(c.isExclave, false, cc('dead city isExclave false'));
     }
   }
 
@@ -536,6 +754,7 @@ function checkState(sim, world, label, full = true, historyMatchesNow = true) {
       assert.equal(c.pop, Math.round(pop), ctx(`civ ${c.id} pop === sum(city.pop)`));
     }
     assert.equal(summary.totalLand, owned, ctx('summary.totalLand === owned tile count'));
+    auditTerritory(sim, world, label);
   }
 
   // --- living world: buildings, roads, cohorts, armies, battles, unrest
@@ -2393,37 +2612,88 @@ function seedToCap(sim, w) {
     const sim = new Simulation(world);
     let cross = null; // owned by A, no A city within 12, but another civ's city within 12
     let ownerPriority = null; // owned by A, A city within 12, but another civ's city is closer
-    for (let k = 0; k < 500 && !(cross && ownerPriority); k += 1) {
-      if (k > 0) sim.tick(1);
-      cross = null;
-      ownerPriority = null;
-      for (let y = 0; y < world.height && !(cross && ownerPriority); y += 1) {
-        for (let x = 0; x < world.width; x += 1) {
-          const o = sim.tileOwner[y * world.width + x];
-          if (o < 0) continue;
-          const ow = sim.civs[o];
-          let dOwn = Infinity;
-          let ownCity = null;
-          for (const cid of ow.cityIds) {
-            const c = sim.cities[cid];
-            const d = Math.hypot(c.x - x, c.y - y);
-            if (d < dOwn) { dOwn = d; ownCity = c; }
-          }
-          let dOther = Infinity;
-          let otherCity = null;
-          for (const c of sim.cities) {
-            if (!c.alive || c.ownerId === o) continue;
-            const d = Math.hypot(c.x - x, c.y - y);
-            if (d < dOther) { dOther = d; otherCity = c; }
-          }
-          if (!cross && dOwn > 12 + 1e-9 && dOther <= 12 && otherCity) cross = { x, y, owner: ow, ownCity, otherCity, dOwn, dOther };
-          if (!ownerPriority && dOwn <= 12 && dOther < dOwn - 0.5 && otherCity) ownerPriority = { x, y, owner: ow, ownCity, otherCity, dOwn, dOther };
-          if (cross && ownerPriority) break;
+    const nearestOwnCity = (ow, x, y) => {
+      let best = null;
+      let bestD = Infinity;
+      for (const cid of ow.cityIds) {
+        const c = sim.cities[cid];
+        if (!c || !c.alive || c.ownerId !== ow.id) continue;
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return { city: best, dist: bestD };
+    };
+    const nearestForeignCity = (civ, x, y) => {
+      let best = null;
+      let bestD = Infinity;
+      for (const c of sim.cities) {
+        if (!c.alive || c.ownerId === civ.id) continue;
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      return { city: best, dist: bestD };
+    };
+    // New connected city territory is compact/bounded, so the old natural "tile >12 away" case
+    // may no longer arise. Keep the L-01 intervention contract test by synthesizing the legacy
+    // owned tile state only when the natural search finds none.
+    for (let y = 0; y < world.height && !(cross && ownerPriority); y += 1) {
+      for (let x = 0; x < world.width; x += 1) {
+        const idx = y * world.width + x;
+        const o = sim.tileOwner[idx];
+        if (o < 0) continue;
+        const ow = sim.civs[o];
+        const own = nearestOwnCity(ow, x, y);
+        const other = nearestForeignCity(ow, x, y);
+        if (!cross && own.dist > 12 + 1e-9 && other.city && other.dist <= 12) {
+          cross = { x, y, owner: ow, ownCity: own.city, otherCity: other.city, dOwn: own.dist, dOther: other.dist };
         }
+        if (!ownerPriority && own.city && own.dist <= 12 && other.city && other.dist < own.dist - 0.5) {
+          ownerPriority = { x, y, owner: ow, ownCity: own.city, otherCity: other.city, dOwn: own.dist, dOther: other.dist };
+        }
+        if (cross && ownerPriority) break;
       }
     }
-    assert.ok(cross, 'found an owned tile beyond 12 of its owner\'s cities but within 12 of another civ\'s city');
-    assert.ok(ownerPriority, 'found an owned tile where another civ\'s city is closer than the owner\'s');
+    const synthesize = (wantCross) => {
+      for (const ow of sim.getActiveCivs()) {
+        for (const other of sim.getActiveCivs()) {
+          if (other.id === ow.id) continue;
+          for (const ocid of other.cityIds) {
+            const ocity = sim.cities[ocid];
+            if (!ocity || !ocity.alive || ocity.ownerId !== other.id) continue;
+            for (let dy = -12; dy <= 12; dy += 1) {
+              for (let dx = -12; dx <= 12; dx += 1) {
+                if (dx * dx + dy * dy > 144) continue;
+                const x = ocity.x + dx;
+                const y = ocity.y + dy;
+                if (x < 0 || y < 0 || x >= world.width || y >= world.height) continue;
+                const idx = y * world.width + x;
+                if (!world.land[idx] || sim.tileOwner[idx] !== -1) continue;
+                if (sim._cityCenterTiles.has(idx)) continue;
+                const own = nearestOwnCity(ow, x, y);
+                if (!own.city) continue;
+                const dOther = Math.hypot(ocity.x - x, ocity.y - y);
+                if (wantCross) {
+                  if (own.dist > 12 + 1e-9 && dOther <= 12) {
+                    sim.tileOwner[idx] = ow.id;
+                    sim.cityTile[idx] = own.city.id;
+                    return { x, y, owner: ow, ownCity: own.city, otherCity: ocity, dOwn: own.dist, dOther };
+                  }
+                } else if (own.dist <= 12 && dOther < own.dist - 0.5) {
+                  sim.tileOwner[idx] = ow.id;
+                  sim.cityTile[idx] = own.city.id;
+                  return { x, y, owner: ow, ownCity: own.city, otherCity: ocity, dOwn: own.dist, dOther };
+                }
+              }
+            }
+          }
+        }
+      }
+      return null;
+    };
+    if (!ownerPriority) ownerPriority = synthesize(false);
+    if (!cross) cross = synthesize(true);
+    assert.ok(cross, 'prepared an owned tile beyond 12 of its owner\'s cities but within 12 of another civ\'s city');
+    assert.ok(ownerPriority, 'prepared an owned tile where another civ\'s city is closer than the owner\'s');
     // (1) cross-territory tile: rejected, never silently redirected to the other civ's city
     const v = sim.getInterventionValidity('calamity', { x: cross.x, y: cross.y });
     assert.equal(v.ok, false, `cross-territory tile must be invalid (got ${JSON.stringify(v)})`);
@@ -3545,7 +3815,7 @@ console.log('\n[4c] Living world: construction, infrastructure, campaigns, rebel
     const sim = new Simulation(w);
     let pair = null;
     let guard = 0;
-    while (!pair && guard < 80) {
+    while (!pair && guard < 320) {
       if (guard > 0) sim.tick(1);
       guard += 1;
       const acts = sim.getActiveCivs();
@@ -4279,6 +4549,753 @@ console.log('\n[4c] Living world: construction, infrastructure, campaigns, rebel
     checkState(sim, w, 'after perf run', true);
   });
 
+  /* ---- Dev-S5: connected city-centred territory hard tests ---- */
+
+  test('territory (S5): influenceTarget formula/bounds, connected per-city expansion cap, adjacency & no stealing', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w, { warmStartYears: 0 });
+    for (const civ of sim.getActiveCivs()) {
+      for (const cid of civ.cityIds) {
+        const c = sim.cities[cid];
+        assert.equal(
+          c.influenceTarget,
+          calcExpectedInfluenceTarget(sim, c, civ),
+          `city ${c.id} influenceTarget matches formula (${c.influenceTarget})`,
+        );
+        assert.ok(c.influenceTarget >= TUNING.INFLUENCE_MIN && c.influenceTarget <= TUNING.INFLUENCE_MAX);
+      }
+    }
+    const civ = sim.getActiveCivs()[0];
+    const city = sim.cities[civ.capitalCityId];
+    const ownerSnap = Array.from(sim.tileOwner);
+    const citySnap = Array.from(sim.cityTile);
+    const target = city.influenceTarget;
+    let claims = 0;
+    while (city.tiles < target && claims < 200) {
+      const before = new Set(city._tileList);
+      const beforeTiles = city.tiles;
+      assert.equal(sim._expandCityOne(civ, city), true, `expansion claim ${claims}`);
+      assert.equal(city.tiles, beforeTiles + 1, 'exactly one connected tile claimed');
+      const newIdx = city._tileList[city._tileList.length - 1];
+      assert.equal(before.has(newIdx), false, 'new tile not previously in city');
+      assert.equal(sim.cityTile[newIdx], city.id);
+      assert.equal(sim.tileOwner[newIdx], civ.id);
+      assert.equal(w.land[newIdx], 1, 'expansion only claims land');
+      assert.equal(ownerSnap[newIdx], -1, 'expansion only claims unowned tiles');
+      assert.equal(citySnap[newIdx], -1);
+      let adjacent = false;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[newIdx * 8 + d];
+        if (ni >= 0 && before.has(ni)) { adjacent = true; break; }
+      }
+      assert.ok(adjacent, 'expansion tile is 8-adjacent to the city territory');
+      claims += 1;
+      assert.ok(city.tiles <= target, 'never exceeds influenceTarget');
+    }
+    assert.equal(city.tiles, target, 'city filled to its influence target');
+    assert.equal(sim._expandCityOne(civ, city), false, 'no expansion at/over influenceTarget');
+    assert.equal(city.tiles, target);
+    for (let i = 0; i < sim.N; i += 1) {
+      if (ownerSnap[i] < 0) continue;
+      assert.equal(sim.tileOwner[i], ownerSnap[i], `existing tile ${i} owner unchanged`);
+      assert.equal(sim.cityTile[i], citySnap[i], `existing tile ${i} city unchanged`);
+    }
+    auditTerritory(sim, w, 'after expansion cap');
+
+    // Natural expansion: compact radius around each owning city center, formula refreshed.
+    const sim2 = new Simulation(w);
+    sim2.tick(100);
+    auditTerritory(sim2, w, 'natural expansion year 200');
+    for (const civ2 of sim2.getActiveCivs()) {
+      for (const cid of civ2.cityIds) {
+        const c = sim2.cities[cid];
+        let maxDist = 0;
+        for (const idx of c._tileList) {
+          const x = idx % sim2.W;
+          const y = (idx / sim2.W) | 0;
+          const d = Math.hypot(x - c.x, y - c.y);
+          if (d > maxDist) maxDist = d;
+        }
+        assert.ok(
+          maxDist <= 6 + 1.6 * Math.sqrt(c.tiles),
+          `city ${c.id} territory compact (radius ${maxDist.toFixed(1)} for ${c.tiles} tiles)`,
+        );
+        assert.equal(c.influenceTarget, calcExpectedInfluenceTarget(sim2, c, civ2), `city ${c.id} target refreshed`);
+      }
+    }
+  });
+
+  test('territory (S5): influence decrease (calamity/pop/buildings) shrinks gradually outer-first; detached tiles merge same-civ or release unowned', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w, { warmStartYears: 0 });
+    const civ = sim.getActiveCivs()[0];
+    const city = sim.cities[civ.capitalCityId];
+    while (city.tiles < city.influenceTarget) assert.ok(sim._expandCityOne(civ, city));
+    const targetBefore = city.influenceTarget;
+    const tilesBefore = city.tiles;
+    const distBefore = territoryBfsDistances(sim, city);
+    sim.providence = sim.maxProvidence;
+    const res = sim.intervene('calamity', { x: city.x, y: city.y });
+    assert.equal(res.ok, true, res.message);
+    const targetAfter = calcExpectedInfluenceTarget(sim, city, civ);
+    assert.equal(city.influenceTarget, targetAfter, 'calamity refreshes influenceTarget immediately');
+    assert.ok(targetAfter < targetBefore, `calamity lowers target (${targetBefore} → ${targetAfter})`);
+    assert.ok(city.tiles > targetAfter, 'city starts over its new target');
+    const excess = city.tiles - targetAfter;
+    const beforeList = new Set(city._tileList);
+    sim._tickTerritory();
+    assert.equal(city.influenceTarget, targetAfter);
+    const removed = [...beforeList].filter((i) => !city._tileList.includes(i));
+    const maxRemove = Math.max(
+      TUNING.INFLUENCE_SHRINK_MIN,
+      Math.ceil(tilesBefore * TUNING.INFLUENCE_SHRINK_RATE),
+    );
+    assert.ok(removed.length >= 1, 'over-target city loses tiles');
+    assert.ok(removed.length <= maxRemove, `annual shrink capped (${removed.length} <= ${maxRemove})`);
+    if (excess > maxRemove) assert.ok(removed.length < excess, 'shrink is gradual, not instant');
+    assert.ok(city.tiles > targetAfter, 'still above target after one gradual year');
+    const maxRetainedDist = Math.max(...city._tileList.map((i) => distBefore.get(i)));
+    const minRemovedDist = Math.min(...removed.map((i) => distBefore.get(i)));
+    assert.ok(minRemovedDist >= maxRetainedDist, `outer-first shrink (removed ${minRemovedDist} >= retained ${maxRetainedDist})`);
+    assert.equal(sim.cityTile[city.y * sim.W + city.x], city.id, 'center kept during shrink');
+    assert.equal(sim.tileOwner[city.y * sim.W + city.x], civ.id);
+    for (const idx of removed) {
+      assert.equal(sim.tileOwner[idx], -1, 'detached tile released unowned when no adjacent city');
+      assert.equal(sim.cityTile[idx], -1);
+    }
+    auditTerritory(sim, w, 'after tropical calamity shrink');
+    let guard = 0;
+    while (city.tiles > city.influenceTarget && guard < 60) {
+      sim._tickTerritory();
+      guard += 1;
+    }
+    assert.equal(city.tiles, targetAfter, 'city converges to its lowered influence target');
+    assert.ok(guard >= 1, `shrink spans multiple years (${guard + 1})`);
+    auditTerritory(sim, w, 'after shrink convergence');
+
+    // Same-civ adjacent city absorbs detached outer tiles while under its own target; overflow releases.
+    const sim2 = new Simulation(w, { warmStartYears: 0 });
+    const civ2 = sim2.getActiveCivs()[0];
+    const cap = sim2.cities[civ2.capitalCityId];
+    for (let k = 0; k < 8; k += 1) sim2._claimOne(civ2, cap.id);
+    const dmap = territoryBfsDistances(sim2, cap);
+    let far = -1;
+    let farD = -1;
+    for (const [idx, dd] of dmap) {
+      if (idx === cap.y * sim2.W + cap.x || dd <= farD) continue;
+      for (let k = 0; k < 8; k += 1) {
+        const ni = sim2._nbr[idx * 8 + k];
+        if (ni >= 0 && w.land[ni] && sim2.tileOwner[ni] === -1) { far = idx; farD = dd; break; }
+      }
+    }
+    assert.ok(far >= 0, 'found a farthest boundary tile with unowned neighbour');
+    let site = -1;
+    for (let k = 0; k < 8; k += 1) {
+      const ni = sim2._nbr[far * 8 + k];
+      if (ni >= 0 && w.land[ni] && sim2.tileOwner[ni] === -1) { site = ni; break; }
+    }
+    const city2 = sim2._foundCity(civ2, site % sim2.W, (site / sim2.W) | 0, 60, {});
+    sim2._claimInitialTiles(civ2, 2, city2);
+    city2.isCapital = true;
+    cap.isCapital = false;
+    civ2.capitalCityId = city2.id;
+    civ2.capitalX = city2.x;
+    civ2.capitalY = city2.y;
+    cap.pop = 1;
+    for (const b of [...(sim2._cityBuildings.get(cap.id) || [])]) sim2._damageBuilding(b, true);
+    sim2._recalcCityCapacity(cap, civ2);
+    sim2._recalcCityCapacity(city2, civ2);
+    sim2._recalcCiv(civ2);
+    const city2Before = city2.tiles;
+    let absorbGuard = 0;
+    while (cap.tiles > cap.influenceTarget && absorbGuard < 60) {
+      sim2._tickTerritory();
+      absorbGuard += 1;
+      auditTerritory(sim2, w, 'same-civ absorption');
+      assert.ok(city2.tiles <= city2.influenceTarget, 'recipient city stays under its target');
+    }
+    assert.equal(cap.tiles, cap.influenceTarget, 'weak city shrinks to target');
+    assert.ok(city2.tiles > city2Before, `adjacent same-civ city absorbed detached tiles (${city2Before} → ${city2.tiles})`);
+    assert.ok(cap.tiles >= 1 && sim2.cityTile[cap.y * sim2.W + cap.x] === cap.id, 'center preserved with 2 cities');
+    auditTerritory(sim2, w, 'after same-civ absorption');
+  });
+
+  test('territory (S5): siege shrinks annually outer-first with center kept; attacker absorbs within cap else unowned; conquest moves remaining territory', () => {
+    const w = lwWorld;
+    const findOuterSite = (sim, minOpen) => {
+      const W = sim.W;
+      const H = sim.H;
+      for (const c of sim.cities) {
+        if (!c.alive || c.tiles < 8) continue;
+        const outer = sim._pickOuterTile(c);
+        if (outer < 0) continue;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = sim._nbr[outer * 8 + d];
+          if (ni < 0 || !w.land[ni] || sim.tileOwner[ni] !== -1) continue;
+          const nx = ni % W;
+          const ny = (ni / W) | 0;
+          let open = 0;
+          for (let dy = -4; dy <= 4; dy += 1) {
+            for (let dx = -4; dx <= 4; dx += 1) {
+              const xx = nx + dx;
+              const yy = ny + dy;
+              if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+              const j = yy * W + xx;
+              if (w.land[j] && sim.tileOwner[j] === -1) open += 1;
+            }
+          }
+          if (open >= minOpen) return { victim: c, outer, site: ni };
+        }
+      }
+      return null;
+    };
+
+    // (A) Attacker with room absorbs detached border tiles up to its influenceTarget.
+    const sim = new Simulation(w);
+    const pickA = findOuterSite(sim, 45);
+    assert.ok(pickA, 'found victim city with outer tile and open adjacent site');
+    const victim = pickA.victim;
+    const victimCivId = victim.ownerId;
+    const defenderCiv = sim.civs[victimCivId];
+    const attacker = sim._createCiv({
+      x: pickA.site % sim.W,
+      y: (pickA.site / sim.W) | 0,
+      tech: 1,
+      initialPop: 100,
+      initialTiles: 0,
+    });
+    const attCiv = attacker.civ;
+    const attCity = attacker.city;
+    victim.underSiege = { attackerCivId: attCiv.id, armyId: 999, leaderName: '시험', progress: 0.2 };
+    const victimStart = victim.tiles;
+    const attStart = attCity.tiles;
+    const center = victim.y * sim.W + victim.x;
+    let prev = victim.tiles;
+    sim._tickTerritory();
+    assert.ok(victim.tiles < prev, 'besieged city loses territory in the first year');
+    assert.ok(prev - victim.tiles <= Math.min(TUNING.SIEGE_SHRINK_MAX, Math.max(1, Math.ceil(prev * TUNING.SIEGE_SHRINK_RATE))), 'siege shrink rate capped');
+    assert.equal(sim.cityTile[pickA.outer], attCity.id, 'first outer tile absorbed by adjacent attacker city');
+    assert.equal(sim.tileOwner[pickA.outer], attCiv.id);
+    assert.ok(attCity.tiles >= attStart + 1, 'attacker gained territory');
+    assert.equal(sim.cityTile[center], victim.id, 'besieged center tile kept');
+    assert.equal(sim.tileOwner[center], victimCivId);
+    auditTerritory(sim, w, 'siege first year');
+    for (let y = 0; y < 8 && victim.tiles > 3; y += 1) {
+      prev = victim.tiles;
+      sim._tickTerritory();
+      assert.ok(victim.tiles < prev, 'siege territory shrinks every year');
+      const maxLoss = Math.min(TUNING.SIEGE_SHRINK_MAX, Math.max(1, Math.ceil(prev * TUNING.SIEGE_SHRINK_RATE)));
+      assert.ok(prev - victim.tiles <= maxLoss, `siege annual loss capped (${prev - victim.tiles} <= ${maxLoss})`);
+      assert.ok(attCity.tiles <= attCity.influenceTarget, 'attacker never exceeds its influenceTarget');
+      assert.equal(sim.cityTile[center], victim.id, 'center kept throughout siege');
+      assert.equal(sim.tileOwner[center], victimCivId);
+      auditTerritory(sim, w, 'siege yearly');
+    }
+    assert.ok(victim.tiles < victimStart, 'victim territory visibly shrunk');
+    assert.ok(attCity.tiles > attStart, 'attacker absorbed at least one tile');
+    assert.ok(attCity.tiles <= attCity.influenceTarget);
+    const remaining = victim._tileList.slice();
+    sim._conquerCity(attCiv, defenderCiv, victim, null);
+    assert.equal(victim.ownerId, attCiv.id, 'conquered city changes owner');
+    assert.equal(victim.alive, true);
+    assert.equal(victim.tiles, remaining.length, 'all remaining territory transferred');
+    for (const idx of remaining) {
+      assert.equal(sim.tileOwner[idx], attCiv.id, 'remaining tile owner is conqueror');
+      assert.equal(sim.cityTile[idx], victim.id, 'remaining tile stays with captured city');
+    }
+    assert.equal(sim.cityTile[center], victim.id);
+    assert.equal(sim.tileOwner[center], attCiv.id);
+    if (!defenderCiv.alive) {
+      for (let i = 0; i < sim.N; i += 1) assert.notEqual(sim.tileOwner[i], victimCivId, 'fallen defender owns no tiles');
+    }
+    auditTerritory(sim, w, 'after siege conquest');
+
+    // (B) Attacker already at its influenceTarget cap: adjacent detached tiles go unowned.
+    const simB = new Simulation(w);
+    const pickB = findOuterSite(simB, 45);
+    assert.ok(pickB, 'found second victim site');
+    const victimB = pickB.victim;
+    const attackerB = simB._createCiv({
+      x: pickB.site % simB.W,
+      y: (pickB.site / simB.W) | 0,
+      tech: 1,
+      initialPop: 100,
+      initialTiles: 0,
+    });
+    const attCivB = attackerB.civ;
+    const attCityB = attackerB.city;
+    simB._claimInitialTiles(attCivB, 200, attCityB);
+    assert.equal(attCityB.tiles, attCityB.influenceTarget, 'setup: attacker city filled to influenceTarget');
+    victimB.underSiege = { attackerCivId: attCivB.id, armyId: 998, leaderName: '시험', progress: 0.2 };
+    const attTargetB = attCityB.tiles;
+    simB._tickTerritory();
+    assert.equal(simB.cityTile[pickB.outer], -1, 'overflow detached tile released unowned');
+    assert.equal(simB.tileOwner[pickB.outer], -1);
+    assert.equal(attCityB.tiles, attTargetB, 'full attacker city absorbs nothing over cap');
+    const centerB = victimB.y * simB.W + victimB.x;
+    assert.equal(simB.cityTile[centerB], victimB.id, 'center kept when attacker is full');
+    assert.equal(simB.tileOwner[centerB], victimB.ownerId);
+    assert.ok(victimB.tiles >= 1);
+    auditTerritory(simB, w, 'siege with full attacker');
+  });
+
+  test('territory (S5): _normalizeTerritories repairs wrong cityTile/center/orphan/counters and removes disconnected fragments', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w);
+    const civ = sim.getActiveCivs().find((c) => c.cityIds.length >= 2) || sim.getActiveCivs()[0];
+    const cities = civ.cityIds.map((id) => sim.cities[id]).filter((c) => c.alive);
+    const city = cities[0];
+    const wrongCity = cities.find((c) => c.id !== city.id) || city;
+    const center = city.y * sim.W + city.x;
+
+    // 1. Wrong cityTile (same owner): fragment is reattached/merged into connected territory.
+    const t = city._tileList.find((i) => i !== center && i !== wrongCity.y * sim.W + wrongCity.x && !sim._cityCenterTiles.has(i));
+    assert.ok(t !== undefined, 'found non-center city tile');
+    sim.cityTile[t] = wrongCity.id;
+    sim._normalizeTerritories();
+    assert.equal(sim.tileOwner[t], civ.id);
+    assert.ok(sim.cityTile[t] >= 0 && sim.cities[sim.cityTile[t]].alive);
+    assert.equal(sim.cities[sim.cityTile[t]].ownerId, civ.id);
+    auditTerritory(sim, w, 'normalize wrong cityTile');
+
+    // 2. Center corruption is repaired (center belongs to its own city/civ).
+    sim.tileOwner[center] = -1;
+    sim.cityTile[center] = -1;
+    sim.cityTile[t] = wrongCity.id;
+    sim._normalizeTerritories();
+    assert.equal(sim.tileOwner[center], city.ownerId, 'center owner restored');
+    assert.equal(sim.cityTile[center], city.id, 'center city restored');
+    auditTerritory(sim, w, 'normalize center');
+
+    // 3. Isolated same-owner owned tile (1-tile enclave) with no adjacent own territory is released.
+    let isolated = -1;
+    for (let i = 0; i < sim.N; i += 1) {
+      if (!w.land[i] || sim.tileOwner[i] !== -1) continue;
+      let clean = true;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[i * 8 + d];
+        if (ni >= 0 && sim.tileOwner[ni] !== -1) { clean = false; break; }
+      }
+      if (clean) { isolated = i; break; }
+    }
+    assert.ok(isolated >= 0, 'found isolated land tile for corruption test');
+    sim.tileOwner[isolated] = civ.id;
+    sim.cityTile[isolated] = city.id;
+    sim._normalizeTerritories();
+    assert.equal(sim.tileOwner[isolated], -1, 'isolated enclave released to unowned land');
+    assert.equal(sim.cityTile[isolated], -1);
+    auditTerritory(sim, w, 'normalize isolated enclave');
+
+    // 4. Invalid/dead owner id is released and counters repaired.
+    let deadOrphan = -1;
+    for (let i = 0; i < sim.N; i += 1) {
+      if (!w.land[i] || sim.tileOwner[i] !== -1) continue;
+      deadOrphan = i;
+      break;
+    }
+    assert.ok(deadOrphan >= 0);
+    sim.tileOwner[deadOrphan] = sim.civs.length + 123;
+    sim.cityTile[deadOrphan] = city.id;
+    sim.cities[city.id].tiles = 99999;
+    civ.land = 99999;
+    sim._normalizeTerritories();
+    assert.equal(sim.tileOwner[deadOrphan], -1, 'invalid owner tile released');
+    assert.equal(sim.cityTile[deadOrphan], -1);
+    assert.equal(sim.cities[city.id].tiles, city._tileList.length);
+    auditTerritory(sim, w, 'normalize invalid owner/counters');
+  });
+
+  test('territory (S5): founding, sea colony, rebirth and seed keep connected initial patches, respect targets and keep frontier', () => {
+    const w = lwWorld;
+    const preservedOwned = (sim, snap) => {
+      for (let i = 0; i < sim.N; i += 1) {
+        if (snap.owner[i] < 0) continue;
+        assert.equal(sim.tileOwner[i], snap.owner[i], `pre-existing tile ${i} owner unchanged`);
+        assert.equal(sim.cityTile[i], snap.city[i], `pre-existing tile ${i} city unchanged`);
+      }
+    };
+    const hasValidFrontier = (sim, civ) =>
+      civ._frontier.some((i) => sim._land[i] && sim.tileOwner[i] === -1 && sim.cityTile[i] === -1);
+
+    // (a) Land founding through _tryFoundCity.
+    const sFound = new Simulation(w, { warmStartYears: 0 });
+    const fCiv = sFound.getActiveCivs()[0];
+    const fSnap = { owner: Array.from(sFound.tileOwner), city: Array.from(sFound.cityTile) };
+    const oldIds = new Set(fCiv.cityIds);
+    const founded = withForcedRng(sFound, () => sFound._tryFoundCity(fCiv));
+    assert.equal(founded, true, 'forced land founding succeeded');
+    const newCity = sFound.cities.find((c) => c.alive && c.ownerId === fCiv.id && !oldIds.has(c.id));
+    assert.ok(newCity, 'new city recorded');
+    assert.ok(newCity.tiles >= 12 && newCity.tiles <= 25, `founding patch size 12..25 (${newCity.tiles})`);
+    assert.ok(newCity.tiles <= newCity.influenceTarget, 'founding patch within influenceTarget');
+    assert.equal(sFound.cityTile[newCity.y * sFound.W + newCity.x], newCity.id);
+    assert.equal(sFound.tileOwner[newCity.y * sFound.W + newCity.x], fCiv.id);
+    preservedOwned(sFound, fSnap);
+    assert.ok(hasValidFrontier(sFound, fCiv), 'founding civ frontier has unowned land');
+    auditTerritory(sFound, w, 'after land founding');
+
+    // (b) Seed intervention.
+    const sSeed = new Simulation(w, { warmStartYears: 0 });
+    const seedSnap = { owner: Array.from(sSeed.tileOwner), city: Array.from(sSeed.cityTile) };
+    let seedSite = null;
+    for (let y = 0; y < sSeed.H && !seedSite; y += 1) {
+      for (let x = 0; x < sSeed.W; x += 1) {
+        const idx = y * sSeed.W + x;
+        if (w.land[idx] !== 1 || sSeed.tileOwner[idx] !== -1 || w.suitability[idx] < 0.35) continue;
+        if (nearestCityDist(sSeed, x, y) < 5) continue;
+        seedSite = { x, y };
+        break;
+      }
+    }
+    assert.ok(seedSite, 'found valid seed site');
+    sSeed.providence = sSeed.maxProvidence;
+    const seedRes = sSeed.intervene('seed', seedSite);
+    assert.equal(seedRes.ok, true, seedRes.message);
+    const seededCiv = sSeed.civs[sSeed.civs.length - 1];
+    const seededCity = sSeed.cities[sSeed.cities.length - 1];
+    assert.equal(seededCity.x, seedSite.x);
+    assert.equal(seededCity.y, seedSite.y);
+    assert.ok(seededCity.tiles >= 12 && seededCity.tiles <= 25, `seed patch size 12..25 (${seededCity.tiles})`);
+    assert.ok(seededCity.tiles <= seededCity.influenceTarget);
+    preservedOwned(sSeed, seedSnap);
+    assert.ok(hasValidFrontier(sSeed, seededCiv), 'seeded civ frontier has unowned land');
+    auditTerritory(sSeed, w, 'after seed');
+
+    // (c) Rebirth.
+    const sReb = new Simulation(w);
+    const rebSnap = { owner: Array.from(sReb.tileOwner), city: Array.from(sReb.cityTile) };
+    const civCountBefore = sReb.civs.length;
+    withForcedRng(sReb, () => sReb._tickRebirth());
+    assert.equal(sReb.civs.length, civCountBefore + 1, 'rebirth created a new civilization');
+    const rebCiv = sReb.civs[sReb.civs.length - 1];
+    const rebCity = sReb.cities[sReb.civs[sReb.civs.length - 1].capitalCityId];
+    assert.ok(rebCity && rebCity.alive && rebCity.ownerId === rebCiv.id);
+    assert.ok(rebCity.tiles >= 12 && rebCity.tiles <= 25, `rebirth patch size 12..25 (${rebCity.tiles})`);
+    assert.ok(rebCity.tiles <= rebCity.influenceTarget);
+    preservedOwned(sReb, rebSnap);
+    assert.ok(hasValidFrontier(sReb, rebCiv), 'reborn civ frontier has unowned land');
+    auditTerritory(sReb, w, 'after rebirth');
+
+    // (d) Overseas sea colony (era ≥ COLONY_MIN_ERA, coastal civ).
+    // Use a fresh year-0 world so open unowned coastline makes the sea-colony attempt deterministic
+    // regardless of late-game territorial balance.
+    let sCol = null;
+    let colWorld = null;
+    let colCiv = null;
+    for (const seed of [70417, 12345, 987654]) {
+      const ww = generateWorld(seed);
+      const cand = new Simulation(ww, { warmStartYears: 0 });
+      const civ = cand.getActiveCivs().find((c) => c._hasCoast);
+      if (civ) {
+        sCol = cand;
+        colWorld = ww;
+        colCiv = civ;
+        break;
+      }
+    }
+    assert.ok(sCol && colCiv, 'found a coastal founder civilization for sea colony test');
+    colCiv.era = TUNING.COLONY_MIN_ERA;
+    const colSnap = { owner: Array.from(sCol.tileOwner), city: Array.from(sCol.cityTile) };
+    const beforeCityIds = new Set(sCol.cities.map((c) => c.id));
+    const colOk = withForcedRng(sCol, () => sCol._trySeaColony(colCiv));
+    assert.equal(colOk, true, 'sea colony founded with forced probability');
+    const colonyCity = sCol.cities.find((c) => c.alive && c.ownerId === colCiv.id && !beforeCityIds.has(c.id));
+    assert.ok(colonyCity, 'sea colony city recorded');
+    assert.ok(colonyCity.tiles >= 12 && colonyCity.tiles <= 25, `colony patch size 12..25 (${colonyCity.tiles})`);
+    assert.ok(colonyCity.tiles <= colonyCity.influenceTarget);
+    assert.equal(sCol.cityTile[colonyCity.y * sCol.W + colonyCity.x], colonyCity.id);
+    assert.equal(sCol.tileOwner[colonyCity.y * sCol.W + colonyCity.x], colCiv.id);
+    preservedOwned(sCol, colSnap);
+    assert.ok(hasValidFrontier(sCol, colCiv), 'colonial civ frontier has unowned land');
+    auditTerritory(sCol, colWorld, 'after sea colony');
+  });
+
+  test('territory (S5): natural army siege shrinks territory during siege, then conquest transfers remaining tiles; successor move keeps connected territory', () => {
+    const w = lwWorld;
+    const sc = createCampaignScenario();
+    const { sim, winner, loser, target, army, war } = sc;
+    let marchGuard = 0;
+    while (army.state === 'marching' && marchGuard < 40) {
+      sim._tickArmies();
+      marchGuard += 1;
+    }
+    assert.equal(army.state, 'sieging', 'army begins siege');
+    assert.ok(target.underSiege, 'target under siege');
+    army.strength = Math.max(army.strength, 500);
+    army.initialStrength = army.strength;
+    const center = target.y * sim.W + target.x;
+    const startTiles = target.tiles;
+    let prev = target.tiles;
+    let shrinks = 0;
+    let beforeCapture = null;
+    let rounds = 0;
+    while (sim.cities[target.id].ownerId === loser.id && rounds < 20) {
+      const underBefore = target.underSiege && target.underSiege.armyId === army.id;
+      beforeCapture = target._tileList.slice();
+      sim._tickArmies();
+      rounds += 1;
+      if (sim.cities[target.id].ownerId === loser.id) {
+        sim._tickTerritory();
+        if (underBefore) {
+          assert.ok(target.tiles <= prev, 'siege territory does not grow');
+          if (target.tiles < prev) {
+            shrinks += 1;
+            const maxLoss = Math.min(TUNING.SIEGE_SHRINK_MAX, Math.max(1, Math.ceil(prev * TUNING.SIEGE_SHRINK_RATE)));
+            assert.ok(prev - target.tiles <= maxLoss, 'natural siege shrink rate capped');
+          }
+          assert.equal(sim.tileOwner[center], loser.id, 'natural siege center stays defender');
+          assert.equal(sim.cityTile[center], target.id);
+          assert.ok(target.tiles >= 1);
+          auditTerritory(sim, w, 'natural campaign siege');
+        }
+        prev = target.tiles;
+      }
+    }
+    assert.equal(sim.cities[target.id].ownerId, winner.id, 'campaign captured target');
+    assert.equal(target.underSiege, null);
+    assert.ok(shrinks >= 1, `target lost territory during siege (${startTiles} → ${prev}, shrinks ${shrinks})`);
+    assert.ok(prev < startTiles, 'territory shrank before capture');
+    assert.ok(beforeCapture && beforeCapture.length > 0);
+    for (const idx of beforeCapture) {
+      if (sim.cityTile[idx] === -1) continue;
+      assert.equal(sim.tileOwner[idx], winner.id, 'captured city tiles belong to winner');
+      assert.equal(sim.cityTile[idx], target.id, 'captured tiles stay with target city');
+    }
+    assert.equal(target.alive, true);
+    assert.equal(sim.cityTile[center], target.id);
+    assert.equal(sim.tileOwner[center], winner.id);
+    auditTerritory(sim, w, 'natural campaign post-conquest');
+
+    // Successor transfer moves the whole connected city territory with its city.
+    const sim2 = new Simulation(w);
+    const parent = sim2.getActiveCivs().slice().sort((a, b) => b.cityCount - a.cityCount || a.id - b.id)[0];
+    assert.ok(parent.cityCount >= 2);
+    const moved = sim2.cities[parent.cityIds.find((id) => id !== parent.capitalCityId)];
+    const movedTiles = moved._tileList.slice();
+    const nc = sim2._createSuccessorCiv(parent, [moved], { legacy: true });
+    sim2._recalcCiv(parent);
+    assert.equal(moved.ownerId, nc.id);
+    for (const idx of movedTiles) {
+      assert.equal(sim2.tileOwner[idx], nc.id, 'successor owns all moved city tiles');
+      assert.equal(sim2.cityTile[idx], moved.id, 'successor tile keeps city id');
+    }
+    assert.equal(nc.land, moved.tiles, 'successor land equals moved city tiles');
+    for (const cid of parent.cityIds) {
+      const c = sim2.cities[cid];
+      assert.equal(sim2.tileOwner[c.y * sim2.W + c.x], parent.id, 'parent remaining city center kept');
+    }
+    auditTerritory(sim2, w, 'after successor city move');
+  });
+
+  /**
+   * Find an unowned land tile reachable from `civ` through unowned land only, plus that path.
+   * The path ends at the chosen site and starts next to existing civ territory, so assigning it
+   * to the new remote city reconnects it to the capital component (white-box setup helper).
+   */
+  function findRemoteSiteAndPath(sim, civ) {
+    const W = sim.W;
+    const N = sim.N;
+    const owner = sim.tileOwner;
+    const land = sim._land;
+    const dist = new Int32Array(N).fill(-1);
+    const prev = new Int32Array(N).fill(-1);
+    const q = [];
+    for (let i = 0; i < N; i += 1) {
+      if (owner[i] !== civ.id) continue;
+      const base = i * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[base + d];
+        if (ni < 0 || dist[ni] >= 0) continue;
+        if (!land[ni] || owner[ni] !== -1) continue;
+        dist[ni] = 1;
+        prev[ni] = i;
+        q.push(ni);
+      }
+    }
+    let chosen = -1;
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head];
+      head += 1;
+      const dc = dist[cur];
+      if (
+        dc >= 3 &&
+        dc <= 6 &&
+        !sim._buildingTileSet.has(cur) &&
+        !sim._cityCenterTiles.has(cur)
+      ) {
+        chosen = cur;
+        break;
+      }
+      if (dc >= 8) continue;
+      const base = cur * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = sim._nbr[base + d];
+        if (ni < 0 || dist[ni] >= 0) continue;
+        if (!land[ni] || owner[ni] !== -1) continue;
+        dist[ni] = dc + 1;
+        prev[ni] = cur;
+        q.push(ni);
+      }
+    }
+    if (chosen < 0) return null;
+    const path = [];
+    let cur = chosen;
+    while (owner[cur] !== civ.id) {
+      path.push(cur);
+      cur = prev[cur];
+      if (cur < 0) return null;
+    }
+    path.reverse();
+    return { idx: chosen, x: chosen % W, y: (chosen / W) | 0, path };
+  }
+
+  test('exclave (S6): disconnected city → isExclave true (capital false), +15/+9 unrest reason prioritized, reconnection clears', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w, { warmStartYears: 0 });
+    assert.equal([...sim._aliveCities].every((c) => c.isExclave === false), true, 'all cities start non-exclave');
+    const civ = sim.getActiveCivs()[0];
+    const cap = sim.cities[civ.capitalCityId];
+    assert.equal(cap.isExclave, false, 'capital is never an exclave (single city)');
+    const site = findRemoteSiteAndPath(sim, civ);
+    assert.ok(site, 'found remote site reachable through unowned land');
+    const remote = sim._foundCity(civ, site.x, site.y, 120, { capital: false });
+    sim._recalcCiv(civ);
+    sim._normalizeTerritories();
+    assert.equal(remote.isExclave, true, 'disconnected remote city is an exclave');
+    assert.equal(cap.isExclave, false, 'capital remains mainland');
+    assert.equal(cap.isCapital, true);
+    assert.equal(remote.isCapital, false);
+    checkState(sim, w, 'after remote exclave founded', true, false);
+
+    // Baseline non-exclave capital reasons never mention exclave difficulty.
+    sim._tickUnrest(civ);
+    assert.equal(cap.unrestReasons.some((r) => r.includes('월경지')), false, 'mainland reasons unchanged (no exclave entry)');
+    const capUnrest = cap.unrest;
+
+    // Exclave city gets +15 and the reason is surfaced first even with many louder causes.
+    sim._tickUnrest(civ);
+    const exUnrest = remote.unrest;
+    assert.equal(remote.unrestReasons[0], '월경지 — 통제 어려움 +15', 'exclave reason first & exact value');
+    assert.ok(remote.unrestReasons.length <= 4, 'reasons capped at 4');
+    assert.ok(exUnrest > capUnrest, 'exclave unrest is higher than equivalent mainland capital under same civ');
+    const stabSaved = civ.stability;
+    const capYearSaved = remote.capturedYear;
+    const lastOwnerSaved = remote.lastOwnerId;
+    const calSaved = remote.calUntil;
+    civ.stability = 20;
+    remote.capturedYear = sim.year;
+    remote.lastOwnerId = sim.getActiveCivs().find((c) => c.id !== civ.id).id;
+    remote.calUntil = sim.year + 3;
+    sim._tickUnrest(civ);
+    assert.equal(remote.unrestReasons[0].startsWith('월경지 — 통제 어려움'), true, 'exclave reason kept first with 4+ causes');
+    assert.ok(remote.unrestReasons.length <= 4, 'still max 4 reasons');
+    assert.ok(remote.unrestReasons[1].length > 0, 'other top reasons retained after exclave');
+    civ.stability = stabSaved;
+    remote.capturedYear = capYearSaved;
+    remote.lastOwnerId = lastOwnerSaved;
+    remote.calUntil = calSaved;
+    sim._tickUnrest(civ);
+    assert.equal(remote.unrest, exUnrest, 'restored state reproduces exclave unrest');
+
+    // Active harbor partially offsets the penalty: +9 instead of +15.
+    const harbor = addTestBuilding(sim, remote, civ, 'harbor', 'active');
+    sim._tickUnrest(civ);
+    assert.equal(remote.unrest, exUnrest - (TUNING.UNREST_EXCLAVE - TUNING.UNREST_EXCLAVE_HARBOR), 'active harbor relieves 6 unrest');
+    assert.equal(remote.unrestReasons[0], '월경지(항구) — 통제 어려움 +9', 'harbor exclave reason first & exact value');
+    assert.ok(remote.unrestReasons.length <= 4);
+    // Damaged harbor is not active: full +15 applies again.
+    sim._damageBuilding(harbor, false);
+    sim._tickUnrest(civ);
+    assert.equal(remote.unrest, exUnrest, 'damaged harbor does not count as active sea control');
+    assert.equal(remote.unrestReasons[0], '월경지 — 통제 어려움 +15');
+    sim._damageBuilding(harbor, true); // ensure removed from active relief pool (ruined)
+
+    // Reconnect through unowned land: isExclave returns false and the +15 weight disappears.
+    for (const idx of site.path) {
+      if (idx === site.idx) continue;
+      assert.equal(sim.tileOwner[idx], -1, 'bridge tile was unowned');
+      sim.tileOwner[idx] = civ.id;
+      sim.cityTile[idx] = remote.id;
+      sim._addCityTile(remote, idx);
+    }
+    sim._recalcCiv(civ);
+    sim._normalizeTerritories();
+    assert.equal(remote.isExclave, false, 'reconnected city is no longer an exclave');
+    assert.equal(cap.isExclave, false);
+    checkState(sim, w, 'after exclave reconnection', true, false);
+    sim._tickUnrest(civ);
+    assert.equal(remote.unrestReasons.some((r) => r.includes('월경지')), false, 'exclave reason gone after reconnection');
+    assert.equal(remote.unrest, exUnrest - TUNING.UNREST_EXCLAVE, 'reconnection removes the +15 unrest weight');
+    auditTerritory(sim, w, 'after exclave reconnection');
+  });
+
+  test('exclave (S6): rebel target selection favors exclave city (score +8) and its uprising founds a non-legacy polity', () => {
+    const w = lwWorld;
+    const sim = new Simulation(w, { warmStartYears: 0 });
+    const civ = sim.getActiveCivs()[0];
+    const cap = sim.cities[civ.capitalCityId];
+    const site = findRemoteSiteAndPath(sim, civ);
+    assert.ok(site);
+    const remote = sim._foundCity(civ, site.x, site.y, 100, { capital: false });
+    sim._recalcCiv(civ);
+    sim._normalizeTerritories();
+    assert.equal(remote.isExclave, true);
+    assert.equal(cap.isExclave, false);
+    for (const other of sim.getActiveCivs()) {
+      if (other.id === civ.id) continue;
+      for (const cid of other.cityIds) sim.cities[cid].unrest = 0;
+    }
+    // Threshold is still UNREST_THRESHOLD for every city, including exclaves.
+    cap.unrest = TUNING.UNREST_THRESHOLD - 1;
+    remote.unrest = TUNING.UNREST_THRESHOLD - 1;
+    sim._tickRebellions();
+    assert.equal(sim.cohorts.filter((c) => c.kind === 'rebel').length, 0, 'below threshold no rebel spawns, even for exclave');
+
+    // Mainland capital has higher unrest/pop, but exclave's +8 candidate score wins.
+    cap.unrest = 52;
+    remote.unrest = 46;
+    assert.ok(cap.pop > remote.pop, 'setup: capital is larger than remote exclave');
+    const cooldownBefore = sim._rebellionCooldownUntil.get(civ.id);
+    assert.equal(cooldownBefore, undefined);
+    sim._tickRebellions();
+    const rebels = sim.cohorts.filter((c) => c.kind === 'rebel');
+    assert.equal(rebels.length, 1, 'one rebel cohort spawned per civ');
+    const rebel = rebels[0];
+    assert.equal(rebel.civId, civ.id);
+    assert.equal(rebel.targetCityId, remote.id, 'exclave chosen over higher-unrest mainland capital');
+    assert.equal(rebel.homeCityId, remote.id);
+    assert.ok(sim._rebellionCooldownUntil.get(civ.id) >= sim.year + TUNING.REBEL_COOLDOWN_MIN, 'cooldown still enforced');
+    // One rebel per civ and cooldown still gate duplicates.
+    sim._tickRebellions();
+    assert.equal(sim.cohorts.filter((c) => c.kind === 'rebel').length, 1, 'no duplicate rebel while one exists');
+
+    let guard = 0;
+    while (rebel.state === 'travel' && guard < 20) {
+      sim._tickCohorts();
+      guard += 1;
+    }
+    assert.equal(rebel.state, 'working', 'rebel cohort reaches exclave city');
+    const civsBefore = sim.civs.length;
+    const rebBefore = sim.agentStats.rebellions;
+    const evBefore = sim.events.length;
+    sim._tickRebellions();
+    assert.equal(sim.civs.length, civsBefore + 1, 'exclave uprising founds a new polity');
+    assert.equal(sim.agentStats.rebellions, rebBefore + 1);
+    const nc = sim.civs[sim.civs.length - 1];
+    assert.equal(nc.predecessorId, null, 'rebel polity has no legacy link');
+    assert.deepEqual(nc.successorIds, []);
+    assert.deepEqual(nc.cityIds, [remote.id]);
+    assert.equal(remote.ownerId, nc.id);
+    assert.equal(remote.isCapital, true);
+    assert.equal(remote.isExclave, false, 'new polity capital is never an exclave');
+    assert.equal(cap.isExclave, false, 'parent remaining single capital is not an exclave');
+    const ev = sim.events[evBefore];
+    assert.equal(ev.type, 'independence');
+    assert.equal(ev.cityId, remote.id);
+    checkState(sim, w, 'after exclave uprising', true, false);
+  });
+
 }
 
 /* ------------------------------------------------------------------ */
@@ -4309,11 +5326,23 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
   let totalBldDone = 0;
   let totalRoadsDone = 0;
   let totalTrips = 0;
+  // Dev-S6 exclave observability
+  let totalExclaveCityYears = 0;
+  let totalAliveCityYears = 0;
+  let totalExclaveEver = 0;
+  let maxExclavesAll = 0;
+  let totalExclaveRebelSpawns = 0;
+  let totalFounderSurvivors = 0;
+  let exclaveExample = null;
   const textIssuesAll = [];
   const examples = { absorption: null, k2: null, campaign: null, rebellion: null };
   for (const seed of seeds) {
     const w = generateWorld(seed);
     const sim = new Simulation(w);
+    const founderIds = new Set(sim.getActiveCivs().map((c) => c.id));
+    const everExclave = new Set();
+    const seenRebelCohorts = new Set();
+    let maxExclavesSeed = 0;
     // Warm start: six founders survive, construction/roads/merchants run, but no rebels or campaigns yet.
     assert.equal(sim.getActiveCivs().length, INITIAL_CIVS, `seed ${seed}: warm start keeps all ${INITIAL_CIVS} founders`);
     assert.equal(sim.getActiveCivs().every((c) => c.bornYear === 0), true, `seed ${seed}: all warm civs are founders`);
@@ -4341,6 +5370,36 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
         if (cur12 > max12Streak) max12Streak = cur12;
       } else {
         cur12 = 0;
+      }
+      let exclaveNow = 0;
+      for (const city of sim._aliveCities) {
+        if (!city || !city.alive) continue;
+        totalAliveCityYears += 1;
+        if (city.isExclave) {
+          exclaveNow += 1;
+          totalExclaveCityYears += 1;
+          everExclave.add(city.id);
+          if (!exclaveExample && city.unrestReasons.some((r) => r.startsWith('월경지'))) {
+            const eciv = sim.civs[city.ownerId];
+            const ecap = eciv ? sim.cities[eciv.capitalCityId] : null;
+            exclaveExample = {
+              seed,
+              year,
+              city: city.name,
+              civ: eciv ? eciv.name : '?',
+              capital: ecap ? ecap.name : '?',
+              unrest: city.unrest,
+              reasons: city.unrestReasons.slice(),
+            };
+          }
+        }
+      }
+      if (exclaveNow > maxExclavesSeed) maxExclavesSeed = exclaveNow;
+      for (const co of sim.cohorts) {
+        if (co.kind !== 'rebel' || seenRebelCohorts.has(co.id)) continue;
+        seenRebelCohorts.add(co.id);
+        const tc = sim.cities[co.targetCityId];
+        if (tc && tc.isExclave) totalExclaveRebelSpawns += 1;
       }
       const hp = sim.history[year];
       let topPop = 0;
@@ -4383,6 +5442,10 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
     const trailingGap = sim.year - lastEventYear;
     if (trailingGap > maxEventGap) maxEventGap = trailingGap;
     const alive = sim.getActiveCivs();
+    totalExclaveEver += everExclave.size;
+    if (maxExclavesSeed > maxExclavesAll) maxExclavesAll = maxExclavesSeed;
+    totalFounderSurvivors += alive.filter((c) => founderIds.has(c.id)).length;
+    assert.ok(everExclave.size > 0, `seed ${seed}: exclave cities occur naturally (${everExclave.size} unique)`);
     if (alive.length < MAX_ACTIVE_CIVS) {
       endedBelowCap += 1;
       const site = findTile((x, y, i) => w.land[i] === 1 && sim.tileOwner[i] === -1 && w.suitability[i] >= 0.35 && nearestCityDist(sim, x, y) >= 5);
@@ -4439,15 +5502,156 @@ test('L-02/L-12 regression (12 seeds × 1,200y): absorption frees slots, natural
   assert.ok(totalWon + totalLost <= totalCampaigns, 'campaign outcome accounting');
   assert.equal(totalStormed, totalWon, 'stormed cities equal won campaigns');
   assert.ok(totalRebellions >= 36, `successful rebellions across 12 seeds (${totalRebellions})`);
+  assert.ok(totalRebellions <= Math.round(134 * 1.5), `rebellions do not explode beyond +50% of baseline 134 (${totalRebellions})`);
+  assert.ok(totalExclaveCityYears > 0, `exclave city-years occur naturally (${totalExclaveCityYears})`);
+  assert.ok(totalExclaveRebelSpawns > 0, `rebel cohorts target exclave cities naturally (${totalExclaveRebelSpawns})`);
   assert.ok(totalBldDone >= 1200, `buildings completed across 12 seeds (${totalBldDone})`);
   assert.ok(totalRoadsDone >= 200, `roads completed across 12 seeds (${totalRoadsDone})`);
   assert.ok(totalTrips >= 1500, `caravan trips across 12 seeds (${totalTrips})`);
   console.log(`       L-02/L-12 12 seeds: 12-share ${(yearsAt12 / totalYears * 100).toFixed(1)}% maxStreak ${max12Streak}y | absorbed ${absorbed} (multi ${multiHeir}) | natural k2/3 ${naturalK23} | k1 ${k1Successors} | ended<12 ${endedBelowCap} seedUsable ${seedUsableSeeds} | top ${(maxPopShare * 100).toFixed(1)}%/${(maxLandShare * 100).toFixed(1)}% | gap ${maxEventGap}y`);
   console.log(`       agents 12 seeds: campaigns ${totalCampaigns} (won ${totalWon}, lost ${totalLost}, stormed ${totalStormed}) | rebellions ${totalRebellions} | buildings ${totalBldDone} | roads ${totalRoadsDone} | caravans ${totalTrips}`);
+  console.log(`       S6 exclaves 12 seeds: city-years ${totalExclaveCityYears}/${totalAliveCityYears} (${(totalExclaveCityYears / Math.max(1, totalAliveCityYears) * 100).toFixed(1)}%), unique ${totalExclaveEver}, max-at-once ${maxExclavesAll}, exclave rebel spawns ${totalExclaveRebelSpawns}, founders alive end ${totalFounderSurvivors}/72`);
+  if (exclaveExample) console.log(`       exclave example @${exclaveExample.year} (seed ${exclaveExample.seed}): ${exclaveExample.city} (${exclaveExample.civ}, capital ${exclaveExample.capital}) unrest ${exclaveExample.unrest} — ${exclaveExample.reasons.join(' | ')}`);
   if (examples.absorption) console.log(`       absorption example @${examples.absorption.year} (seed ${examples.absorption.seed}, ${examples.absorption.cause}): ${examples.absorption.title} — ${examples.absorption.text}`);
   if (examples.k2) console.log(`       natural split example @${examples.k2.year} (seed ${examples.k2.seed}, k=${examples.k2.k}): ${examples.k2.title} — ${examples.k2.text}`);
   if (examples.campaign) console.log(`       campaign conquest example @${examples.campaign.year} (seed ${examples.campaign.seed}): ${examples.campaign.title} — ${examples.campaign.text}`);
   if (examples.rebellion) console.log(`       rebellion example @${examples.rebellion.year} (seed ${examples.rebellion.seed}): ${examples.rebellion.title} — ${examples.rebellion.text}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* Section 4d: Territory connectivity invariant (yearly full audit)    */
+/* ------------------------------------------------------------------ */
+
+console.log('\n[4d] Territory connectivity invariant (12 seeds × 1,200y + 5,000y yearly audit)');
+test('territory connectivity invariant: 12 seeds × 1,200y + 5,000y audited every year — 8-connected cities, centers owned, zero orphaned tiles', () => {
+  const seeds = [70417, 12345, 987654, 424242, 2026, 31337, 777, 55555, 88888, 10101, 4242, 9001];
+  const t0 = performance.now();
+  let yearChecks = 0;
+  let finalCities = 0;
+  let finalTiles = 0;
+  let maxCityTiles = 0;
+  let minCityTiles = Infinity;
+  let oneTileCities = 0;
+  let maxRadius = 0;
+  let maxRadiusRatio = 0;
+  let minActive = 99;
+  let maxActive = 0;
+  let totalOwnedFinal = 0;
+  // Dev-S6 exclave natural-run metrics (12 seeds × 1,200y and 5,000y seed 12345).
+  let ex12CityYears = 0;
+  let ex12AliveCityYears = 0;
+  let ex12EverSum = 0;
+  let ex12Max = 0;
+  let ex12FinalEx = 0;
+  let ex12FinalCities = 0;
+  let ex5CityYears = 0;
+  let ex5AliveCityYears = 0;
+  let ex5Max = 0;
+  let ex5Example = null;
+  const checkFinalShape = (sim, label) => {
+    const alive = sim.getActiveCivs();
+    assert.ok(alive.length >= 3 && alive.length <= MAX_ACTIVE_CIVS, `${label}: active ${alive.length}`);
+    minActive = Math.min(minActive, alive.length);
+    maxActive = Math.max(maxActive, alive.length);
+    const summary = sim.getSummary();
+    assert.ok(summary.totalLand >= 800, `${label}: settled land healthy (${summary.totalLand})`);
+    assert.ok(summary.totalCities >= 20, `${label}: cities alive (${summary.totalCities})`);
+    totalOwnedFinal += summary.totalLand;
+    for (const civ of alive) {
+      for (const cid of civ.cityIds) {
+        const c = sim.cities[cid];
+        finalCities += 1;
+        finalTiles += c.tiles;
+        if (c.tiles > maxCityTiles) maxCityTiles = c.tiles;
+        if (c.tiles < minCityTiles) minCityTiles = c.tiles;
+        if (c.tiles === 1) oneTileCities += 1;
+        let md = 0;
+        for (const idx of c._tileList) {
+          const d = Math.hypot((idx % sim.W) - c.x, ((idx / sim.W) | 0) - c.y);
+          if (d > md) md = d;
+        }
+        if (md > maxRadius) maxRadius = md;
+        const ratio = md / Math.sqrt(c.tiles);
+        if (ratio > maxRadiusRatio) maxRadiusRatio = ratio;
+        assert.ok(
+          md <= 6 + 1.6 * Math.sqrt(c.tiles),
+          `${label}: city ${c.id} compact radius ${md.toFixed(1)} for ${c.tiles} tiles`,
+        );
+      }
+    }
+  };
+  for (const seed of seeds) {
+    const w = generateWorld(seed);
+    const sim = new Simulation(w);
+    auditTerritory(sim, w, `S5 audit seed ${seed} warm`);
+    yearChecks += 1;
+    const everExclave = new Set();
+    let maxExSeed = 0;
+    for (let y = 0; y < 1200; y += 1) {
+      sim.tick(1);
+      auditTerritory(sim, w, `S5 audit seed ${seed}`);
+      yearChecks += 1;
+      let exNow = 0;
+      for (const city of sim._aliveCities) {
+        if (!city || !city.alive) continue;
+        ex12AliveCityYears += 1;
+        if (city.isExclave) {
+          exNow += 1;
+          ex12CityYears += 1;
+          everExclave.add(city.id);
+        }
+      }
+      if (exNow > maxExSeed) maxExSeed = exNow;
+    }
+    if (maxExSeed > ex12Max) ex12Max = maxExSeed;
+    ex12EverSum += everExclave.size;
+    for (const city of sim._aliveCities) {
+      ex12FinalCities += 1;
+      if (city.isExclave) ex12FinalEx += 1;
+    }
+    checkFinalShape(sim, `S5 audit seed ${seed}`);
+  }
+  const w5 = generateWorld(12345);
+  const sim5 = new Simulation(w5);
+  auditTerritory(sim5, w5, 'S5 audit 5000y seed 12345 warm');
+  yearChecks += 1;
+  const everExclave5 = new Set();
+  for (let y = 0; y < 5000; y += 1) {
+    sim5.tick(1);
+    auditTerritory(sim5, w5, 'S5 audit 5000y seed 12345');
+    yearChecks += 1;
+    let exNow5 = 0;
+    for (const city of sim5._aliveCities) {
+      if (!city || !city.alive) continue;
+      ex5AliveCityYears += 1;
+      if (city.isExclave) {
+        exNow5 += 1;
+        ex5CityYears += 1;
+        everExclave5.add(city.id);
+        if (!ex5Example && city.unrestReasons.some((r) => r.startsWith('월경지'))) {
+          const eciv = sim5.civs[city.ownerId];
+          const ecap = eciv ? sim5.cities[eciv.capitalCityId] : null;
+          ex5Example = {
+            year: sim5.year,
+            city: city.name,
+            civ: eciv ? eciv.name : '?',
+            capital: ecap ? ecap.name : '?',
+            unrest: city.unrest,
+            reasons: city.unrestReasons.slice(),
+          };
+        }
+      }
+    }
+    if (exNow5 > ex5Max) ex5Max = exNow5;
+  }
+  const ex5FinalEx = [...sim5._aliveCities].filter((c) => c.isExclave).length;
+  const ex5FinalCities = [...sim5._aliveCities].filter((c) => c.alive).length;
+  checkFinalShape(sim5, 'S5 audit 5000y seed 12345');
+  const ms = performance.now() - t0;
+  const avgTiles = (finalTiles / finalCities).toFixed(1);
+  console.log(`       territory audit: ${yearChecks} yearly checks, 0 orphaned tiles, ${(ms / 1000).toFixed(1)}s | final cities ${finalCities}, tiles avg ${avgTiles} (min ${minCityTiles}, max ${maxCityTiles}, 1-tile ${oneTileCities}), maxRadius ${maxRadius.toFixed(1)} (ratio ${maxRadiusRatio.toFixed(2)}), active ${minActive}..${maxActive}`);
+  console.log(`       S6 exclaves audit: 12-seed city-years ${ex12CityYears}/${ex12AliveCityYears} (${(ex12CityYears / Math.max(1, ex12AliveCityYears) * 100).toFixed(1)}%), unique ${ex12EverSum}, max-at-once ${ex12Max}, final ${ex12FinalEx}/${ex12FinalCities} | 5000y city-years ${ex5CityYears}/${ex5AliveCityYears} (${(ex5CityYears / Math.max(1, ex5AliveCityYears) * 100).toFixed(1)}%), unique ${everExclave5.size}, max-at-once ${ex5Max}, final ${ex5FinalEx}/${ex5FinalCities}, rebellions ${sim5.agentStats.rebellions}, active ${sim5.getActiveCivs().length}`);
+  if (ex5Example) console.log(`       S6 5000y exclave example @${ex5Example.year}: ${ex5Example.city} (${ex5Example.civ}, capital ${ex5Example.capital}) unrest ${ex5Example.unrest} — ${ex5Example.reasons.join(' | ')}`);
 });
 
 /* ------------------------------------------------------------------ */

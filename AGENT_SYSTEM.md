@@ -167,12 +167,14 @@ city.capturedYear = null | number
   - 경감: 사원(-8×f), 시장(-4×f), 학당(-3×f), 황금기, 축복, 높은 안정도(>70), 수도(-).
   - `unrestReasons`: 인스펙터용 짧은 한국어 문자열 배열(최대 4개, 예: '전쟁 피로 +12', '수도와 단절 +10', '정복지의 불만 +12', '사원의 위안 -8').
 - **기존 `_checkIndependence` 무작위 분열은 비활성화**(함수는 남겨도 호출하지 않음; `_spawnIndependence`는 미사용/레거시). 대신 `_tickRebellions()`:
-  - 활성 문명 < MAX_ACTIVE_CIVS이고 쿨다운 지난 문명에서 `unrest >= 62`인 도시가 있으면, 그 도시를 향하는 **rebel 코호트**를 스폰(지도자 이름 `LEADER_NAMES`에서 선택, 도시 외곽 2~4타일에서 출발, figures 4~6, count 100~300, `label='반란 민병대'`, `cargo='민병대'`, speed 1.5~1.8). 문명당 쿨다운 25~35년, 동시 rebel 1개(문명당).
+  - 활성 문명 < MAX_ACTIVE_CIVS이고 쿨다운 지난 문명에서 `unrest >= UNREST_THRESHOLD`(초기 62 → 밸런스 조정 후 45; 월경지 도시는 후보 점수 +8 가중)인 도시가 있으면, 그 도시를 향하는 **rebel 코호트**를 스폰(지도자 이름 `LEADER_NAMES`에서 선택, 도시 외곽 2~4타일에서 출발, figures 4~6, count 100~300, `label='반란 민병대'`, `cargo='민병대'`, speed 1.5~1.8). 문명당 쿨다운 25~35년, 동시 rebel 1개(문명당).
   - 코호트가 도시에 도착하면: 도시가 여전히 같은 소유이고 활성 슬롯이 있으면, 대상 도시 + 근처(≤6타일)의 같은 소유 도시 중 `unrest>=50`인 도시 최대 2개를 묶어 `_createSuccessorCiv(parent, cities, { legacy:false, techRatio:0.68~0.80, cultureRatio:0.35~0.45, stabilityMin:54, stabilityMax:64, popFactor:0.94~0.98, graceYears:15~22 })`로 새 문명 창설. 새 문명 `founderLeader = leaderName`(추가 필드). 도시 unrest 25로 완화, parent.stability -7, truce/relation 설정(기존 독립 분열과 동일하게 25~35년 휴전, 관계 -18). 이벤트 `independence` (importance 2~3, "봉기 — {leaderName}의 시민군, {city.name}에 새 나라 {newCiv.name}을 세우다"). `agentStats.rebellions++`. rebel 코호트 제거.
   - 슬롯이 없거나 도시를 잃으면 rebel 해산(문명 안정도 -2 등 소폭).
   - 반란은 `_warming` 중에는 스폰하지 않음(warm start의 6개 창건 문명 유지). 단 기존 warm start 중 전쟁/사건은 유지.
   - 목표: 12시드×1,200년에서 반란(독립) 이벤트가 기존과 비슷한 빈도로 발생하고, 자연 다중 후계/흡수/정복/시대 도약 등 흥망 순환이 유지되어야 한다. 필요 시 불만 임계값/쿨다운/상승 계수를 튜닝.
 - **재앙/전쟁 건물 피해**: `intervene('calamity')` 시 도시에 active 건물이 있으면 1개를 `damaged`(또는 50% 확률 `ruined`)로 만들고 인스펙터에 반영. 복구는 자동 건설 우선순위로 진행. `bless`/`reveal`은 건설 속도 보너스(축복 +15%, 황금기 +15%)로 실제 영향.
+- **도시 중심 연결 영토 (v2.1 추가)**: 모든 영토 타일은 살아있는 도시 하나에 속하고 그 도시 영토는 중심을 포함한 8방향 연결 영역이다. `city.influenceTarget`(인구·시대·활성 건물·수도·안정도 공식, 10..150)이 한도이며, 확장은 자기 영토 인접 미소유 육지만·성장 반경 `2+sqrt(tiles)*1.4` 안·연 최대 2타일. 한도가 줄면 외곽 잎부터 연차 축소(이탈 타일은 인접 같은 편 도시 흡수 또는 무주지), 포위 중에는 외곽이 축소되어 인접 공격자 도시에 합류하거나 무주지로 방출된다. 도시 함락 시 남은 영토 전체 이전. `_normalizeTerritories()`가 고립 조각·잘못된 소유를 정리해 고립 영토 타일을 남기지 않는다.
+- **월경지 (v2.1 추가)**: `city.isExclave`는 자기 문명 영토 연결 요소 중 수도 본토와 떨어진 도시. 불만 +15(활성 항구 보유 시 +9), `unrestReasons` 첫 줄에 `'월경지 — 통제 어려움 +15'`/`'월경지(항구) — 통제 어려움 +9'`, 반란 후보 점수 +8, 문명 안정도 드리프트 월경지당 0.075/년(최대 0.75/년). 영토 재연결/수도 변경 시 재계산.
 
 ### 1.2 시간/틱 통합 순서 (권장)
 `_tickYear()` 안에서 대략:

@@ -20,7 +20,14 @@
  *      end in the sea.
  *   6. Terrain classification (all 14 types), fresh-water halo, suitability 0..1.
  *
- * Public API: generateWorld(seed = DEFAULT_SEED), tileIndex(x, y), isInside(x, y).
+ * World archetypes: the default `classic` layout is byte-for-byte identical to
+ * the original four-continent generator. Other archetypes (`pangaea`,
+ * `archipelago`, `twin`, `fractured`) replace only the layout step (positive
+ * land blobs / negative sea blobs) with the same deterministic pipeline for
+ * warp, climate, relief, rivers and quality gates.
+ *
+ * Public API: generateWorld(seed = DEFAULT_SEED, options = {}),
+ *             tileIndex(x, y), isInside(x, y).
  * Pure ESM, zero dependencies, works in browser and Node.
  */
 import {
@@ -29,8 +36,10 @@ import {
   DEFAULT_SEED,
   TERRAIN,
   TERRAIN_META,
+  WORLD_ARCHETYPES,
+  WORLD_ARCHETYPE_BY_KEY,
 } from './config.js';
-import { RNG } from './rng.js';
+import { RNG, hashSeed } from './rng.js';
 
 const W = WORLD_WIDTH;
 const H = WORLD_HEIGHT;
@@ -357,6 +366,545 @@ function makeSafeLayout(step, blobAmp, tipAmp) {
   return { main, west, northEast, southEast, blobs, seaBlobs };
 }
 
+/* ------------------------------------------------------------------ */
+/* Archetype layouts (non-classic)                                     */
+/* ------------------------------------------------------------------ */
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Gap in pixels between two ellipse boundaries (negative = overlap). */
+function ellipseGap(a, b) {
+  const dist = Math.hypot(b.cx - a.cx, b.cy - a.cy);
+  return dist - ellipseRadiusToward(a, b.cx, b.cy) - ellipseRadiusToward(b, a.cx, a.cy);
+}
+
+/**
+ * Carve a strait sea blob in the gap between two facing land blobs.
+ * Also widens naturally narrow channels so landmasses stay separate.
+ */
+function addStraitBetween(seaBlobs, a, b, extraR, amp) {
+  const dx = b.cx - a.cx;
+  const dy = b.cy - a.cy;
+  const len = Math.hypot(dx, dy) || 1e-9;
+  const ux = dx / len;
+  const uy = dy / len;
+  const ra = ellipseRadiusToward(a, b.cx, b.cy);
+  const rb = ellipseRadiusToward(b, a.cx, a.cy);
+  const gap = len - ra - rb;
+  const p1x = a.cx + ux * ra;
+  const p1y = a.cy + uy * ra;
+  const p2x = b.cx - ux * rb;
+  const p2y = b.cy - uy * rb;
+  const mx = (p1x + p2x) * 0.5;
+  const my = (p1y + p2y) * 0.5;
+  let r;
+  if (gap >= 0) {
+    r = Math.min(10, gap * 0.5 + 3.2 + extraR);
+  } else {
+    r = Math.min(13, -gap * 0.5 + 4.5 + extraR);
+  }
+  if (r < 4) r = 4;
+  seaBlobs.push(makeEllipse(mx, my, r, r, 0, amp));
+}
+
+/** Whether a candidate island ellipse clears all land/sea blobs. */
+function pointClearOf(blobs, seaBlobs, cx, cy, rx, ry, pad) {
+  const rmax = Math.max(rx, ry);
+  for (let i = 0; i < blobs.length; i += 1) {
+    const other = blobs[i];
+    const dist = Math.hypot(cx - other.cx, cy - other.cy);
+    const reach = ellipseRadiusToward(other, cx, cy);
+    if (dist - reach < rmax + pad) return false;
+  }
+  for (let i = 0; i < seaBlobs.length; i += 1) {
+    const other = seaBlobs[i];
+    const dist = Math.hypot(cx - other.cx, cy - other.cy);
+    if (dist < other.rx + rmax + pad * 0.3) return false;
+  }
+  return true;
+}
+
+/** Place a scattered island with rejection sampling; returns null if none fit. */
+function addScatteredIsland(blobs, seaBlobs, rng, rxMin, rxMax, ratioMin, ratioMax, pad, triesMax, amp) {
+  for (let tries = 0; tries < triesMax; tries += 1) {
+    const relax = tries > Math.floor(triesMax * 0.55);
+    const rx = rng.range(rxMin, rxMax);
+    const ry = rx * rng.range(ratioMin, ratioMax);
+    const rot = rng.range(0, Math.PI);
+    const boundX = rx * 1.08 + 2.5;
+    const boundY = ry * 1.15 + 2.5;
+    if (boundX * 2 >= W || boundY * 2 >= H) continue;
+    const cx = rng.range(boundX, W - boundX);
+    const cy = rng.range(boundY, H - boundY);
+    const effPad = relax ? pad * 0.55 : pad;
+    if (!pointClearOf(blobs, seaBlobs, cx, cy, rx, ry, effPad)) continue;
+    const blob = makeEllipse(cx, cy, rx, ry, rot, amp);
+    blobs.push(blob);
+    return blob;
+  }
+  return null;
+}
+
+/** Carve a bay into the coast of an ellipse blob. */
+function addRandomBay(seaBlobs, rng, target, aMin, aMax, tMin, tMax, rMin, rMax, amp) {
+  const a = rng.range(aMin, aMax);
+  const t = rng.range(tMin, tMax);
+  const p = ellipsePoint(target, Math.cos(a) * t, Math.sin(a) * t);
+  const rr = rng.range(rMin, rMax);
+  seaBlobs.push(makeEllipse(p.x, p.y, rr, rr, 0, amp));
+}
+
+function makePangaeaLayout(rng, attempt, blobAmp, tipAmp) {
+  const s = 1 + 0.032 * attempt;
+  const straitExtra = 1.3 * attempt;
+  const straitAmp = -3.1 - 0.12 * attempt;
+  const blobs = [];
+  const seaBlobs = [];
+
+  const mainCx = W * rng.range(0.355, 0.385);
+  const mainCy = H * rng.range(0.47, 0.55);
+  const main = makeEllipse(
+    mainCx, mainCy,
+    rng.range(32, 35) * s, rng.range(32, 35.5) * s,
+    rng.range(-0.35, 0.35), blobAmp,
+  );
+  blobs.push(main);
+
+  // Composite supercontinent: overlapping lobes around the core.
+  const northLobe = makeEllipse(
+    mainCx + rng.range(-5, 6),
+    mainCy - main.ry * rng.range(0.78, 1.0),
+    rng.range(25, 29) * s, rng.range(20, 22.5) * s,
+    rng.range(-0.5, 0.5), blobAmp,
+  );
+  const southLobe = makeEllipse(
+    mainCx + rng.range(-6, 5),
+    mainCy + main.ry * rng.range(0.7, 0.92),
+    rng.range(25, 29) * s, rng.range(17.5, 21) * s,
+    rng.range(-0.5, 0.5), blobAmp,
+  );
+  const eastUpper = makeEllipse(
+    mainCx + main.rx * rng.range(0.62, 0.82),
+    mainCy - main.ry * rng.range(0.30, 0.52),
+    rng.range(20, 24) * s, rng.range(20, 23) * s,
+    rng.range(-0.6, 0.6), blobAmp,
+  );
+  const eastLower = makeEllipse(
+    mainCx + main.rx * rng.range(0.58, 0.78),
+    mainCy + main.ry * rng.range(0.34, 0.56),
+    rng.range(20, 24) * s, rng.range(18, 21) * s,
+    rng.range(-0.6, 0.6), blobAmp,
+  );
+  const westLobe = makeEllipse(
+    mainCx - main.rx * rng.range(0.62, 0.82),
+    mainCy + rng.range(-5, 5),
+    rng.range(18.5, 22) * s, rng.range(23, 27) * s,
+    rng.range(-0.4, 0.4), blobAmp,
+  );
+  blobs.push(northLobe, southLobe, eastUpper, eastLower, westLobe);
+
+  // Polar cap + neck connect the supercontinent to the northern map edge.
+  const tip = makeEllipse(
+    clamp(northLobe.cx + rng.range(-4, 4), 22, W - 22),
+    rng.range(-2.2, -0.6),
+    rng.range(16, 19) * s, rng.range(11.5, 13.5) * s,
+    rng.range(-0.35, 0.35), tipAmp,
+  );
+  const neck = makeEllipse(
+    northLobe.cx + rng.range(-3, 3),
+    H * rng.range(0.09, 0.12),
+    rng.range(15, 18) * s, rng.range(11, 13.5) * s,
+    rng.range(-0.3, 0.3), blobAmp,
+  );
+  blobs.push(tip, neck);
+
+  // Two distant secondary continents beyond the eastern ocean.
+  const ne = makeEllipse(
+    clamp(W * rng.range(0.86, 0.905), W - 24, W - 15),
+    H * rng.range(0.16, 0.24),
+    rng.range(16.5, 19) * s, rng.range(13.5, 15.5) * s,
+    rng.range(-0.6, 0.15), blobAmp,
+  );
+  const se = makeEllipse(
+    clamp(W * rng.range(0.84, 0.895), W - 25, W - 16),
+    H * rng.range(0.74, 0.82),
+    rng.range(16, 18.5) * s, rng.range(13, 15.5) * s,
+    rng.range(-0.15, 0.6), blobAmp,
+  );
+  blobs.push(ne, se);
+
+  // Straits between the supercontinent and the secondary continents.
+  addStraitBetween(seaBlobs, eastUpper, ne, straitExtra, straitAmp);
+  addStraitBetween(seaBlobs, eastLower, se, straitExtra, straitAmp);
+
+  // Internal sea, big coastal bay and a secondary bay.
+  addRandomBay(seaBlobs, rng, main, -0.6, 0.6, 0.25, 0.45, 9, 12.5, -4.1 - 0.08 * attempt);
+  const bayTarget = rng.pick([northLobe, southLobe, westLobe, eastLower]);
+  addRandomBay(seaBlobs, rng, bayTarget, 0, TAU, 0.72, 0.86, 6, 9, -3.2);
+  if (rng.chance(0.7)) {
+    addRandomBay(seaBlobs, rng, rng.chance(0.5) ? ne : se, 0, TAU, 0.66, 0.84, 4.5, 6.5, -2.8);
+  }
+
+  // Islands in the distant ocean.
+  addScatteredIsland(blobs, seaBlobs, rng, 6, 7.8, 0.65, 0.82, 6.5, 260, blobAmp);
+  addScatteredIsland(blobs, seaBlobs, rng, 6, 7.8, 0.65, 0.82, 6.5, 260, blobAmp);
+  for (let i = 0; i < 3; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 3.8, 5.2, 0.62, 0.82, 4.5, 180, blobAmp);
+  }
+  return { blobs, seaBlobs };
+}
+
+function makeTwinLayout(rng, attempt, blobAmp, tipAmp) {
+  const s = 1 + 0.032 * attempt;
+  const straitExtra = 1.2 * attempt;
+  const straitAmp = -3.1 - 0.12 * attempt;
+  const blobs = [];
+  const seaBlobs = [];
+
+  const leftCx = W * rng.range(0.198, 0.232);
+  const rightCx = clamp(W - leftCx + rng.range(-2.5, 2.5), W * 0.755, W * 0.81);
+  const leftCy = H * rng.range(0.48, 0.54);
+  const rightCy = clamp(H - leftCy + rng.range(-2.5, 2.5), H * 0.46, H * 0.54);
+  const leftRx = rng.range(33, 36.5) * s;
+  const leftRy = rng.range(36, 39.5) * s;
+  const rightRx = leftRx * rng.range(0.95, 1.05);
+  const rightRy = leftRy * rng.range(0.95, 1.05);
+  const left = makeEllipse(
+    leftCx, clamp(leftCy, H * 0.46, H * 0.54),
+    leftRx, leftRy, rng.range(-0.2, 0.2), blobAmp,
+  );
+  const right = makeEllipse(
+    rightCx, rightCy,
+    rightRx, rightRy, rng.range(-0.2, 0.2), blobAmp,
+  );
+  blobs.push(left, right);
+
+  // Medium polar continent at the northern edge (also guarantees edge land).
+  const medium = makeEllipse(
+    clamp(W * rng.range(0.46, 0.54), 64, W - 64),
+    H * rng.range(0.045, 0.078),
+    rng.range(22, 25) * s, rng.range(13, 16) * s,
+    rng.range(-0.25, 0.25), blobAmp,
+  );
+  blobs.push(medium);
+
+  // Central sea/strait between the facing twins.
+  const midX = (left.cx + left.rx + right.cx - right.rx) * 0.5;
+  const midY = (left.cy + right.cy) * 0.5;
+  const midR = rng.range(7.5, 10) + straitExtra;
+  seaBlobs.push(makeEllipse(midX, midY, midR, midR, 0, straitAmp));
+
+  // Bays on the outer coasts of each twin.
+  addRandomBay(seaBlobs, rng, left, Math.PI * 0.58, Math.PI * 1.42, 0.7, 0.86, 5.5, 8, -3.0);
+  addRandomBay(seaBlobs, rng, right, -Math.PI * 0.42, Math.PI * 0.42, 0.7, 0.86, 5.5, 8, -3.0);
+  if (rng.chance(0.65)) {
+    addRandomBay(seaBlobs, rng, rng.chance(0.5) ? left : right, 0, TAU, 0.7, 0.85, 4.5, 6.5, -2.8);
+  }
+
+  // A few islands: outer corners and the central sea ends.
+  for (let i = 0; i < 4; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 5.5, 7.5, 0.62, 0.82, 6.5, 240, blobAmp);
+  }
+  for (let i = 0; i < 2; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 3.6, 4.8, 0.62, 0.82, 4.5, 180, blobAmp);
+  }
+  return { blobs, seaBlobs };
+}
+
+function makeArchipelagoLayout(rng, attempt, blobAmp, tipAmp) {
+  const s = 1 + 0.032 * attempt;
+  const straitExtra = 1.2 * attempt;
+  const straitAmp = -3.0 - 0.12 * attempt;
+  const blobs = [];
+  const seaBlobs = [];
+
+  const bigs = [];
+  const addBig = (rx, ry, rot, cxWant, cyWant) => {
+    const marginX = rx * 1.06 + 2.5;
+    const marginY = ry * 1.14 + 2.5;
+    const cx = clamp(cxWant, marginX, W - marginX);
+    const cy = clamp(cyWant, marginY, H - marginY);
+    const b = makeEllipse(cx, cy, rx, ry, rot, blobAmp);
+    blobs.push(b);
+    bigs.push(b);
+    return b;
+  };
+
+  // Four large corner islands + one smaller central island (no dominant
+  // central continent: every major island carries a modest share of land).
+  const cornerBase = [
+    [W * rng.range(0.17, 0.21), H * rng.range(0.21, 0.27)],
+    [W * rng.range(0.775, 0.82), H * rng.range(0.185, 0.235)],
+    [W * rng.range(0.225, 0.27), H * rng.range(0.735, 0.79)],
+    [W * rng.range(0.745, 0.79), H * rng.range(0.73, 0.785)],
+  ];
+  let ne = null;
+  for (let i = 0; i < 4; i += 1) {
+    const rx = rng.range(24, 27.5) * s;
+    const ry = rng.range(17.5, 21) * s;
+    const b = addBig(rx, ry, rng.range(-0.65, 0.65), cornerBase[i][0], cornerBase[i][1]);
+    if (i === 1) ne = b;
+  }
+
+  const midRx = rng.range(17, 19.5) * s;
+  const midRy = rng.range(12.5, 15) * s;
+  addBig(midRx, midRy, rng.range(-0.8, 0.8),
+    W * rng.range(0.475, 0.535), H * rng.range(0.45, 0.55));
+
+  // Northern polar cape attached to the north-east island -> edge land.
+  const tip = makeEllipse(
+    clamp(ne.cx + rng.range(-3, 3), 18, W - 18),
+    rng.range(2, 4),
+    rng.range(13, 16) * s, rng.range(12, 14.5) * s,
+    rng.range(-0.3, 0.3), tipAmp,
+  );
+  blobs.push(tip);
+
+  // Narrow channels between close major islands become real straits.
+  const bigAll = [...bigs, tip];
+  for (let i = 0; i < bigAll.length; i += 1) {
+    for (let j = i + 1; j < bigAll.length; j += 1) {
+      if (ellipseGap(bigAll[i], bigAll[j]) < 9) {
+        addStraitBetween(seaBlobs, bigAll[i], bigAll[j], straitExtra, straitAmp);
+      }
+    }
+  }
+
+  // A few bays and lots of medium/small islands scattered across the sea.
+  for (let i = 0; i < 4; i += 1) {
+    addRandomBay(seaBlobs, rng, rng.pick(bigs), 0, TAU, 0.72, 0.86, 3.5, 5.5, -2.7);
+  }
+  for (let i = 0; i < 8; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 9, 11.5, 0.62, 0.82, 2.8, 900, blobAmp);
+  }
+  for (let i = 0; i < 6; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 3.8, 5.2, 0.65, 0.85, 2.5, 500, blobAmp);
+  }
+  return { blobs, seaBlobs };
+}
+
+function makeFracturedLayout(rng, attempt, blobAmp, tipAmp) {
+  const s = 1 + 0.032 * attempt;
+  const straitExtra = 1.2 * attempt;
+  const straitAmp = -3.0 - 0.12 * attempt;
+  const blobs = [];
+  const seaBlobs = [];
+
+  const cx = W * rng.range(0.49, 0.525);
+  const cy = H * rng.range(0.485, 0.535);
+
+  const northRx = rng.range(31, 35) * s;
+  const northRy = rng.range(20, 23) * s;
+  const north = makeEllipse(
+    clamp(cx + rng.range(-4, 4), W * 0.35, W * 0.65),
+    cy - H * rng.range(0.292, 0.322),
+    northRx, northRy, rng.range(-0.18, 0.18), blobAmp,
+  );
+  const southRx = rng.range(29, 33) * s;
+  const southRy = rng.range(18, 21) * s;
+  const south = makeEllipse(
+    clamp(cx + rng.range(-4, 4), W * 0.35, W * 0.65),
+    cy + H * rng.range(0.285, 0.315),
+    southRx, southRy, rng.range(-0.18, 0.18), blobAmp,
+  );
+  const westCx = W * rng.range(0.145, 0.175);
+  const westRx = rng.range(25, 29) * s;
+  const westRy = rng.range(25, 29) * s;
+  const west = makeEllipse(
+    westCx, cy + rng.range(-3, 3),
+    westRx, westRy, rng.range(-0.22, 0.22), blobAmp,
+  );
+  const east = makeEllipse(
+    clamp(W - westCx + rng.range(-2.5, 2.5), W * 0.79, W * 0.87),
+    cy + rng.range(-3, 3),
+    westRx * rng.range(0.94, 1.06), westRy * rng.range(0.94, 1.06),
+    rng.range(-0.22, 0.22), blobAmp,
+  );
+  blobs.push(north, south, west, east);
+
+  // Northern polar cap attached to the north continent -> edge land.
+  const tip = makeEllipse(
+    clamp(north.cx + rng.range(-3, 3), 20, W - 20),
+    rng.range(-1.0, 1.0),
+    rng.range(12, 15) * s, rng.range(10, 12.5) * s,
+    rng.range(-0.3, 0.3), tipAmp,
+  );
+  blobs.push(tip);
+
+  // Diagonal straits keep the four pieces separate around the central sea.
+  addStraitBetween(seaBlobs, north, west, straitExtra, straitAmp);
+  addStraitBetween(seaBlobs, north, east, straitExtra, straitAmp);
+  addStraitBetween(seaBlobs, south, west, straitExtra, straitAmp);
+  addStraitBetween(seaBlobs, south, east, straitExtra, straitAmp);
+
+  // Central inland sea and coastal bays.
+  const seaR = rng.range(7.5, 10);
+  seaBlobs.push(makeEllipse(cx + rng.range(-3, 3), cy + rng.range(-3, 3), seaR, seaR, 0, straitAmp));
+  for (const arm of [north, south, west, east]) {
+    addRandomBay(seaBlobs, rng, arm, 0, TAU, 0.72, 0.86, 4.5, 7, -2.8);
+  }
+
+  // Medium islands in the four outer ocean corners.
+  const cornerDefs = [
+    [0.05, 0.17, 0.05, 0.20],
+    [0.83, 0.95, 0.05, 0.20],
+    [0.05, 0.17, 0.80, 0.95],
+    [0.83, 0.95, 0.80, 0.95],
+  ];
+  for (const [x0, x1, y0, y1] of cornerDefs) {
+    let placed = null;
+    for (let tries = 0; tries < 110 && !placed; tries += 1) {
+      const relax = tries > 55;
+      const rx = rng.range(10, 12);
+      const ry = rx * rng.range(0.62, 0.82);
+      const rot = rng.range(0, Math.PI);
+      const marginX = rx * 1.08 + 2;
+      const marginY = ry * 1.15 + 2;
+      const px = clamp(rng.range(x0 * W, x1 * W), marginX, W - marginX);
+      const py = clamp(rng.range(y0 * H, y1 * H), marginY, H - marginY);
+      const pad = relax ? 2.3 : 5;
+      if (!pointClearOf(blobs, seaBlobs, px, py, rx, ry, pad)) continue;
+      const b = makeEllipse(px, py, rx, ry, rot, blobAmp);
+      blobs.push(b);
+      placed = b;
+    }
+  }
+  for (let i = 0; i < 2; i += 1) {
+    addScatteredIsland(blobs, seaBlobs, rng, 3.5, 4.8, 0.65, 0.85, 3.5, 180, blobAmp);
+  }
+  return { blobs, seaBlobs };
+}
+
+function makeArchetypeLayout(archetypeKey, rng, attempt, blobAmp, tipAmp) {
+  switch (archetypeKey) {
+    case 'pangaea': return makePangaeaLayout(rng, attempt, blobAmp, tipAmp);
+    case 'archipelago': return makeArchipelagoLayout(rng, attempt, blobAmp, tipAmp);
+    case 'twin': return makeTwinLayout(rng, attempt, blobAmp, tipAmp);
+    case 'fractured': return makeFracturedLayout(rng, attempt, blobAmp, tipAmp);
+    default: return makePangaeaLayout(rng, attempt, blobAmp, tipAmp);
+  }
+}
+
+function makeSafeArchetypeLayout(archetypeKey, step, blobAmp, tipAmp) {
+  const k = step | 0;
+  const s = 1 + 0.03 * k;
+  const blobs = [];
+  const seaBlobs = [];
+  const addSea = (cx, cy, r, amp) => {
+    seaBlobs.push(makeEllipse(cx, cy, r, r, 0, amp));
+  };
+
+  if (archetypeKey === 'pangaea') {
+    const main = makeEllipse(62, 52, 33.5 * s, 34 * s, 0.12, blobAmp);
+    const north = makeEllipse(64, 23, 27 * s, 21 * s, -0.2, blobAmp);
+    const south = makeEllipse(62, 80, 27 * s, 19 * s, 0.18, blobAmp);
+    const eastU = makeEllipse(88, 38, 22 * s, 22 * s, 0.35, blobAmp);
+    const eastL = makeEllipse(86, 68, 22 * s, 19.5 * s, -0.3, blobAmp);
+    const west = makeEllipse(38, 54, 20 * s, 26 * s, -0.15, blobAmp);
+    const neck = makeEllipse(64, 11, 16.5 * s, 12 * s, 0, blobAmp);
+    const tip = makeEllipse(64, -1.3, 17.5 * s, 12 * s, 0, tipAmp);
+    const ne = makeEllipse(147, 23, 18 * s, 15 * s, -0.2, blobAmp);
+    const se = makeEllipse(144, 80, 17.5 * s, 14.5 * s, 0.25, blobAmp);
+    blobs.push(main, north, south, eastU, eastL, west, neck, tip, ne, se);
+    blobs.push(
+      makeEllipse(24, 20, 6.2 * s, 4.7 * s, 0.4, blobAmp),
+      makeEllipse(154, 52, 5.8 * s, 4.5 * s, 1.0, blobAmp),
+      makeEllipse(106, 94, 5.2 * s, 3.9 * s, 0.7, blobAmp),
+      makeEllipse(26, 88, 5.0 * s, 3.7 * s, -0.4, blobAmp),
+      makeEllipse(118, 12, 4.2 * s, 3.2 * s, 0.2, blobAmp),
+    );
+    addSea(68, 51, 10.5 * s, -4.1 - 0.08 * k);
+    addSea(58, 78, 8 * s, -3.2);
+    addSea(120, 30, 8.5 + 1.2 * k, -3.2 - 0.12 * k);
+    addSea(121, 71, 8.5 + 1.2 * k, -3.2 - 0.12 * k);
+    addSea(157, 43, 5 * s, -2.8);
+    return { blobs, seaBlobs };
+  }
+
+  if (archetypeKey === 'twin') {
+    blobs.push(
+      makeEllipse(35, 52, 34.5 * s, 37.5 * s, 0.08, blobAmp),
+      makeEllipse(133, 52, 34.5 * s, 37.5 * s, -0.08, blobAmp),
+      makeEllipse(84, 6.2, 23.5 * s, 14.5 * s, 0, blobAmp),
+      makeEllipse(84, 31, 5.5 * s, 4.2 * s, 0.3, blobAmp),
+      makeEllipse(84, 80, 5.8 * s, 4.5 * s, -0.2, blobAmp),
+      makeEllipse(18, 14, 5.2 * s, 4.0 * s, 0.5, blobAmp),
+      makeEllipse(150, 14, 5.2 * s, 4.0 * s, 1.0, blobAmp),
+      makeEllipse(16, 90, 5.0 * s, 3.8 * s, 0.4, blobAmp),
+      makeEllipse(151, 91, 5.0 * s, 3.8 * s, -0.4, blobAmp),
+    );
+    addSea(84, 52, 9.5 + 1.2 * k, -3.2 - 0.12 * k);
+    addSea(10, 46, 6.5 * s, -3.0);
+    addSea(158, 60, 6.5 * s, -3.0);
+    return { blobs, seaBlobs };
+  }
+
+  if (archetypeKey === 'archipelago') {
+    const ne = makeEllipse(133, 22, 25.5 * s, 19 * s, -0.25, blobAmp);
+    blobs.push(
+      makeEllipse(31, 25, 25.5 * s, 19 * s, 0.3, blobAmp),
+      ne,
+      makeEllipse(41, 79, 25.5 * s, 19 * s, -0.2, blobAmp),
+      makeEllipse(128, 78, 25.5 * s, 19 * s, 0.25, blobAmp),
+      makeEllipse(85, 52, 17.5 * s, 13.5 * s, 0.2, blobAmp),
+      makeEllipse(133, 2.5, 13 * s, 12 * s, 0, tipAmp),
+      makeEllipse(13, 52, 11 * s, 7.8 * s, 0.5, blobAmp),
+      makeEllipse(156, 52, 9.5 * s, 7 * s, -0.3, blobAmp),
+      makeEllipse(84, 11, 11 * s, 7.5 * s, 0.2, blobAmp),
+      makeEllipse(84, 91, 11 * s, 7.5 * s, -0.2, blobAmp),
+      makeEllipse(60, 11, 4.5 * s, 3.5 * s, 0.4, blobAmp),
+      makeEllipse(110, 92, 4.5 * s, 3.5 * s, 0.8, blobAmp),
+    );
+    addSea(62, 49, 6.5 + 1.2 * k, -3.0 - 0.12 * k);
+    addSea(108, 50, 6.5 + 1.2 * k, -3.0 - 0.12 * k);
+    addSea(66, 78, 6.5 + 1.2 * k, -3.0 - 0.12 * k);
+    addSea(104, 77, 6.5 + 1.2 * k, -3.0 - 0.12 * k);
+    return { blobs, seaBlobs };
+  }
+
+  // fractured
+  const north = makeEllipse(84, 20, 31 * s, 20 * s, 0.05, blobAmp);
+  const south = makeEllipse(84, 83, 29 * s, 18 * s, -0.05, blobAmp);
+  const west = makeEllipse(26, 52, 25 * s, 26 * s, 0.08, blobAmp);
+  const east = makeEllipse(142, 52, 25 * s, 26 * s, -0.08, blobAmp);
+  blobs.push(
+    north, south, west, east,
+    makeEllipse(84, -0.5, 12.5 * s, 10 * s, 0, tipAmp),
+    makeEllipse(15, 13, 10 * s, 7 * s, 0.4, blobAmp),
+    makeEllipse(153, 13, 10 * s, 7 * s, -0.3, blobAmp),
+    makeEllipse(15, 91, 10 * s, 7 * s, 0.7, blobAmp),
+    makeEllipse(153, 91, 10 * s, 7 * s, -0.6, blobAmp),
+    makeEllipse(36, 10, 4.5 * s, 3.5 * s, 0.2, blobAmp),
+    makeEllipse(131, 9, 4.5 * s, 3.5 * s, 0.6, blobAmp),
+  );
+  addSea(84, 52, 9 * s, -3.0 - 0.12 * k);
+  addSea(54, 36, 8 + 1.2 * k, -3.2 - 0.12 * k);
+  addSea(114, 36, 8 + 1.2 * k, -3.2 - 0.12 * k);
+  addSea(54, 68, 8 + 1.2 * k, -3.2 - 0.12 * k);
+  addSea(114, 68, 8 + 1.2 * k, -3.2 - 0.12 * k);
+  return { blobs, seaBlobs };
+}
+
+/**
+ * Resolve an archetype option: unknown values fall back to classic; 'random'
+ * deterministically hashes the seed to pick one of WORLD_ARCHETYPES.
+ */
+function resolveArchetype(actualSeed, requested) {
+  if (typeof requested === 'string') {
+    if (requested === 'random') {
+      const n = WORLD_ARCHETYPES.length;
+      const idx = hashSeed(`world-archetype:${actualSeed}`) % n;
+      return WORLD_ARCHETYPES[idx].key;
+    }
+    if (Object.prototype.hasOwnProperty.call(WORLD_ARCHETYPE_BY_KEY, requested)) {
+      return requested;
+    }
+  }
+  return 'classic';
+}
+
 /**
  * Generate a deterministic world for the given seed.
  * Same seed → identical output (typed arrays are bit-identical).
@@ -372,16 +920,27 @@ function makeSafeLayout(step, blobAmp, tipAmp) {
  * balanced four-continent layout ladder is used. A world is never returned
  * without passing the gate.
  *
+ * Options:
+ *   options.archetype — 'classic' (default) | 'pangaea' | 'archipelago' |
+ *   'twin' | 'fractured' | 'random'. Unknown values behave as 'classic'.
+ *   Other archetypes use their own seeded layout + per-archetype retry and
+ *   safe-fallback ladders, while sharing the full terrain/climate/river
+ *   pipeline. Returned worlds carry archetype / archetypeName / archetypeDesc.
+ *
  * @param {number} [seed=DEFAULT_SEED]
+ * @param {{archetype?: string}} [options]
  */
-export function generateWorld(seed = DEFAULT_SEED) {
+export function generateWorld(seed = DEFAULT_SEED, options = {}) {
   const actualSeed = normalizeSeed(seed);
+  const opts = options && typeof options === 'object' ? options : {};
+  const archetypeKey = resolveArchetype(actualSeed, opts.archetype);
+  const archetypeMeta = WORLD_ARCHETYPE_BY_KEY[archetypeKey] || WORLD_ARCHETYPE_BY_KEY.classic;
   for (let attempt = 0; attempt < MAX_WORLD_ATTEMPTS; attempt += 1) {
-    const res = buildWorld(actualSeed, attempt, false);
+    const res = buildWorld(actualSeed, attempt, false, archetypeKey, archetypeMeta);
     if (res.ok) return res.world;
   }
   for (let step = 0; step < SAFE_LAYOUT_STEPS; step += 1) {
-    const res = buildWorld(actualSeed, step, true);
+    const res = buildWorld(actualSeed, step, true, archetypeKey, archetypeMeta);
     if (res.ok) return res.world;
   }
   // Unreachable in practice (the safe ladder covers the whole contract gate);
@@ -393,9 +952,11 @@ export function generateWorld(seed = DEFAULT_SEED) {
  * One deterministic generation attempt for `actualSeed`.
  * @param {number} actualSeed
  * @param {number} attempt 0-based retry / fallback ladder index
- * @param {boolean} safeLayout use the fixed balanced fallback layout
+ * @param {boolean} safeLayout use the fixed safe fallback layout
+ * @param {string} archetypeKey resolved layout archetype
+ * @param {{key:string,name:string,desc:string}} archetypeMeta
  */
-function buildWorld(actualSeed, attempt, safeLayout) {
+function buildWorld(actualSeed, attempt, safeLayout, archetypeKey, archetypeMeta) {
   // Retry adjustments (attempt 0 = none): positive blob radii grow (more land
   // potential, so the quantile sea level stays safely above zero), the
   // secondary continents slide outward and straits widen (keeps the landmasses
@@ -406,9 +967,14 @@ function buildWorld(actualSeed, attempt, safeLayout) {
   const radiusScale = 1 + 0.07 * retry;
   const straitExtra = 2.2 * retry;
   const pushOut = 2.4 * retry;
+  const isClassic = archetypeKey === 'classic';
   const master = new RNG(actualSeed);
 
-  const rLayout = master.fork();
+  const layoutFork = master.fork();
+  // Classic keeps the exact original RNG stream. Other archetypes derive an
+  // independent layout stream from (seed, archetype), so the same seed still
+  // gets different positions/sizes/islands per archetype and per seed.
+  const rLayout = isClassic ? layoutFork : new RNG(`${actualSeed}:${archetypeKey}:layout`);
   const rWarp = master.fork();
   const rCont = master.fork();
   const rOcean = master.fork();
@@ -442,157 +1008,167 @@ function buildWorld(actualSeed, attempt, safeLayout) {
   /** @type {Array<{cx:number,cy:number,rx:number,ry:number,cos:number,sin:number,amp:number}>} */
   const seaBlobs = [];
 
-  // Main continent (large, slightly elongated, gently rotated)
-  const mainCx = W * rLayout.range(0.455, 0.525);
-  const mainCy = H * rLayout.range(0.46, 0.54);
-  const mainRx = rLayout.range(48, 53) * radiusScale;
-  const mainRy = rLayout.range(34, 38.5) * radiusScale;
-  const mainRot = rLayout.range(-0.28, 0.28);
-  const main = makeEllipse(mainCx, mainCy, mainRx, mainRy, mainRot, blobAmp);
-  blobs.push(main);
+  if (isClassic) {
+    // Main continent (large, slightly elongated, gently rotated)
+    const mainCx = W * rLayout.range(0.455, 0.525);
+    const mainCy = H * rLayout.range(0.46, 0.54);
+    const mainRx = rLayout.range(48, 53) * radiusScale;
+    const mainRy = rLayout.range(34, 38.5) * radiusScale;
+    const mainRot = rLayout.range(-0.28, 0.28);
+    const main = makeEllipse(mainCx, mainCy, mainRx, mainRy, mainRot, blobAmp);
+    blobs.push(main);
 
-  // West continent
-  const westVertical = rLayout.chance(0.3);
-  const west = makeEllipse(
-    Math.max(W * 0.045, W * rLayout.range(0.055, 0.10) - pushOut),
-    H * rLayout.range(0.34, 0.66),
-    (westVertical ? rLayout.range(14, 17) : rLayout.range(17.5, 22.5)) * radiusScale,
-    (westVertical ? rLayout.range(19.5, 24.5) : rLayout.range(14.5, 18)) * radiusScale,
-    rLayout.range(-0.45, 0.45),
-    blobAmp,
-  );
-  blobs.push(west);
+    // West continent
+    const westVertical = rLayout.chance(0.3);
+    const west = makeEllipse(
+      Math.max(W * 0.045, W * rLayout.range(0.055, 0.10) - pushOut),
+      H * rLayout.range(0.34, 0.66),
+      (westVertical ? rLayout.range(14, 17) : rLayout.range(17.5, 22.5)) * radiusScale,
+      (westVertical ? rLayout.range(19.5, 24.5) : rLayout.range(14.5, 18)) * radiusScale,
+      rLayout.range(-0.45, 0.45),
+      blobAmp,
+    );
+    blobs.push(west);
 
-  // North-east continent (polar tip reaches / crosses the northern edge)
-  const northEast = makeEllipse(
-    Math.min(W * 0.905, W * rLayout.range(0.835, 0.885) + pushOut),
-    Math.max(H * 0.115, H * rLayout.range(0.14, 0.20) - 0.6 * retry),
-    rLayout.range(21.5, 25.5) * radiusScale,
-    rLayout.range(16.5, 19.5) * radiusScale,
-    rLayout.range(-0.5, 0.15),
-    blobAmp,
-  );
-  blobs.push(northEast);
+    // North-east continent (polar tip reaches / crosses the northern edge)
+    const northEast = makeEllipse(
+      Math.min(W * 0.905, W * rLayout.range(0.835, 0.885) + pushOut),
+      Math.max(H * 0.115, H * rLayout.range(0.14, 0.20) - 0.6 * retry),
+      rLayout.range(21.5, 25.5) * radiusScale,
+      rLayout.range(16.5, 19.5) * radiusScale,
+      rLayout.range(-0.5, 0.15),
+      blobAmp,
+    );
+    blobs.push(northEast);
 
-  // South-east continent (polar tip reaches / crosses the southern edge)
-  const southEast = makeEllipse(
-    Math.min(W * 0.905, W * rLayout.range(0.83, 0.885) + pushOut),
-    Math.min(H * 0.885, H * rLayout.range(0.805, 0.86) + 0.6 * retry),
-    rLayout.range(21, 26) * radiusScale,
-    rLayout.range(16.5, 19.5) * radiusScale,
-    rLayout.range(-0.15, 0.5),
-    blobAmp,
-  );
-  blobs.push(southEast);
+    // South-east continent (polar tip reaches / crosses the southern edge)
+    const southEast = makeEllipse(
+      Math.min(W * 0.905, W * rLayout.range(0.83, 0.885) + pushOut),
+      Math.min(H * 0.885, H * rLayout.range(0.805, 0.86) + 0.6 * retry),
+      rLayout.range(21, 26) * radiusScale,
+      rLayout.range(16.5, 19.5) * radiusScale,
+      rLayout.range(-0.15, 0.5),
+      blobAmp,
+    );
+    blobs.push(southEast);
 
-  // Polar tips: guarantee both polar continents reach the top / bottom map edge
-  blobs.push(makeEllipse(
-    Math.min(W - 9, northEast.cx + rLayout.range(-3.5, 3.5)),
-    rLayout.range(-2.4, -0.6),
-    rLayout.range(13, 16.5) * radiusScale,
-    rLayout.range(10, 13) * radiusScale,
-    rLayout.range(-0.3, 0.3),
-    tipAmp,
-  ));
-  blobs.push(makeEllipse(
-    Math.min(W - 9, southEast.cx + rLayout.range(-3.5, 3.5)),
-    H + rLayout.range(0.6, 2.4),
-    rLayout.range(13, 16.5) * radiusScale,
-    rLayout.range(10, 13) * radiusScale,
-    rLayout.range(-0.3, 0.3),
-    tipAmp,
-  ));
+    // Polar tips: guarantee both polar continents reach the top / bottom map edge
+    blobs.push(makeEllipse(
+      Math.min(W - 9, northEast.cx + rLayout.range(-3.5, 3.5)),
+      rLayout.range(-2.4, -0.6),
+      rLayout.range(13, 16.5) * radiusScale,
+      rLayout.range(10, 13) * radiusScale,
+      rLayout.range(-0.3, 0.3),
+      tipAmp,
+    ));
+    blobs.push(makeEllipse(
+      Math.min(W - 9, southEast.cx + rLayout.range(-3.5, 3.5)),
+      H + rLayout.range(0.6, 2.4),
+      rLayout.range(13, 16.5) * radiusScale,
+      rLayout.range(10, 13) * radiusScale,
+      rLayout.range(-0.3, 0.3),
+      tipAmp,
+    ));
 
-  // Medium islands scattered in open sea. After 120 tries the size and
-  // clearance relax slightly (smaller islets) so every seed gets its islands.
-  const rIsl = rLayout.fork();
-  const islandTarget = rLayout.int(4, 6);
-  let islandsAdded = 0;
-  for (let tries = 0; tries < 220 && islandsAdded < islandTarget; tries += 1) {
-    const relax = tries >= 120;
-    const cx = rIsl.range(W * 0.055, W * 0.945);
-    const cy = rIsl.range(H * 0.11, H * 0.89);
-    const rx = (relax ? rIsl.range(3.4, 4.8) : rIsl.range(4.3, 6.6)) * radiusScale;
-    const ry = rx * rIsl.range(0.62, 0.92);
-    const rot = rIsl.range(0, Math.PI);
-    if (cx - rx * 1.15 < 3 || cx + rx * 1.15 > W - 3 || cy - ry * 1.15 < 3 || cy + ry * 1.15 > H - 3) continue;
-    const pad = relax ? 4.5 : 7;
-    let ok = true;
-    for (let b = 0; b < blobs.length; b += 1) {
-      const other = blobs[b];
-      const dist = Math.hypot(cx - other.cx, cy - other.cy);
-      const otherR = Math.min(other.rx, other.ry);
-      const gapPx = (dist / otherR - 1.15) * otherR;
-      if (gapPx < rx + pad) {
-        ok = false;
-        break;
+    // Medium islands scattered in open sea. After 120 tries the size and
+    // clearance relax slightly (smaller islets) so every seed gets its islands.
+    const rIsl = rLayout.fork();
+    const islandTarget = rLayout.int(4, 6);
+    let islandsAdded = 0;
+    for (let tries = 0; tries < 220 && islandsAdded < islandTarget; tries += 1) {
+      const relax = tries >= 120;
+      const cx = rIsl.range(W * 0.055, W * 0.945);
+      const cy = rIsl.range(H * 0.11, H * 0.89);
+      const rx = (relax ? rIsl.range(3.4, 4.8) : rIsl.range(4.3, 6.6)) * radiusScale;
+      const ry = rx * rIsl.range(0.62, 0.92);
+      const rot = rIsl.range(0, Math.PI);
+      if (cx - rx * 1.15 < 3 || cx + rx * 1.15 > W - 3 || cy - ry * 1.15 < 3 || cy + ry * 1.15 > H - 3) continue;
+      const pad = relax ? 4.5 : 7;
+      let ok = true;
+      for (let b = 0; b < blobs.length; b += 1) {
+        const other = blobs[b];
+        const dist = Math.hypot(cx - other.cx, cy - other.cy);
+        const otherR = Math.min(other.rx, other.ry);
+        const gapPx = (dist / otherR - 1.15) * otherR;
+        if (gapPx < rx + pad) {
+          ok = false;
+          break;
+        }
+        // Ellipse-aware check as well (guards elongated continents)
+        const loc = ellipseLocal(other, cx, cy);
+        const d = Math.hypot(loc.lx, loc.ly);
+        if (d < 1.12 + (rx + pad * 0.6) / otherR) {
+          ok = false;
+          break;
+        }
       }
-      // Ellipse-aware check as well (guards elongated continents)
-      const loc = ellipseLocal(other, cx, cy);
-      const d = Math.hypot(loc.lx, loc.ly);
-      if (d < 1.12 + (rx + pad * 0.6) / otherR) {
-        ok = false;
-        break;
-      }
+      if (!ok) continue;
+      blobs.push(makeEllipse(cx, cy, rx, ry, rot, blobAmp));
+      islandsAdded += 1;
     }
-    if (!ok) continue;
-    blobs.push(makeEllipse(cx, cy, rx, ry, rot, blobAmp));
-    islandsAdded += 1;
-  }
 
-  // Negative blobs: bays, inland seas and straits
-  const addSea = (cx, cy, r, amp) => {
-    seaBlobs.push(makeEllipse(cx, cy, r, r * 1.0, 0, amp));
-  };
+    // Negative blobs: bays, inland seas and straits
+    const addSea = (cx, cy, r, amp) => {
+      seaBlobs.push(makeEllipse(cx, cy, r, r * 1.0, 0, amp));
+    };
 
-  // (a) A bay biting into the main continent
-  {
-    const a = rLayout.range(0, TAU);
-    const t = rLayout.range(0.70, 0.86);
-    const p = ellipsePoint(main, Math.cos(a) * t, Math.sin(a) * t);
-    addSea(p.x, p.y, rLayout.range(6.5, 9.5), -3.0);
-  }
-  // (b) Optional inland sea inside the main continent
-  if (rLayout.chance(0.65)) {
-    const a = rLayout.range(0, TAU);
-    const t = rLayout.range(0.20, 0.40);
-    const p = ellipsePoint(main, Math.cos(a) * t, Math.sin(a) * t);
-    addSea(p.x, p.y, rLayout.range(0.12, 0.18) * mainRx, -3.7);
-  }
-  // (c) Optional bay on a secondary continent
-  if (rLayout.chance(0.6)) {
-    const target = rLayout.chance(0.5) ? west : southEast;
-    const a = rLayout.range(0, TAU);
-    const t = rLayout.range(0.68, 0.84);
-    const p = ellipsePoint(target, Math.cos(a) * t, Math.sin(a) * t);
-    addSea(p.x, p.y, rLayout.range(4.5, 6.5), -2.8);
-  }
-  // (d) Sea straits between the main continent and its neighbours, so the
-  //     landmasses stay distinct (a natural channel instead of a land bridge).
-  //     Each strait is carved near the main continent's coast, on the line
-  //     toward the neighbour, where the two ellipses would otherwise overlap.
-  const addStrait = (other) => {
-    const dx = other.cx - main.cx;
-    const dy = other.cy - main.cy;
-    const len = Math.hypot(dx, dy) || 1;
-    const t = rLayout.range(0.84, 0.92);
-    const reach = ellipseRadiusToward(main, other.cx, other.cy) * t;
-    const px = main.cx + (dx / len) * reach;
-    const py = main.cy + (dy / len) * reach;
-    addSea(px, py, rLayout.range(8, 10) + straitExtra, -3.0 - 0.15 * retry);
-  };
-  addStrait(northEast);
-  addStrait(southEast);
-  addStrait(west);
+    // (a) A bay biting into the main continent
+    {
+      const a = rLayout.range(0, TAU);
+      const t = rLayout.range(0.70, 0.86);
+      const p = ellipsePoint(main, Math.cos(a) * t, Math.sin(a) * t);
+      addSea(p.x, p.y, rLayout.range(6.5, 9.5), -3.0);
+    }
+    // (b) Optional inland sea inside the main continent
+    if (rLayout.chance(0.65)) {
+      const a = rLayout.range(0, TAU);
+      const t = rLayout.range(0.20, 0.40);
+      const p = ellipsePoint(main, Math.cos(a) * t, Math.sin(a) * t);
+      addSea(p.x, p.y, rLayout.range(0.12, 0.18) * mainRx, -3.7);
+    }
+    // (c) Optional bay on a secondary continent
+    if (rLayout.chance(0.6)) {
+      const target = rLayout.chance(0.5) ? west : southEast;
+      const a = rLayout.range(0, TAU);
+      const t = rLayout.range(0.68, 0.84);
+      const p = ellipsePoint(target, Math.cos(a) * t, Math.sin(a) * t);
+      addSea(p.x, p.y, rLayout.range(4.5, 6.5), -2.8);
+    }
+    // (d) Sea straits between the main continent and its neighbours, so the
+    //     landmasses stay distinct (a natural channel instead of a land bridge).
+    //     Each strait is carved near the main continent's coast, on the line
+    //     toward the neighbour, where the two ellipses would otherwise overlap.
+    const addStrait = (other) => {
+      const dx = other.cx - main.cx;
+      const dy = other.cy - main.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      const t = rLayout.range(0.84, 0.92);
+      const reach = ellipseRadiusToward(main, other.cx, other.cy) * t;
+      const px = main.cx + (dx / len) * reach;
+      const py = main.cy + (dy / len) * reach;
+      addSea(px, py, rLayout.range(8, 10) + straitExtra, -3.0 - 0.15 * retry);
+    };
+    addStrait(northEast);
+    addStrait(southEast);
+    addStrait(west);
 
-  // Last-resort fallback: replace the random layout with the fixed balanced
-  // layout (the seed still drives warp, climate, relief, rivers and terrain).
-  if (safeLayout) {
-    const safe = makeSafeLayout(attempt, blobAmp, tipAmp);
-    blobs.length = 0;
-    for (let i = 0; i < safe.blobs.length; i += 1) blobs.push(safe.blobs[i]);
-    seaBlobs.length = 0;
-    for (let i = 0; i < safe.seaBlobs.length; i += 1) seaBlobs.push(safe.seaBlobs[i]);
+    // Last-resort fallback: replace the random layout with the fixed balanced
+    // layout (the seed still drives warp, climate, relief, rivers and terrain).
+    if (safeLayout) {
+      const safe = makeSafeLayout(attempt, blobAmp, tipAmp);
+      blobs.length = 0;
+      for (let i = 0; i < safe.blobs.length; i += 1) blobs.push(safe.blobs[i]);
+      seaBlobs.length = 0;
+      for (let i = 0; i < safe.seaBlobs.length; i += 1) seaBlobs.push(safe.seaBlobs[i]);
+    }
+  } else {
+    // Non-classic layout: archetype-specific positive/negative blobs, with
+    // matching retry and safe-fallback ladders that preserve the archetype.
+    const layout = safeLayout
+      ? makeSafeArchetypeLayout(archetypeKey, attempt, blobAmp, tipAmp)
+      : makeArchetypeLayout(archetypeKey, rLayout, attempt, blobAmp, tipAmp);
+    for (let i = 0; i < layout.blobs.length; i += 1) blobs.push(layout.blobs[i]);
+    for (let i = 0; i < layout.seaBlobs.length; i += 1) seaBlobs.push(layout.seaBlobs[i]);
   }
 
   /* ---------- 2. Continental potential field ---------- */
@@ -650,7 +1226,11 @@ function buildWorld(actualSeed, attempt, safeLayout) {
 
   const sortedScore = Float64Array.from(score);
   sortedScore.sort();
-  const targetRatio = rLayout.range(0.405, 0.432);
+  const targetRatio = isClassic
+    ? rLayout.range(0.405, 0.432)
+    : archetypeKey === 'archipelago'
+      ? rLayout.range(0.389, 0.401)
+      : rLayout.range(0.409, 0.428);
   const thrIdx = Math.min(N - 1, Math.max(0, Math.floor((1 - targetRatio) * N)));
   const threshold = sortedScore[thrIdx];
 
@@ -1141,6 +1721,10 @@ function buildWorld(actualSeed, attempt, safeLayout) {
   const suitability = new Float32Array(N);
   let suit35Count = 0;
   let suit50Count = 0;
+  let suit62Count = 0;
+  let suitSum = 0;
+  let suitMax = 0;
+  let freshLandCount = 0;
   for (let y = 0; y < H; y += 1) {
     for (let x = 0; x < W; x += 1) {
       const i = y * W + x;
@@ -1155,9 +1739,25 @@ function buildWorld(actualSeed, attempt, safeLayout) {
       }
       const sv = s < 0.02 ? 0.02 : s > 0.99 ? 0.99 : s;
       suitability[i] = sv;
+      suitSum += sv;
+      if (sv > suitMax) suitMax = sv;
+      if (freshWater[i]) freshLandCount += 1;
       if (sv >= 0.35) suit35Count += 1;
       if (sv >= 0.5) suit50Count += 1;
+      if (sv >= 0.62) suit62Count += 1;
     }
+  }
+  let riverTiles = 0;
+  const compRiverCells = new Int32Array(compSize.length);
+  for (let i = 0; i < N; i += 1) {
+    if (river[i] > 0) {
+      riverTiles += 1;
+      compRiverCells[compId[i]] += 1;
+    }
+  }
+  const compGood = new Int32Array(compSize.length);
+  for (let i = 0; i < N; i += 1) {
+    if (land[i] && suitability[i] >= 0.62) compGood[compId[i]] += 1;
   }
 
   /* ---------- 10. Contract quality gate ---------- */
@@ -1197,6 +1797,30 @@ function buildWorld(actualSeed, attempt, safeLayout) {
     }
   }
 
+  // Non-classic archetypes additionally enforce the full simulation-facing
+  // contract (same invariants the test suite checks for classic worlds), so a
+  // rare bad seed retries / uses its own archetype-specific safe layout
+  // instead of returning a degenerate world. Classic keeps its original gate
+  // untouched for bit-identical regression behaviour.
+  let extraOk = true;
+  if (!isClassic) {
+    let tinyCount = 0;
+    for (let id = 0; id < compSize.length; id += 1) {
+      const sz = compSize[id];
+      if (sz < 12) tinyCount += 1;
+      if (sz >= 150 && (compGood[id] < 8 || compRiverCells[id] === 0)) extraOk = false;
+    }
+    const suitMean = suitSum / landCount;
+    extraOk = extraOk
+      && tinyCount <= 18
+      && suitMean > 0.38 && suitMean < 0.72
+      && suitMax > 0.75
+      && suit50Count / landCount > 0.25
+      && suit62Count >= 150
+      && freshLandCount / landCount > 0.045
+      && riverTiles > 60;
+  }
+
   const ok = threshold > 0
     && landRatio >= 0.38 && landRatio <= 0.46
     && bigContinents >= 3
@@ -1206,13 +1830,17 @@ function buildWorld(actualSeed, attempt, safeLayout) {
     && keyTerrains
     && edgeLand > 0
     && suit35Count >= 100
-    && suit50Count >= 100;
+    && suit50Count >= 100
+    && extraOk;
 
   const world = {
     seed: actualSeed,
     width: W,
     height: H,
     seaLevel: SEA_LEVEL,
+    archetype: archetypeKey,
+    archetypeName: archetypeMeta.name,
+    archetypeDesc: archetypeMeta.desc,
     terrain,
     elevation,
     moisture,

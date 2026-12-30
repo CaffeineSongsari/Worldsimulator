@@ -14,6 +14,8 @@ import {
   TERRAIN_META,
   WORLD_WIDTH,
   WORLD_HEIGHT,
+  WORLD_ARCHETYPES,
+  WORLD_ARCHETYPE_BY_KEY,
 } from './config.js';
 import { generateWorld } from './world.js';
 import { Simulation } from './simulation.js';
@@ -47,6 +49,7 @@ const MAP_MODE_TITLES = [
 
 const state = {
   seed: DEFAULT_SEED,
+  worldArchetype: 'classic',
   world: null,
   sim: null,
   renderer: null,
@@ -104,10 +107,49 @@ function parseSeedFromUrl() {
   return null;
 }
 
-function syncSeedToUrl(seed) {
+function normalizeArchetypeKey(raw) {
+  if (typeof raw !== 'string') return null;
+  const key = raw.trim().toLowerCase();
+  if (!key) return null;
+  return Object.prototype.hasOwnProperty.call(WORLD_ARCHETYPE_BY_KEY, key) ? key : null;
+}
+
+function archetypeKeys() {
+  const keys = (Array.isArray(WORLD_ARCHETYPES) ? WORLD_ARCHETYPES : [])
+    .map((a) => a && normalizeArchetypeKey(a.key))
+    .filter(Boolean);
+  return keys.length ? keys : ['classic'];
+}
+
+/** URL의 world/archetype 파라미터에서 유효한 세계 유형 키를 읽는다. 없거나 잘못되면 null. */
+function parseWorldFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    for (const name of ['world', 'archetype']) {
+      const key = normalizeArchetypeKey(params.get(name));
+      if (key) return key;
+    }
+  } catch (err) { /* ignore */ }
+  return null;
+}
+
+/** 직전 유형을 제외한(유형이 2종 이상일 때) 무작위 세계 유형을 고른다. */
+function pickRandomArchetype(excludeKey = null) {
+  const all = archetypeKeys();
+  const excluded = normalizeArchetypeKey(excludeKey);
+  let pool = excluded ? all.filter((k) => k !== excluded) : all;
+  if (pool.length === 0) pool = all;
+  const idx = Math.floor(Math.random() * pool.length) % pool.length;
+  return pool[idx] || 'classic';
+}
+
+function syncSeedToUrl(seed, archetype) {
   try {
     const url = new URL(window.location.href);
+    const key = normalizeArchetypeKey(archetype) || normalizeArchetypeKey(state.worldArchetype) || 'classic';
     url.searchParams.set('seed', String(seed));
+    url.searchParams.set('world', key);
+    url.searchParams.delete('archetype');
     window.history.replaceState(null, '', url.toString());
   } catch (err) { /* file:// 등에서는 무시 */ }
 }
@@ -908,13 +950,17 @@ async function newWorld() {
   if (state.busy) return;
   let seed = freshSeed();
   if (seed === state.seed) seed = normalizeSeed(seed + 7919 + Math.floor(Math.random() * 1000));
-  await loadWorld(seed, { reason: 'new', loadingText: '새로운 세계를 빚는 중…' });
+  const archetype = pickRandomArchetype(state.worldArchetype);
+  await loadWorld(seed, { reason: 'new', archetype, loadingText: '새로운 세계를 빚는 중…' });
 }
 
 async function loadWorld(seed, opts = {}) {
   if (state.busy) return;
   state.busy = true;
   const isFirst = !state.booted;
+  const requestedArchetype = normalizeArchetypeKey(opts.archetype)
+    || normalizeArchetypeKey(state.worldArchetype)
+    || 'classic';
   const ui = state.ui;
   if (ui) {
     ui.hideFatal();
@@ -927,9 +973,16 @@ async function loadWorld(seed, opts = {}) {
 
   let world = null;
   let sim = null;
+  let resolvedArchetype = requestedArchetype;
   try {
-    world = generateWorld(seed);
+    world = generateWorld(seed, { archetype: requestedArchetype });
     if (!world) throw new Error('generateWorld 가 세계를 반환하지 않았습니다.');
+    // 구버전/부분 구현 world.js 방어: 유형 메타데이터를 world 객체에 보장한다.
+    resolvedArchetype = normalizeArchetypeKey(world.archetype) || requestedArchetype;
+    const meta = WORLD_ARCHETYPE_BY_KEY[resolvedArchetype] || WORLD_ARCHETYPE_BY_KEY.classic;
+    if (normalizeArchetypeKey(world.archetype) !== resolvedArchetype) world.archetype = resolvedArchetype;
+    if (!world.archetypeName) world.archetypeName = meta ? meta.name : resolvedArchetype;
+    if (!world.archetypeDesc) world.archetypeDesc = meta ? meta.desc : '';
     sim = new Simulation(world, { warmStartYears: WARM_START_YEARS });
     if (!sim) throw new Error('Simulation 생성에 실패했습니다.');
     if (state.renderer) {
@@ -961,6 +1014,7 @@ async function loadWorld(seed, opts = {}) {
   }
 
   state.seed = seed;
+  state.worldArchetype = resolvedArchetype;
   state.world = world;
   state.sim = sim;
   state.activeTool = null;
@@ -1005,7 +1059,7 @@ async function loadWorld(seed, opts = {}) {
   scheduleFitInsets();
   refreshAll();
   syncMapModeUi(); // 새 세계는 fit(개요) 상태: 라벨을 "정치 지도"로 되돌리고 상세 레벨 캐시를 갱신
-  syncSeedToUrl(seed);
+  syncSeedToUrl(seed, resolvedArchetype);
   // 레이아웃/폰트가 안정된 다음 프레임에 캔버스 크기와 인셋을 한 번 더 확정
   requestAnimationFrame(() => {
     const rr = state.renderer;
@@ -1349,6 +1403,7 @@ async function init() {
         get sim() { return state.sim; },
         get state() { return state; },
         get seed() { return state.seed; },
+        get worldArchetype() { return state.worldArchetype; },
         selectCiv,
         selectEntity,
         focusEntityAt,
@@ -1362,10 +1417,26 @@ async function init() {
     });
   } catch (err) { /* ignore */ }
 
-  const initialSeed = parseSeedFromUrl() ?? normalizeSeed(DEFAULT_SEED);
+  // 부팅 규칙: seed+world → 그대로 / seed만 → classic / world만 → 랜덤 시드 + 지정 유형 /
+  // 둘 다 없음 → 랜덤 시드 + 랜덤 유형 (?seed=70417로 기존 기본 세계를 명시적으로 열 수 있다)
+  const urlSeed = parseSeedFromUrl();
+  const urlWorld = parseWorldFromUrl();
+  let initialSeed;
+  let initialArchetype;
+  if (urlSeed != null) {
+    initialSeed = urlSeed;
+    initialArchetype = urlWorld || 'classic';
+  } else if (urlWorld) {
+    initialSeed = freshSeed();
+    initialArchetype = urlWorld;
+  } else {
+    initialSeed = freshSeed();
+    initialArchetype = pickRandomArchetype(null);
+  }
+  state.worldArchetype = initialArchetype;
   state.lastTime = performance.now();
   state.rafId = requestAnimationFrame(frame);
-  await loadWorld(initialSeed, { reason: 'initial', loadingText: '세계를 빚는 중…' });
+  await loadWorld(initialSeed, { reason: 'initial', archetype: initialArchetype, loadingText: '세계를 빚는 중…' });
 }
 
 init().catch((err) => {

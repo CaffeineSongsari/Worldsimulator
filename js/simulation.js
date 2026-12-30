@@ -62,10 +62,54 @@ export const TUNING = Object.freeze({
   COLONY_RANGE_MAX: 16,
   COLONY_SPACING: 6,
 
-  // Territory
+  // Territory — connected, city-centred territory (Dev-S5)
   INITIAL_TILES_MIN: 16,
   INITIAL_TILES_MAX: 22,
   SITE_SPACING_STEPS: Object.freeze([21, 18.5, 16, 13.5, 11, 9, 7.5]),
+  // Influence target for a city: clamp(round(base + sqrt(pop)*pop + era*era + activeBuildings*building
+  //   + capital + clamp((stability-50)*stab, -stabMax, stabMax)), min, max)
+  INFLUENCE_BASE: 8,
+  INFLUENCE_POP_SQRT: 0.65,
+  INFLUENCE_ERA: 5,
+  INFLUENCE_BUILDING: 2,
+  INFLUENCE_CAPITAL: 6,
+  INFLUENCE_STAB: 0.08,
+  INFLUENCE_STAB_MAX: 4,
+  INFLUENCE_MIN: 10,
+  INFLUENCE_MAX: 150,
+  // Over-target contraction: slow, outer-first, never drops the city center.
+  INFLUENCE_SHRINK_RATE: 0.05, // annual cap = max(MIN, ceil(tiles * RATE))
+  INFLUENCE_SHRINK_MIN: 1,
+  // Siege contraction: annual cap = clamp(ceil(tiles * RATE), 1, MAX).
+  SIEGE_SHRINK_RATE: 0.08,
+  SIEGE_SHRINK_MAX: 8,
+  // Per-city connected expansion budget (tiles per year before modifiers).
+  EXPAND_CITY_BASE: 0.16,
+  EXPAND_CITY_MAX_PER_YEAR: 2,
+  EXPAND_POP_FLOOR: 0.45,
+  EXPAND_POP_GAIN: 0.9,
+  EXPAND_ERA: 0.1,
+  EXPAND_TRAIT_BASE: 0.65,
+  EXPAND_TRAIT_GAIN: 0.7,
+  EXPAND_ROAD_BONUS: 0.15,
+  EXPAND_BLESS_BONUS: 0.2,
+  EXPAND_GOLDEN_BONUS: 0.25,
+  EXPAND_WAR_PENALTY: 0.7,
+  EXPAND_OVER_BASE: 1.25,
+  EXPAND_OVER_SLOPE: 0.45,
+  EXPAND_OVER_MIN: 0.25,
+  EXPAND_OVER_MAX: 1.1,
+  EXPAND_DIST_PENALTY: 0.05, // prefer tiles closer to the owning city center
+  EXPAND_ADJ_BONUS: 0.22, // prefer filling holes (multiple own-city neighbours)
+  EXPAND_JITTER: 0.08,
+  EXPAND_MAX_RADIUS_BASE: 2, // expansion candidate radius cap = BASE + sqrt(city.tiles) * FACTOR
+  EXPAND_MAX_RADIUS_FACTOR: 1.4, // keeps each city compact and prevents thin tendrils
+  CITY_FOUND_TILES_MIN: 12, // extra tiles claimed around a newly founded city center
+  CITY_FOUND_TILES_MAX: 16,
+  COLONY_INITIAL_TILES: 11,
+  FRONTIER_COMPACT_BASE: 900,
+  FRONTIER_COMPACT_PER_LAND: 3,
+  TERRITORY_FULL_NORMALIZE_INTERVAL: 20, // full BFS/repair pass every N years; incremental every year
 
   // Tech / culture
   TECH_RATE: 0.034, // applied to S^0.75 where S = Σ sqrt(city pop)
@@ -91,6 +135,7 @@ export const TUNING = Object.freeze({
   DECLINE_START: 95, // years without renewal before decline begins
   DECLINE_RATE: 0.03,
   DECLINE_MAX: 22,
+  DECLINE_PRESSURE: 0.30, // stability drain per point of decline (was 0.155)
   SIZE_ROT_START: 340, // peak land beyond which imperial rot sets in
   SIZE_ROT_RATE: 0.011,
   SIZE_ROT_MAX: 5.0,
@@ -103,7 +148,7 @@ export const TUNING = Object.freeze({
   // Crisis / rise & fall
   INDEP_STAB: 47,
   INDEP_BASE_RATE: 0.0026,
-  COLLAPSE_STAB: 16,
+  COLLAPSE_STAB: 24,
   COLLAPSE_BASE: 0.035,
   COLLAPSE_SLOPE: 0.019,
   CALAMITY_COLLAPSE_STAB: 6,
@@ -243,7 +288,7 @@ export const TUNING = Object.freeze({
 
   // Unrest & rebellions
   UNREST_BASE: 8,
-  UNREST_THRESHOLD: 62,
+  UNREST_THRESHOLD: 45,
   UNREST_LOW_STAB: 45,
   UNREST_LOW_STAB_MULT: 1.0,
   UNREST_WAR_BASE: 5,
@@ -268,6 +313,12 @@ export const TUNING = Object.freeze({
   UNREST_OVER_CROWD: 50,
   UNREST_OVER_CROWD_CAP: 8,
   UNREST_DISCONNECT: 14,
+  // Exclave cities (not 8-connected to their capital's territory): harder to control.
+  UNREST_EXCLAVE: 15,
+  UNREST_EXCLAVE_HARBOR: 9, // active harbor partially offsets sea-control difficulty
+  REBEL_EXCLAVE_BONUS: 8, // candidate score bonus when picking a rebel target city
+  STAB_EXCLAVE_PENALTY: 0.075, // yearly stability drag per exclave city (capped)
+  STAB_EXCLAVE_CAP: 0.75,
   REBEL_COOLDOWN_MIN: 25,
   REBEL_COOLDOWN_MAX: 35,
   REBEL_SPEED_MIN: 1.5,
@@ -482,6 +533,24 @@ export class Simulation {
 
     this._nextEventId = 1;
     this._aliveCities = new Set(); // alive City objects (fast scans; far fewer than cities.length over long runs)
+    // Territory scratch buffers (single-threaded, non-reentrant; reused every year to keep ticks cheap).
+    this._tileMark = new Int32Array(this.N);
+    this._visitMark = new Int32Array(this.N);
+    this._terrDist = new Int32Array(this.N);
+    this._bfsQueue = new Int32Array(this.N);
+    this._connectedFlag = new Uint8Array(this.N);
+    // Exclave city-graph scratch (reused yearly; sized for any city list, grown if needed).
+    this._exclaveCities = [];
+    this._exclaveMinX = new Int16Array(64);
+    this._exclaveMaxX = new Int16Array(64);
+    this._exclaveMinY = new Int16Array(64);
+    this._exclaveMaxY = new Int16Array(64);
+    this._exclaveVisited = new Int32Array(64);
+    this._exclaveGen = 0;
+    this._markGen = 0;
+    this._candScratch = [];
+    this._fragScratch = [];
+    this._dirtyCityIds = new Set(); // cities whose territory changed since the last incremental normalize
     this._usedCivNames = new Set();
     this._usedCityNames = new Set();
     this._wars = new Map(); // pairKey -> war
@@ -829,6 +898,7 @@ export class Simulation {
       civ._blessUntil = Math.max(civ._blessUntil, this.year) + TUNING.BLESS_YEARS;
       for (const cid of civ.cityIds) this._recalcCityCapacity(this.cities[cid], civ);
       this._recalcCiv(civ);
+      this._recalcAllCityInfluences(civ);
       event = this._emitEvent('intervene', {
         title: `축복 — ${civ.name}의 땅에 풍요가 내리다`,
         text: `하늘에서 따스한 빛이 내려와 ${civ.name}의 들판이 곡식으로 물들었다. 30년간 풍요와 평안이 함께할 것이다.`,
@@ -876,6 +946,7 @@ export class Simulation {
       for (const cid of civ.cityIds) this._recalcCityCapacity(this.cities[cid], civ);
       this._checkEra(civ);
       this._recalcCiv(civ);
+      this._recalcAllCityInfluences(civ);
       effects = { type: 'reveal', x: tx, y: ty, civId: civ.id, radius: 7 };
       message = wasGolden
         ? `${civ.name}에 계시를 다시 내렸습니다. 기술과 문화가 도약하고 황금기가 20년 더 연장됩니다.`
@@ -916,6 +987,7 @@ export class Simulation {
       }
       this._recalcCityCapacity(city, civ);
       this._recalcCiv(civ);
+      this._recalcAllCityInfluences(civ);
       event = this._emitEvent('intervene', {
         title: '재앙: 하늘에서 불이 떨어지다',
         text: `불덩이가 ${josa(city.name, '을', '를')} 덮쳤다. ${civ.name}의 도시는 순식간에 불바다가 되었고, ${Math.round(loss * 100)}%의 백성이 목숨을 잃었다.`,
@@ -1034,6 +1106,7 @@ export class Simulation {
     }
     for (const { civ, city } of made) this._emitFoundEvent(civ, city, 'initial');
     if (made.length) this._contactDirty = true;
+    this._normalizeTerritories();
     this._rebuildContact();
   }
 
@@ -1264,11 +1337,39 @@ export class Simulation {
     return { civ, city };
   }
 
-  _claimInitialTiles(civ, count) {
+  /**
+   * Claim up to `count` extra tiles as a connected patch around `city` (default: capital).
+   * Never exceeds the city's influenceTarget and never takes an already-owned tile; if land
+   * runs out the city keeps whatever connected patch it could secure (at least its center).
+   */
+  _claimInitialTiles(civ, count, city = null) {
+    if (!civ || !civ.alive) return 0;
+    let targetCity = city;
+    if (!targetCity) {
+      const cap = this.cities[civ.capitalCityId];
+      if (cap && cap.alive && cap.ownerId === civ.id) targetCity = cap;
+      else {
+        for (const cid of civ.cityIds) {
+          const c = this.cities[cid];
+          if (c && c.alive && c.ownerId === civ.id) {
+            targetCity = c;
+            break;
+          }
+        }
+      }
+    }
+    if (!targetCity || !targetCity.alive || targetCity.ownerId !== civ.id) return 0;
+    if (!Number.isInteger(targetCity.influenceTarget) || targetCity.influenceTarget <= 0) {
+      this._recalcCityInfluence(targetCity);
+    }
+    let claimed = 0;
     for (let k = 0; k < count; k += 1) {
-      if (!this._claimOne(civ)) break;
+      if (targetCity.tiles >= targetCity.influenceTarget) break;
+      if (!this._expandCityOne(civ, targetCity, { initial: true })) break;
+      claimed += 1;
     }
     this._recalcCiv(civ);
+    return claimed;
   }
 
   _nearestCityId(civ, idx) {
@@ -1367,9 +1468,18 @@ export class Simulation {
       capacity: 0,
       quality,
       isCapital: !!opts.capital,
+      isExclave: false,
       lastOwnerId: civ.id,
       coastal: this._isCoastalTile(x, y),
-      tiles: 0,
+      tiles: 1,
+      influenceTarget: 0,
+      _expAcc: 0,
+      _tileList: [idx],
+      _bbInit: true,
+      _bbMinX: x,
+      _bbMaxX: x,
+      _bbMinY: y,
+      _bbMaxY: y,
       baseCapacity: TUNING.CAP_BASE * quality,
       calUntil: -1,
       unrest: 0,
@@ -1384,6 +1494,8 @@ export class Simulation {
     this.cityTile[idx] = city.id;
     this.tileOwner[idx] = civ.id;
     city.tiles = 1;
+    civ.land += 1;
+    if (this._dirtyCityIds) this._dirtyCityIds.add(city.id);
     this._recalcCityCapacity(city, civ);
     city.pop = Math.min(city.pop, city.capacity);
     if (opts.capital) {
@@ -1397,6 +1509,7 @@ export class Simulation {
     this._ensureStarterBuildings(city, civ);
     this._recalcCityCapacity(city, civ);
     city.pop = Math.min(city.pop, city.capacity);
+    this._recalcCityInfluence(city);
     // Expose newly adjacent unowned tiles to the frontier, flag foreign borders.
     const base = idx * 8;
     for (let d = 0; d < 8; d += 1) {
@@ -1413,6 +1526,7 @@ export class Simulation {
 
   _ensureCapital(civ) {
     if (!civ.alive) return;
+    const prevCapId = civ.capitalCityId;
     const cur = this.cities[civ.capitalCityId];
     if (cur && cur.alive && cur.ownerId === civ.id) return;
     let best = null;
@@ -1426,7 +1540,7 @@ export class Simulation {
         best = c;
       }
     }
-    if (cur && cur.id !== (best ? best.id : -1)) cur.isCapital = false;
+    if (cur && cur.ownerId === civ.id && (!best || cur.id !== best.id)) cur.isCapital = false;
     if (best) {
       for (const cid of civ.cityIds) {
         const c = this.cities[cid];
@@ -1438,6 +1552,7 @@ export class Simulation {
     } else {
       civ.capitalCityId = -1;
     }
+    if (civ.capitalCityId !== prevCapId && this._exclaveCities) this._recalcExclaves();
   }
 
   _syncWars(civ) {
@@ -1554,7 +1669,11 @@ export class Simulation {
         c.alive = false;
         c.pop = 0;
         c.isCapital = false;
+        c.isExclave = false;
+        c._bbInit = false;
         c.tiles = 0;
+        c.influenceTarget = 0;
+        if (c._tileList) c._tileList.length = 0;
         this._aliveCities.delete(c);
         // ownerId is kept as the historical last owner
       }
@@ -1579,6 +1698,7 @@ export class Simulation {
         }
       }
 
+      this._normalizeTerritories();
       this._retireCiv(civ, cause, lastCapX, lastCapY);
       let title;
       let text;
@@ -1766,6 +1886,7 @@ export class Simulation {
       }
     }
 
+    this._normalizeTerritories();
     this._retireCiv(civ, cause, lastCapX, lastCapY);
 
     const successorIds = created.map((c) => c.id);
@@ -1971,25 +2092,29 @@ export class Simulation {
         c.ownerId = n.id;
         c.lastOwnerId = civ.id;
         c.isCapital = false;
+        c._territoryHoldYear = this.year;
         c.pop = Math.max(1, c.pop * popFactor.get(c.id));
         this._recalcCityCapacity(c, n);
       }
     }
     const movedCities = new Set(cities.map((c) => c.id));
-    for (let i = 0; i < N; i += 1) {
-      const cid = this.cityTile[i];
-      if (cid < 0 || !movedCities.has(cid)) continue;
-      const c = this.cities[cid];
+    for (const c of cities) {
       const n = this.civs[c.ownerId];
-      this.tileOwner[i] = n.id;
-      const base = i * 8;
-      for (let d = 0; d < 8; d += 1) {
-        const ni = this._nbr[base + d];
-        if (ni < 0) continue;
-        if (this.tileOwner[ni] === -1) {
-          if (this._land[ni]) this._frontierAdd(n, ni);
-        } else if (this.tileOwner[ni] !== n.id) {
-          this._contactDirty = true;
+      if (!n || !n.alive) continue;
+      const list = c._tileList || [];
+      for (let k = 0; k < list.length; k += 1) {
+        const i = list[k];
+        if (this.cityTile[i] !== c.id) continue;
+        this.tileOwner[i] = n.id;
+        const base = i * 8;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0) continue;
+          if (this.tileOwner[ni] === -1) {
+            if (this._land[ni]) this._frontierAdd(n, ni);
+          } else if (this.tileOwner[ni] !== n.id) {
+            this._contactDirty = true;
+          }
         }
       }
     }
@@ -2017,14 +2142,17 @@ export class Simulation {
       this.tileOwner[i] = bestCity.ownerId;
       this.cityTile[i] = bestCity.id;
       bestCity.tiles += 1;
+      if (bestCity._tileList) bestCity._tileList.push(i);
     }
 
+    this._normalizeTerritories();
     const grace =
       TUNING.COLLAPSE_GRACE_MIN +
       this.rng.int(0, TUNING.COLLAPSE_GRACE_MAX - TUNING.COLLAPSE_GRACE_MIN);
     for (const nid of absorbedIds) {
       const n = this.civs[nid];
       this._recalcCiv(n);
+      this._recalcAllCityInfluences(n);
       n._collapseGraceUntil = Math.max(n._collapseGraceUntil || -1, this.year + grace);
     }
     for (let i = 0; i < N; i += 1) {
@@ -2251,7 +2379,6 @@ export class Simulation {
       parent.successorIds.push(civ.id);
     }
 
-    const transfer = new Set();
     let capital = null;
     for (const c of cities) {
       const pi = parent.cityIds.indexOf(c.id);
@@ -2259,22 +2386,24 @@ export class Simulation {
       c.ownerId = id;
       c.lastOwnerId = parent.id;
       c.isCapital = false;
+      c._territoryHoldYear = this.year;
       c.pop = Math.max(1, c.pop * popFactor);
       civ.cityIds.push(c.id);
-      transfer.add(c.id);
       this._recalcCityCapacity(c, civ);
       if (c.pop > c.capacity) c.pop = c.capacity;
       if (!capital || c.pop > capital.pop) capital = c;
     }
-    const { N } = this;
-    for (let i = 0; i < N; i += 1) {
-      const cid = this.cityTile[i];
-      if (cid < 0 || !transfer.has(cid)) continue;
-      this.tileOwner[i] = id;
-      const base = i * 8;
-      for (let d = 0; d < 8; d += 1) {
-        const ni = this._nbr[base + d];
-        if (ni >= 0 && this.tileOwner[ni] === -1 && this._land[ni]) this._frontierAdd(civ, ni);
+    for (const c of cities) {
+      const list = c._tileList || [];
+      for (let k = 0; k < list.length; k += 1) {
+        const i = list[k];
+        if (this.cityTile[i] !== c.id) continue;
+        this.tileOwner[i] = id;
+        const base = i * 8;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni >= 0 && this.tileOwner[ni] === -1 && this._land[ni]) this._frontierAdd(civ, ni);
+        }
       }
     }
     if (capital) {
@@ -2283,7 +2412,9 @@ export class Simulation {
       civ.capitalX = capital.x;
       civ.capitalY = capital.y;
     }
+    this._normalizeTerritories();
     this._recalcCiv(civ);
+    this._recalcAllCityInfluences(civ);
     // Buildings follow their city; roads/cohorts tied to the old border are cleaned or re-owned.
     this._syncWorldOwnership();
     return civ;
@@ -2311,91 +2442,1051 @@ export class Simulation {
     return sc;
   }
 
-  /**
-   * Claim the best of a few sampled frontier tiles for `civ`.
-   * `preferCityId` forces the new tile to belong to a specific (newly founded) city.
-   */
-  _claimOne(civ, preferCityId = -1) {
-    const fr = civ._frontier;
+  _frontierRemove(civ, idx) {
+    if (!civ || !civ.alive) return;
     const flags = civ._frontierFlags;
-    let bestIdx = -1;
-    let bestPos = -1;
-    let bestScore = -Infinity;
-    for (let k = 0; k < 8 && fr.length > 0; k += 1) {
-      const pos = this.rng.int(0, fr.length - 1);
-      const idx = fr[pos];
-      if (!this._land[idx] || this.tileOwner[idx] !== -1) {
-        // stale entry → drop
-        flags[idx] = 0;
-        const last = fr.pop();
-        if (pos < fr.length) fr[pos] = last;
-        continue;
-      }
-      // When a preferred city is given, prefer tiles adjacent to that city.
-      let bonus = 0;
-      if (preferCityId >= 0) {
-        const pb = idx * 8;
-        for (let d = 0; d < 8; d += 1) {
-          const ni = this._nbr[pb + d];
-          if (ni >= 0 && this.cityTile[ni] === preferCityId) {
-            bonus = 0.5;
-            break;
-          }
-        }
-      }
-      const sc = this._tileScore(idx) + bonus + this.rng.next() * 0.14;
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestIdx = idx;
-        bestPos = pos;
-      }
+    if (flags) flags[idx] = 0;
+    const fr = civ._frontier;
+    if (!fr || !fr.length) return;
+    const pos = fr.indexOf(idx);
+    if (pos >= 0) {
+      fr[pos] = fr[fr.length - 1];
+      fr.pop();
     }
-    if (bestIdx < 0) return false;
-    flags[bestIdx] = 0;
-    const last = fr.pop();
-    if (bestPos < fr.length) fr[bestPos] = last;
-    return this._assignTile(civ, bestIdx, preferCityId);
   }
 
-  _assignTile(civ, idx, preferCityId = -1) {
-    const nbr = this._nbr;
-    const base = idx * 8;
-    let cid = -1;
-    if (preferCityId >= 0) {
-      const pc = this.cities[preferCityId];
-      if (pc && pc.alive && pc.ownerId === civ.id) cid = preferCityId;
+  _nextMark() {
+    this._markGen = (this._markGen + 1) | 0;
+    if (this._markGen <= 0) {
+      this._tileMark.fill(0);
+      this._visitMark.fill(0);
+      this._markGen = 1;
     }
-    if (cid < 0) {
-      for (let d = 0; d < 8; d += 1) {
-        const ni = nbr[base + d];
-        if (ni < 0) continue;
-        if (this.tileOwner[ni] === civ.id) {
-          const c = this.cityTile[ni];
-          if (c >= 0) {
-            cid = c;
-            break;
-          }
-        }
+    return this._markGen;
+  }
+
+  /* ---- City influence target ------------------------------------- */
+
+  /**
+   * Territory influence cap for a city (tiles):
+   * clamp(round(INFLUENCE_BASE + sqrt(pop)*INFLUENCE_POP_SQRT + era*INFLUENCE_ERA
+   *   + activeBuildings*INFLUENCE_BUILDING + (capital ? INFLUENCE_CAPITAL : 0)
+   *   + clamp((stability-50)*INFLUENCE_STAB, -INFLUENCE_STAB_MAX, INFLUENCE_STAB_MAX)),
+   *   INFLUENCE_MIN, INFLUENCE_MAX)
+   */
+  _influenceTargetFor(city, civ) {
+    if (!city || !civ) return 0;
+    let active = 0;
+    const list = this._cityBuildings.get(city.id);
+    if (list) {
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].status === 'active') active += 1;
       }
     }
-    if (cid < 0) cid = this._nearestCityId(civ, idx);
-    if (cid < 0) return false;
-    const city = this.cities[cid];
-    if (!city || !city.alive || city.ownerId !== civ.id) return false;
-    this.tileOwner[idx] = civ.id;
-    this.cityTile[idx] = cid;
+    const stabAdj = clamp(
+      (civ.stability - 50) * TUNING.INFLUENCE_STAB,
+      -TUNING.INFLUENCE_STAB_MAX,
+      TUNING.INFLUENCE_STAB_MAX,
+    );
+    const raw =
+      TUNING.INFLUENCE_BASE +
+      Math.sqrt(Math.max(0, city.pop)) * TUNING.INFLUENCE_POP_SQRT +
+      civ.era * TUNING.INFLUENCE_ERA +
+      active * TUNING.INFLUENCE_BUILDING +
+      (city.isCapital ? TUNING.INFLUENCE_CAPITAL : 0) +
+      stabAdj;
+    return clamp(Math.round(raw), TUNING.INFLUENCE_MIN, TUNING.INFLUENCE_MAX);
+  }
+
+  _recalcCityInfluence(city) {
+    if (!city || !city.alive) {
+      if (city) city.influenceTarget = 0;
+      return 0;
+    }
+    const civ = this.civs[city.ownerId];
+    if (!civ || !civ.alive) {
+      city.influenceTarget = 0;
+      return 0;
+    }
+    const t = this._influenceTargetFor(city, civ);
+    city.influenceTarget = t;
+    return t;
+  }
+
+  _recalcAllCityInfluences(civ) {
+    if (!civ || !civ.alive) return;
+    for (let i = 0; i < civ.cityIds.length; i += 1) {
+      const c = this.cities[civ.cityIds[i]];
+      if (c && c.alive && c.ownerId === civ.id) c.influenceTarget = this._influenceTargetFor(c, civ);
+    }
+  }
+
+  /* ---- Tile <-> city bookkeeping --------------------------------- */
+
+  _detachCityTile(city, idx) {
+    const list = city._tileList;
+    if (list) {
+      const pos = list.indexOf(idx);
+      if (pos >= 0) {
+        const last = list.pop();
+        if (pos < list.length) list[pos] = last;
+      }
+    }
+    if (city._bbInit) {
+      const W = this.W;
+      const x = idx % W;
+      const y = (idx / W) | 0;
+      if (x <= city._bbMinX || x >= city._bbMaxX || y <= city._bbMinY || y >= city._bbMaxY) {
+        city._bbInit = false;
+      }
+    }
+    if (city.tiles > 0) city.tiles -= 1;
+    const civ = this.civs[city.ownerId];
+    if (civ && civ.alive && civ.land > 0) civ.land -= 1;
+  }
+
+  _addCityTile(city, idx) {
+    if (!city._tileList) city._tileList = [];
+    city._tileList.push(idx);
+    if (city._bbInit) {
+      const W = this.W;
+      const x = idx % W;
+      const y = (idx / W) | 0;
+      if (x < city._bbMinX) city._bbMinX = x;
+      else if (x > city._bbMaxX) city._bbMaxX = x;
+      if (y < city._bbMinY) city._bbMinY = y;
+      else if (y > city._bbMaxY) city._bbMaxY = y;
+    }
     city.tiles += 1;
-    civ.land += 1;
+    const civ = this.civs[city.ownerId];
+    if (civ && civ.alive) civ.land += 1;
+  }
+
+  _cityMaxRadius(city, slack = 0) {
+    return (
+      TUNING.EXPAND_MAX_RADIUS_BASE +
+      Math.sqrt(Math.max(1, city.tiles)) * TUNING.EXPAND_MAX_RADIUS_FACTOR +
+      slack
+    );
+  }
+
+  _withinGrowthRadius(city, idx, slack = 0) {
+    const W = this.W;
+    const dx = (idx % W) - city.x;
+    const dy = ((idx / W) | 0) - city.y;
+    const maxR = this._cityMaxRadius(city, slack);
+    return dx * dx + dy * dy <= maxR * maxR + 1e-9;
+  }
+
+  /** Add unowned land `idx` to `city` (must be 8-adjacent to existing city territory). */
+  _claimTileForCity(city, idx) {
+    if (!city || !city.alive) return false;
+    const civ = this.civs[city.ownerId];
+    if (!civ || !civ.alive) return false;
+    if (idx < 0 || !this._land[idx] || this.tileOwner[idx] !== -1 || this.cityTile[idx] !== -1) return false;
+    if (!this._withinGrowthRadius(city, idx, 0)) return false;
+    const base = idx * 8;
+    let adjacent = false;
     for (let d = 0; d < 8; d += 1) {
-      const ni = nbr[base + d];
+      const ni = this._nbr[base + d];
+      if (ni >= 0 && this.cityTile[ni] === city.id && this.tileOwner[ni] === civ.id) {
+        adjacent = true;
+        break;
+      }
+    }
+    if (!adjacent) return false;
+    this.tileOwner[idx] = civ.id;
+    this.cityTile[idx] = city.id;
+    this._addCityTile(city, idx);
+    if (this._dirtyCityIds) this._dirtyCityIds.add(city.id);
+    this._frontierRemove(civ, idx);
+    for (let d = 0; d < 8; d += 1) {
+      const ni = this._nbr[base + d];
       if (ni < 0) continue;
-      if (this.tileOwner[ni] === -1) {
+      const o = this.tileOwner[ni];
+      if (o === -1) {
         if (this._land[ni]) this._frontierAdd(civ, ni);
-      } else if (this.tileOwner[ni] !== civ.id) {
+      } else if (o !== civ.id) {
         this._contactDirty = true;
       }
     }
     return true;
+  }
+
+  /** Move `idx` from `fromCity` to `toCity` (same owner for contraction, or captured in siege). */
+  _transferTileToCity(fromCity, toCity, idx) {
+    if (!fromCity || !toCity || fromCity.id === toCity.id) return false;
+    if (idx < 0 || this.cityTile[idx] !== fromCity.id) return false;
+    const oldCiv = this.civs[fromCity.ownerId];
+    const newCiv = this.civs[toCity.ownerId];
+    if (!oldCiv || !oldCiv.alive || !newCiv || !newCiv.alive) return false;
+    if (toCity.ownerId !== newCiv.id) return false;
+    this._detachCityTile(fromCity, idx);
+    this.cityTile[idx] = toCity.id;
+    this.tileOwner[idx] = newCiv.id;
+    this._addCityTile(toCity, idx);
+    if (this._dirtyCityIds) {
+      this._dirtyCityIds.add(fromCity.id);
+      this._dirtyCityIds.add(toCity.id);
+    }
+    if (oldCiv.id !== newCiv.id) this._contactDirty = true;
+    const base = idx * 8;
+    for (let d = 0; d < 8; d += 1) {
+      const ni = this._nbr[base + d];
+      if (ni < 0) continue;
+      const o = this.tileOwner[ni];
+      if (o === -1) {
+        if (this._land[ni]) this._frontierAdd(newCiv, ni);
+      } else if (o !== newCiv.id) {
+        this._contactDirty = true;
+      }
+    }
+    return true;
+  }
+
+  /** Release `idx` from `city` to unowned land, keeping frontier of adjacent civilizations fresh. */
+  _releaseTileFromCity(city, idx) {
+    if (!city || this.cityTile[idx] !== city.id) return false;
+    const civ = this.civs[city.ownerId];
+    this._detachCityTile(city, idx);
+    this.cityTile[idx] = -1;
+    this.tileOwner[idx] = -1;
+    if (this._dirtyCityIds) this._dirtyCityIds.add(city.id);
+    if (civ && civ.alive && this._land[idx]) this._frontierAdd(civ, idx);
+    const base = idx * 8;
+    for (let d = 0; d < 8; d += 1) {
+      const ni = this._nbr[base + d];
+      if (ni < 0) continue;
+      const o = this.tileOwner[ni];
+      if (o >= 0) {
+        const oc = this.civs[o];
+        if (oc && oc.alive) this._frontierAdd(oc, idx);
+      }
+    }
+    this._contactDirty = true;
+    return true;
+  }
+
+  /* ---- Connected expansion --------------------------------------- */
+
+  _collectCityCandidates(city, out) {
+    out.length = 0;
+    const gen = this._nextMark();
+    const mark = this._tileMark;
+    const list = city._tileList || [];
+    const nbr = this._nbr;
+    for (let k = 0; k < list.length; k += 1) {
+      const idx = list[k];
+      if (this.cityTile[idx] !== city.id) continue;
+      const base = idx * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = nbr[base + d];
+        if (ni < 0) continue;
+        if (this.tileOwner[ni] !== -1 || !this._land[ni]) continue;
+        if (mark[ni] === gen) continue;
+        mark[ni] = gen;
+        out.push(ni);
+      }
+    }
+  }
+
+  /** Score an unowned land tile adjacent to `city`'s territory: terrain + closeness + hole filling. */
+  _expandScore(city, idx) {
+    const W = this.W;
+    const x = idx % W;
+    const y = (idx / W) | 0;
+    const dx = x - city.x;
+    const dy = y - city.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const maxR =
+      TUNING.EXPAND_MAX_RADIUS_BASE +
+      Math.sqrt(Math.max(1, city.tiles)) * TUNING.EXPAND_MAX_RADIUS_FACTOR;
+    if (dist > maxR + 1e-9) return -Infinity;
+    const base = idx * 8;
+    let adj = 0;
+    for (let d = 0; d < 8; d += 1) {
+      const ni = this._nbr[base + d];
+      if (ni >= 0 && this.cityTile[ni] === city.id) adj += 1;
+    }
+    return (
+      this._tileScore(idx) -
+      dist * TUNING.EXPAND_DIST_PENALTY +
+      adj * TUNING.EXPAND_ADJ_BONUS +
+      this.rng.next() * TUNING.EXPAND_JITTER
+    );
+  }
+
+  /** Claim one connected tile for `city` (best adjacent unowned land, within influenceTarget). */
+  _expandCityOne(civ, city, opts = {}) {
+    if (!civ || !civ.alive || !city || !city.alive || city.ownerId !== civ.id) return false;
+    if (!opts.ignoreLimit && city.tiles >= city.influenceTarget) return false;
+    if (!opts.initial && city.underSiege) return false;
+    this._collectCityCandidates(city, this._candScratch);
+    const cands = this._candScratch;
+    if (!cands.length) return false;
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < cands.length; i += 1) {
+      const idx = cands[i];
+      const sc = this._expandScore(city, idx);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestIdx = idx;
+      }
+    }
+    if (bestIdx < 0) return false;
+    return this._claimTileForCity(city, bestIdx);
+  }
+
+  /**
+   * Claim one connected tile for `civ` (white-box compatible helper).
+   * `preferCityId` forces the new tile to belong to that city.
+   */
+  _claimOne(civ, preferCityId = -1) {
+    if (!civ || !civ.alive) return false;
+    let city = null;
+    if (preferCityId >= 0) {
+      const c = this.cities[preferCityId];
+      if (!c || !c.alive || c.ownerId !== civ.id) return false;
+      city = c;
+    } else {
+      let bestScore = -Infinity;
+      for (const cid of civ.cityIds) {
+        const c = this.cities[cid];
+        if (!c || !c.alive || c.ownerId !== civ.id) continue;
+        if (c.tiles >= c.influenceTarget) continue;
+        const sc = (c.influenceTarget - c.tiles) + c.pop * 0.01;
+        if (sc > bestScore) {
+          bestScore = sc;
+          city = c;
+        }
+      }
+      if (!city) return false;
+    }
+    if (city.tiles >= city.influenceTarget) return false;
+    return this._expandCityOne(civ, city, { ignoreLimit: false, initial: false });
+  }
+
+  _assignTile(civ, idx, preferCityId = -1) {
+    if (!civ || !civ.alive) return false;
+    if (idx < 0 || !this._land[idx] || this.tileOwner[idx] !== -1 || this.cityTile[idx] !== -1) return false;
+    let city = null;
+    if (preferCityId >= 0) {
+      const pc = this.cities[preferCityId];
+      if (pc && pc.alive && pc.ownerId === civ.id) city = pc;
+    }
+    if (!city) {
+      const base = idx * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = this._nbr[base + d];
+        if (ni < 0) continue;
+        const cid = this.cityTile[ni];
+        if (cid < 0) continue;
+        const c = this.cities[cid];
+        if (c && c.alive && c.ownerId === civ.id) {
+          city = c;
+          break;
+        }
+      }
+    }
+    if (!city) return false;
+    if (city.tiles >= city.influenceTarget) return false;
+    return this._claimTileForCity(city, idx);
+  }
+
+  /* ---- Connected contraction (over-target & siege) ---------------- */
+
+  _cityBfs(city) {
+    const gen = this._nextMark();
+    const visit = this._visitMark;
+    const dist = this._terrDist;
+    const q = this._bfsQueue;
+    const W = this.W;
+    const start = city.y * W + city.x;
+    if (start < 0 || start >= this.N || this.cityTile[start] !== city.id) return { gen, reached: 0 };
+    let head = 0;
+    let tail = 1;
+    visit[start] = gen;
+    dist[start] = 0;
+    q[0] = start;
+    let reached = 1;
+    while (head < tail) {
+      const cur = q[head];
+      head += 1;
+      const nd = dist[cur] + 1;
+      const base = cur * 8;
+      for (let d = 0; d < 8; d += 1) {
+        const ni = this._nbr[base + d];
+        if (ni < 0 || visit[ni] === gen) continue;
+        if (this.cityTile[ni] !== city.id) continue;
+        visit[ni] = gen;
+        dist[ni] = nd;
+        q[tail] = ni;
+        tail += 1;
+        reached += 1;
+      }
+    }
+    return { gen, reached };
+  }
+
+  /** Farthest connected non-center tile (safe: a max-BFS-distance vertex is never an articulation point). */
+  _pickOuterTile(city) {
+    const { gen, reached } = this._cityBfs(city);
+    if (reached <= 1) return -1;
+    const W = this.W;
+    const center = city.y * W + city.x;
+    const visit = this._visitMark;
+    const dist = this._terrDist;
+    const list = city._tileList || [];
+    let best = -1;
+    let bestD = -1;
+    let bestE = -1;
+    let bestSuit = Infinity;
+    for (let k = 0; k < list.length; k += 1) {
+      const idx = list[k];
+      if (idx === center) continue;
+      if (this.cityTile[idx] !== city.id) continue;
+      if (visit[idx] !== gen) continue;
+      const d = dist[idx];
+      const ex = city.x - (idx % W);
+      const ey = city.y - ((idx / W) | 0);
+      const e2 = ex * ex + ey * ey;
+      const suit = this._suit[idx];
+      if (
+        d > bestD ||
+        (d === bestD &&
+          (e2 > bestE ||
+            (e2 === bestE && (suit < bestSuit || (suit === bestSuit && idx < best)))))
+      ) {
+        best = idx;
+        bestD = d;
+        bestE = e2;
+        bestSuit = suit;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Handle a detached outer tile: (siege) hand it to an adjacent attacker city within its
+   * influence target, else (normal) to an adjacent same-civ city with room, else release unowned.
+   */
+  _handleDetachedTile(city, idx, opts = {}) {
+    if (!city || !city.alive) return false;
+    if (this.cityTile[idx] !== city.id) return false;
+    const base = idx * 8;
+    if (
+      opts.attackerCivId !== undefined &&
+      opts.attackerCivId >= 0 &&
+      opts.attackerCivId !== city.ownerId
+    ) {
+      const att = this.civs[opts.attackerCivId];
+      if (att && att.alive) {
+        let target = null;
+        let bestSlack = -Infinity;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0) continue;
+          const ncid = this.cityTile[ni];
+          if (ncid < 0) continue;
+          const nc = this.cities[ncid];
+          if (!nc || !nc.alive || nc.ownerId !== att.id) continue;
+          if (nc.tiles >= nc.influenceTarget) continue;
+          if (!this._withinGrowthRadius(nc, idx, 1.5)) continue;
+          const slack = nc.influenceTarget - nc.tiles;
+          if (slack > bestSlack || (slack === bestSlack && (target === null || nc.id < target.id))) {
+            bestSlack = slack;
+            target = nc;
+          }
+        }
+        if (target && this._transferTileToCity(city, target, idx)) return true;
+      }
+    }
+    if (!opts.siege) {
+      const same = this.civs[city.ownerId];
+      if (same && same.alive) {
+        let target = null;
+        let bestSlack = -Infinity;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0) continue;
+          const ncid = this.cityTile[ni];
+          if (ncid < 0 || ncid === city.id) continue;
+          const nc = this.cities[ncid];
+          if (!nc || !nc.alive || nc.ownerId !== same.id) continue;
+          if (nc.tiles >= nc.influenceTarget) continue;
+          if (!this._withinGrowthRadius(nc, idx, 1.5)) continue;
+          const slack = nc.influenceTarget - nc.tiles;
+          if (slack > bestSlack || (slack === bestSlack && (target === null || nc.id < target.id))) {
+            bestSlack = slack;
+            target = nc;
+          }
+        }
+        if (target && this._transferTileToCity(city, target, idx)) return true;
+      }
+    }
+    this._releaseTileFromCity(city, idx);
+    return false;
+  }
+
+  _shrinkCity(city, maxRemove, opts = {}) {
+    if (!city || !city.alive) return 0;
+    const civ = this.civs[city.ownerId];
+    if (!civ || !civ.alive) return 0;
+    let removed = 0;
+    for (let k = 0; k < maxRemove && city.tiles > 1; k += 1) {
+      const idx = this._pickOuterTile(city);
+      if (idx < 0) break;
+      this._handleDetachedTile(city, idx, opts);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  /* ---- Territory normalization / invariants ---------------------- */
+
+  /**
+   * Normalization entry point. Default (no args) is the full authoritative repair pass used by
+   * ownership-changing operations and callers/tests. `incremental = true` is the cheap yearly
+   * tick check: centers are protected each year and only cities whose territory changed are
+   * BFS-verified (every incremental mutation already preserves connectivity); if an unexpected
+   * structural mismatch is found it falls back to the full pass.
+   */
+  _normalizeTerritories(incremental = false) {
+    if (!incremental) return this._normalizeTerritoriesFull();
+    return this._normalizeTerritoriesIncremental();
+  }
+
+  _normalizeTerritoriesIncremental() {
+    const { W } = this;
+    const owner = this.tileOwner;
+    const ct = this.cityTile;
+    let changed = false;
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const civ = this.civs[city.ownerId];
+      if (!civ || !civ.alive) continue;
+      const ci = city.y * W + city.x;
+      if (ci < 0 || ci >= this.N || !this._land[ci]) continue;
+      if (owner[ci] !== city.ownerId || ct[ci] !== city.id) {
+        owner[ci] = city.ownerId;
+        ct[ci] = city.id;
+        if (this._dirtyCityIds) this._dirtyCityIds.add(city.id);
+        changed = true;
+      }
+    }
+    const dirty = this._dirtyCityIds;
+    if (dirty && dirty.size) {
+      const ids = Array.from(dirty);
+      dirty.clear();
+      for (const id of ids) {
+        const city = this.cities[id];
+        if (!city || !city.alive) continue;
+        const civ = this.civs[city.ownerId];
+        if (!civ || !civ.alive) return this._normalizeTerritoriesFull();
+        const list = city._tileList || [];
+        for (let k = 0; k < list.length; k += 1) {
+          const idx = list[k];
+          if (ct[idx] !== city.id || owner[idx] !== city.ownerId) return this._normalizeTerritoriesFull();
+        }
+        if (city.tiles !== list.length) {
+          city.tiles = list.length;
+          changed = true;
+        }
+        const { reached } = this._cityBfs(city);
+        if (reached !== list.length) return this._normalizeTerritoriesFull();
+      }
+    }
+    // Keep center and aggregate counters exact even on untouched years.
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const n = city._tileList ? city._tileList.length : 0;
+      if (city.tiles !== n) {
+        city.tiles = n;
+        changed = true;
+      }
+      if (!Number.isInteger(city.influenceTarget) || city.influenceTarget < TUNING.INFLUENCE_MIN) {
+        city.influenceTarget = this._recalcCityInfluence(city);
+      }
+    }
+    for (let i = 0; i < this.civs.length; i += 1) {
+      const civ = this.civs[i];
+      if (!civ || !civ.alive) continue;
+      let land = 0;
+      for (let k = 0; k < civ.cityIds.length; k += 1) {
+        const c = this.cities[civ.cityIds[k]];
+        if (c && c.alive && c.ownerId === civ.id) land += c.tiles;
+      }
+      if (civ.land !== land) {
+        civ.land = land;
+        changed = true;
+      }
+    }
+    if (changed) this._contactDirty = true;
+    return changed;
+  }
+
+  /**
+   * Exclave classification (Dev-S6): an alive city is an exclave when its territory's own center
+   * is not 8-connected to the capital through its civilization's territory tiles. Capitals are
+   * never exclaves and single-city civilizations have none. Because each city's territory is
+   * itself 8-connected, this builds city-to-city adjacency (bbox filter + boundary tile check)
+   * and BFS's from the capital city — much cheaper than flooding every owned tile each year.
+   */
+  _recalcExclaves() {
+    const owner = this.tileOwner;
+    const ct = this.cityTile;
+    const W = this.W;
+    const nbr = this._nbr;
+    const cities = this._exclaveCities;
+    for (let ci = 0; ci < this.civs.length; ci += 1) {
+      const civ = this.civs[ci];
+      if (!civ || !civ.alive) continue;
+      const ids = civ.cityIds;
+      const idCount = ids.length;
+      if (idCount < 2) {
+        for (let k = 0; k < idCount; k += 1) {
+          const c = this.cities[ids[k]];
+          if (c && c.alive) c.isExclave = false;
+        }
+        continue;
+      }
+      cities.length = 0;
+      let capSlot = -1;
+      for (let k = 0; k < idCount; k += 1) {
+        const c = this.cities[ids[k]];
+        if (!c || !c.alive || c.ownerId !== civ.id) continue;
+        if (c.id === civ.capitalCityId) capSlot = cities.length;
+        cities.push(c);
+      }
+      const n = cities.length;
+      if (n < 2 || capSlot < 0) {
+        for (let k = 0; k < n; k += 1) cities[k].isExclave = false;
+        continue;
+      }
+      if (this._exclaveMinX.length < n) {
+        let size = this._exclaveMinX.length;
+        while (size < n) size *= 2;
+        this._exclaveMinX = new Int16Array(size);
+        this._exclaveMaxX = new Int16Array(size);
+        this._exclaveMinY = new Int16Array(size);
+        this._exclaveMaxY = new Int16Array(size);
+        this._exclaveVisited = new Int32Array(size);
+      }
+      const minX = this._exclaveMinX;
+      const maxX = this._exclaveMaxX;
+      const minY = this._exclaveMinY;
+      const maxY = this._exclaveMaxY;
+      const visited = this._exclaveVisited;
+      if (++this._exclaveGen >= 0x7fffffff) {
+        visited.fill(0);
+        this._exclaveGen = 1;
+      }
+      const gen = this._exclaveGen;
+      for (let k = 0; k < n; k += 1) {
+        const c = cities[k];
+        if (!c._bbInit) {
+          const list = c._tileList;
+          let x0 = c.x;
+          let x1 = c.x;
+          let y0 = c.y;
+          let y1 = c.y;
+          if (list && list.length) {
+            for (let t = 0; t < list.length; t += 1) {
+              const ti = list[t];
+              const tx = ti % W;
+              const ty = (ti / W) | 0;
+              if (tx < x0) x0 = tx;
+              else if (tx > x1) x1 = tx;
+              if (ty < y0) y0 = ty;
+              else if (ty > y1) y1 = ty;
+            }
+          }
+          c._bbMinX = x0;
+          c._bbMaxX = x1;
+          c._bbMinY = y0;
+          c._bbMaxY = y1;
+          c._bbInit = true;
+        }
+        minX[k] = c._bbMinX;
+        maxX[k] = c._bbMaxX;
+        minY[k] = c._bbMinY;
+        maxY[k] = c._bbMaxY;
+      }
+      const q = this._bfsQueue;
+      let head = 0;
+      let tail = 0;
+      visited[capSlot] = gen;
+      q[tail] = capSlot;
+      tail += 1;
+      while (head < tail) {
+        const a = q[head];
+        head += 1;
+        const ax0 = minX[a] - 1;
+        const ax1 = maxX[a] + 1;
+        const ay0 = minY[a] - 1;
+        const ay1 = maxY[a] + 1;
+        for (let b = 0; b < n; b += 1) {
+          if (visited[b] === gen) continue;
+          if (minX[b] > ax1 || maxX[b] < ax0 || minY[b] > ay1 || maxY[b] < ay0) continue;
+          const ca = cities[a];
+          const cb = cities[b];
+          const la = ca._tileList || [];
+          const lb = cb._tileList || [];
+          const scan = la.length <= lb.length ? la : lb;
+          const other = la.length <= lb.length ? cb : ca;
+          let touch = false;
+          for (let t = 0; t < scan.length && !touch; t += 1) {
+            const base = scan[t] * 8;
+            for (let d = 0; d < 8; d += 1) {
+              const ni = nbr[base + d];
+              if (ni >= 0 && ct[ni] === other.id && owner[ni] === civ.id) {
+                touch = true;
+                break;
+              }
+            }
+          }
+          if (touch) {
+            visited[b] = gen;
+            q[tail] = b;
+            tail += 1;
+          }
+        }
+      }
+      for (let k = 0; k < n; k += 1) {
+        cities[k].isExclave = k !== capSlot && visited[k] !== gen;
+      }
+    }
+  }
+
+  /**
+   * Full normalization: repair ownership/city inconsistencies and detach fragments so every
+   * owned tile belongs to a living city, each city's territory is 8-connected and contains its
+   * center, and city.tiles / civ.land match the arrays exactly. Fragments are merged into an
+   * adjacent same-civ city when it has room, otherwise released to unowned land (never handed
+   * to another civilization without conquest).
+   */
+  _normalizeTerritoriesFull() {
+    const { W, N } = this;
+    const owner = this.tileOwner;
+    const ct = this.cityTile;
+    let changed = false;
+    this._dirtyCityIds.clear();
+
+    // 0. Protect every living city's center tile.
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const civ = this.civs[city.ownerId];
+      if (!civ || !civ.alive) continue;
+      const ci = city.y * W + city.x;
+      if (ci < 0 || ci >= N || !this._land[ci]) continue;
+      if (owner[ci] !== city.ownerId || ct[ci] !== city.id) {
+        owner[ci] = city.ownerId;
+        ct[ci] = city.id;
+        changed = true;
+      }
+    }
+
+    // 1. Clear per-city tile lists (rebuilt from authoritative arrays below).
+    for (let i = 0; i < this.cities.length; i += 1) {
+      const c = this.cities[i];
+      if (!c) continue;
+      if (!c._tileList) c._tileList = [];
+      else c._tileList.length = 0;
+      c._bbInit = false;
+      if (!c.alive) {
+        if (c.tiles !== 0) c.tiles = 0;
+        c.influenceTarget = 0;
+        c.isExclave = false;
+      }
+    }
+
+    // 2. Validate every tile; repair or release invalid tiles; build lists.
+    for (let i = 0; i < N; i += 1) {
+      const o = owner[i];
+      if (o < 0) {
+        if (o !== -1) {
+          owner[i] = -1;
+          changed = true;
+        }
+        if (ct[i] !== -1) {
+          ct[i] = -1;
+          changed = true;
+        }
+        continue;
+      }
+      const civ = this.civs[o];
+      if (!civ || !civ.alive) {
+        owner[i] = -1;
+        ct[i] = -1;
+        changed = true;
+        const base = i * 8;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0) continue;
+          const no = owner[ni];
+          if (no >= 0) {
+            const nc = this.civs[no];
+            if (nc && nc.alive) this._frontierAdd(nc, i);
+          }
+        }
+        continue;
+      }
+      if (!this._land[i]) {
+        owner[i] = -1;
+        ct[i] = -1;
+        changed = true;
+        continue;
+      }
+      const cid = ct[i];
+      let city = cid >= 0 && cid < this.cities.length ? this.cities[cid] : null;
+      if (!city || !city.alive || city.ownerId !== o) {
+        let fix = null;
+        const base = i * 8;
+        for (let d = 0; d < 8; d += 1) {
+          const ni = this._nbr[base + d];
+          if (ni < 0 || owner[ni] !== o) continue;
+          const ncid = ct[ni];
+          const nc = ncid >= 0 && ncid < this.cities.length ? this.cities[ncid] : null;
+          if (nc && nc.alive && nc.ownerId === o) {
+            fix = nc;
+            break;
+          }
+        }
+        if (fix) {
+          ct[i] = fix.id;
+          city = fix;
+          changed = true;
+        } else {
+          owner[i] = -1;
+          ct[i] = -1;
+          changed = true;
+          const fbase = i * 8;
+          for (let d = 0; d < 8; d += 1) {
+            const fni = this._nbr[fbase + d];
+            if (fni < 0) continue;
+            const fno = owner[fni];
+            if (fno >= 0) {
+              const fnc = this.civs[fno];
+              if (fnc && fnc.alive) this._frontierAdd(fnc, i);
+            }
+          }
+          continue;
+        }
+      }
+      city._tileList.push(i);
+    }
+
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      if (city.tiles !== city._tileList.length) {
+        city.tiles = city._tileList.length;
+        changed = true;
+      }
+    }
+
+    // 3. Connectivity check for every living city.
+    const connectedFlag = this._connectedFlag;
+    connectedFlag.fill(0);
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const center = city.y * W + city.x;
+      if (ct[center] !== city.id || owner[center] !== city.ownerId) continue;
+      const { gen } = this._cityBfs(city);
+      const visit = this._visitMark;
+      const list = city._tileList;
+      for (let k = 0; k < list.length; k += 1) {
+        if (visit[list[k]] === gen) connectedFlag[list[k]] = 1;
+      }
+    }
+
+    // 4. Detached fragments: merge into an adjacent same-civ city with room, else release.
+    const frag = this._fragScratch;
+    frag.length = 0;
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const list = city._tileList;
+      for (let k = 0; k < list.length; k += 1) {
+        if (!connectedFlag[list[k]]) frag.push(list[k]);
+      }
+    }
+    if (frag.length) {
+      const fmark = this._tileMark;
+      const fgen = this._nextMark();
+      const q = this._bfsQueue;
+      for (let fi = 0; fi < frag.length; fi += 1) {
+        const start = frag[fi];
+        if (owner[start] < 0 || ct[start] < 0) continue;
+        if (fmark[start] === fgen) continue;
+        const cityId0 = ct[start];
+        let head = 0;
+        let tail = 0;
+        fmark[start] = fgen;
+        q[tail] = start;
+        tail += 1;
+        const comp = [];
+        while (head < tail) {
+          const cur = q[head];
+          head += 1;
+          comp.push(cur);
+          const base = cur * 8;
+          for (let d = 0; d < 8; d += 1) {
+            const ni = this._nbr[base + d];
+            if (ni < 0 || fmark[ni] === fgen) continue;
+            if (owner[ni] < 0 || ct[ni] !== cityId0 || connectedFlag[ni]) continue;
+            fmark[ni] = fgen;
+            q[tail] = ni;
+            tail += 1;
+          }
+        }
+        const cityA = this.cities[cityId0];
+        const ownerId = owner[start];
+        const civ = this.civs[ownerId];
+        let target = null;
+        let bestSlack = -Infinity;
+        if (cityA && cityA.alive && civ && civ.alive) {
+          for (let ci = 0; ci < comp.length; ci += 1) {
+            const t = comp[ci];
+            const base = t * 8;
+            for (let d = 0; d < 8; d += 1) {
+              const ni = this._nbr[base + d];
+              if (ni < 0 || !connectedFlag[ni]) continue;
+              if (owner[ni] !== ownerId) continue;
+              const ncid = ct[ni];
+              if (ncid < 0 || ncid === cityId0) continue;
+              const nc = this.cities[ncid];
+              if (!nc || !nc.alive || nc.ownerId !== ownerId) continue;
+              if (nc.tiles + comp.length > nc.influenceTarget) continue;
+              if (!this._withinGrowthRadius(nc, t, 1.5)) continue;
+              const slack = nc.influenceTarget - nc.tiles;
+              if (slack > bestSlack || (slack === bestSlack && (target === null || nc.id < target.id))) {
+                bestSlack = slack;
+                target = nc;
+              }
+            }
+          }
+        }
+        if (target && cityA && cityA.alive) {
+          const listA = cityA._tileList;
+          for (let ci = 0; ci < comp.length; ci += 1) {
+            const t = comp[ci];
+            const pos = listA.indexOf(t);
+            if (pos >= 0) {
+              const last = listA.pop();
+              if (pos < listA.length) listA[pos] = last;
+            }
+            if (cityA.tiles > 0) cityA.tiles -= 1;
+            ct[t] = target.id;
+            target._tileList.push(t);
+            target.tiles += 1;
+            connectedFlag[t] = 1;
+            changed = true;
+          }
+        } else {
+          for (let ci = 0; ci < comp.length; ci += 1) {
+            const t = comp[ci];
+            if (cityA) {
+              const pos = cityA._tileList.indexOf(t);
+              if (pos >= 0) {
+                const last = cityA._tileList.pop();
+                if (pos < cityA._tileList.length) cityA._tileList[pos] = last;
+              }
+              if (cityA.tiles > 0) cityA.tiles -= 1;
+            }
+            owner[t] = -1;
+            ct[t] = -1;
+            changed = true;
+            const base = t * 8;
+            for (let d = 0; d < 8; d += 1) {
+              const ni = this._nbr[base + d];
+              if (ni < 0) continue;
+              const no = owner[ni];
+              if (no >= 0) {
+                const nc = this.civs[no];
+                if (nc && nc.alive) this._frontierAdd(nc, t);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Final exact counters: city.tiles from lists, civ.land = sum(city.tiles).
+    for (const city of this._aliveCities) {
+      if (!city || !city.alive) continue;
+      const n = city._tileList.length;
+      if (city.tiles !== n) {
+        city.tiles = n;
+        changed = true;
+      }
+      if (!Number.isInteger(city.influenceTarget) || city.influenceTarget < TUNING.INFLUENCE_MIN) {
+        city.influenceTarget = this._recalcCityInfluence(city);
+      }
+    }
+    for (let i = 0; i < this.civs.length; i += 1) {
+      const civ = this.civs[i];
+      if (!civ || !civ.alive) continue;
+      let land = 0;
+      for (let k = 0; k < civ.cityIds.length; k += 1) {
+        const c = this.cities[civ.cityIds[k]];
+        if (c && c.alive && c.ownerId === civ.id) land += c.tiles;
+      }
+      if (civ.land !== land) {
+        civ.land = land;
+        changed = true;
+      }
+    }
+    this._recalcExclaves();
+    if (changed) this._contactDirty = true;
+    return changed;
+  }
+
+  /**
+   * Yearly territory upkeep: refresh influence targets, shrink besieged / over-target cities
+   * outer-first while preserving connectivity, then normalize every invariant.
+   */
+  _tickTerritory() {
+    const alive = this.getActiveCivs();
+    // Pass 1: refresh every city's influence target first, so siege/attacker caps use
+    // this year's population, buildings and stability.
+    for (const civ of alive) {
+      if (!civ.alive) continue;
+      for (let i = 0; i < civ.cityIds.length; i += 1) {
+        const city = this.cities[civ.cityIds[i]];
+        if (!city || !city.alive || city.ownerId !== civ.id) continue;
+        city.influenceTarget = this._influenceTargetFor(city, civ);
+      }
+    }
+    // Pass 2: outer-first contraction while preserving connectivity and the center tile.
+    for (const civ of alive) {
+      if (!civ.alive) continue;
+      for (let i = 0; i < civ.cityIds.length; i += 1) {
+        const city = this.cities[civ.cityIds[i]];
+        if (!city || !city.alive || city.ownerId !== civ.id) continue;
+        if (city.tiles <= 1) continue;
+        if (city._territoryHoldYear === this.year) continue;
+        if (city.underSiege) {
+          let want = Math.ceil(city.tiles * TUNING.SIEGE_SHRINK_RATE);
+          if (want < 1) want = 1;
+          if (want > TUNING.SIEGE_SHRINK_MAX) want = TUNING.SIEGE_SHRINK_MAX;
+          this._shrinkCity(city, want, {
+            attackerCivId: city.underSiege.attackerCivId,
+            siege: true,
+          });
+        } else if (city.tiles > city.influenceTarget) {
+          const excess = city.tiles - city.influenceTarget;
+          let maxRemove = Math.ceil(city.tiles * TUNING.INFLUENCE_SHRINK_RATE);
+          if (maxRemove < TUNING.INFLUENCE_SHRINK_MIN) maxRemove = TUNING.INFLUENCE_SHRINK_MIN;
+          const want = Math.min(excess, maxRemove);
+          this._shrinkCity(city, want);
+        }
+      }
+    }
+    const interval = TUNING.TERRITORY_FULL_NORMALIZE_INTERVAL || 20;
+    const fullPass = interval > 0 && this.year % interval === 0;
+    this._normalizeTerritories(!fullPass);
+    // Full normalization already refreshes exclaves; incremental ticks refresh them here yearly.
+    if (!fullPass) this._recalcExclaves();
   }
 
   _adminCapacity(civ) {
@@ -2417,31 +3508,66 @@ export class Simulation {
     );
   }
 
+  /**
+   * City-centred expansion: each living city accumulates its own yearly budget from population,
+   * era, stability, roads, blessing, golden age and war status, then claims its best adjacent
+   * unowned land tile while under city.influenceTarget. Never crosses water or takes owned land.
+   */
   _expandCiv(civ) {
-    const overRatio = civ.land / this._adminCapacity(civ);
-    let quota = (0.85 + 0.12 * civ.cityCount) * (0.5 + civ.trait.expansion * 0.85);
-    quota *= 0.5 + 0.5 * clamp(civ.stability, 0, 100) / 100;
-    quota *= 1 + 0.09 * civ.era;
-    if (civ.goldenAgeUntil > this.year) quota *= 1.25;
-    if (civ.wars.length > 0) quota *= 0.72;
-    quota *= clamp(1.3 - overRatio * 0.55, 0.15, 1.15);
-    civ._expAcc += quota;
-    const maxClaims = 2 + civ.cityCount;
-    let claims = 0;
-    while (civ._expAcc >= 1 && claims < maxClaims) {
-      if (!this._claimOne(civ)) {
-        civ._expAcc = Math.min(civ._expAcc, 0.99);
-        break;
+    if (!civ || !civ.alive) return;
+    const overRatio = civ.land / Math.max(1, this._adminCapacity(civ));
+    const overFactor = clamp(
+      TUNING.EXPAND_OVER_BASE - overRatio * TUNING.EXPAND_OVER_SLOPE,
+      TUNING.EXPAND_OVER_MIN,
+      TUNING.EXPAND_OVER_MAX,
+    );
+    const stabFactor = 0.5 + 0.5 * clamp(civ.stability, 0, 100) / 100;
+    const golden = civ.goldenAgeUntil > this.year;
+    const blessed = civ._blessUntil > this.year;
+    const war = civ.wars.length > 0;
+    const traitFactor = TUNING.EXPAND_TRAIT_BASE + TUNING.EXPAND_TRAIT_GAIN * civ.trait.expansion;
+    const eraFactor = 1 + TUNING.EXPAND_ERA * civ.era;
+    for (let i = 0; i < civ.cityIds.length; i += 1) {
+      const city = this.cities[civ.cityIds[i]];
+      if (!city || !city.alive || city.ownerId !== civ.id) continue;
+      if (typeof city._expAcc !== 'number') city._expAcc = 0;
+      if (city.underSiege) {
+        if (city._expAcc > 0.99) city._expAcc = 0.99;
+        continue;
       }
-      civ._expAcc -= 1;
-      claims += 1;
+      if (city.tiles >= city.influenceTarget) {
+        if (city._expAcc > 0.99) city._expAcc = 0.99;
+        continue;
+      }
+      const popRatio = clamp(city.capacity > 0 ? city.pop / city.capacity : 0.5, 0.1, 1.2);
+      const growthFactor = TUNING.EXPAND_POP_FLOOR + TUNING.EXPAND_POP_GAIN * popRatio;
+      let rate = TUNING.EXPAND_CITY_BASE * growthFactor * traitFactor * stabFactor * eraFactor * overFactor;
+      if (golden) rate *= 1 + TUNING.EXPAND_GOLDEN_BONUS;
+      if (blessed) rate *= 1 + TUNING.EXPAND_BLESS_BONUS;
+      if (war) rate *= TUNING.EXPAND_WAR_PENALTY;
+      if (this._roadConnected.has(city.id)) rate *= 1 + TUNING.EXPAND_ROAD_BONUS;
+      city._expAcc = Math.min(2, city._expAcc + rate);
+      let claims = 0;
+      while (
+        city._expAcc >= 1 &&
+        claims < TUNING.EXPAND_CITY_MAX_PER_YEAR &&
+        city.tiles < city.influenceTarget
+      ) {
+        if (!this._expandCityOne(civ, city)) {
+          city._expAcc = Math.min(city._expAcc, 0.99);
+          break;
+        }
+        city._expAcc -= 1;
+        claims += 1;
+      }
+      if (city._expAcc > 2) city._expAcc = 2;
     }
-    if (civ._expAcc > 2.5) civ._expAcc = 2.5;
-    // Compact frontier when it gets bloated.
-    if (civ._frontier.length > 1800 + civ.land * 6) {
+    // Compact frontier when stale owned entries accumulate.
+    const fr = civ._frontier;
+    if (fr.length > TUNING.FRONTIER_COMPACT_BASE + civ.land * TUNING.FRONTIER_COMPACT_PER_LAND) {
       const kept = [];
       const flags = civ._frontierFlags;
-      for (const idx of civ._frontier) {
+      for (const idx of fr) {
         flags[idx] = 0;
         if (this._land[idx] && this.tileOwner[idx] === -1) {
           flags[idx] = 1;
@@ -2530,8 +3656,10 @@ export class Simulation {
     if (src.pop - settler < 60) return false;
     src.pop -= settler;
     const city = this._foundCity(civ, x, y, settler, { capital: false });
-    const nTiles = 4 + (this.rng.chance(0.5) ? 1 : 0);
-    for (let k = 0; k < nTiles; k += 1) this._claimOne(civ, city.id);
+    const nTiles =
+      TUNING.CITY_FOUND_TILES_MIN +
+      this.rng.int(0, TUNING.CITY_FOUND_TILES_MAX - TUNING.CITY_FOUND_TILES_MIN);
+    this._claimInitialTiles(civ, nTiles, city);
     this._recalcCiv(civ);
     this._emitEvent('city', {
       title: `${civ.name}, ${josa(city.name, '을', '를')} 세우다`,
@@ -2631,7 +3759,7 @@ export class Simulation {
     if (src.pop - settler < 60) return false;
     src.pop -= settler;
     const city = this._foundCity(civ, x, y, settler, { capital: false });
-    for (let k = 0; k < 5; k += 1) this._claimOne(civ, city.id);
+    this._claimInitialTiles(civ, TUNING.COLONY_INITIAL_TILES + this.rng.int(0, 3), city);
     this._recalcCiv(civ);
     this._emitEvent('city', {
       title: `${civ.name}, 바다 건너 ${josa(city.name, '을', '를')} 세우다`,
@@ -2703,6 +3831,10 @@ export class Simulation {
 
     // 10b. Quiet-peacetime chronicle filler (keeps event gaps short without spamming).
     this._tickChronicleGap();
+
+    // 10c. City-centred territory upkeep: influence targets, siege/over-target contraction,
+    //      and full normalization of ownership/city/connectivity counters.
+    this._tickTerritory();
 
     // 11. Final ownership/entity sync and cache refresh.
     this._syncWorldOwnership();
@@ -2799,6 +3931,7 @@ export class Simulation {
 
     this._checkEra(civ);
     this._recalcCiv(civ);
+    this._recalcAllCityInfluences(civ);
 
     this._tryFoundCity(civ);
     this._expandCiv(civ);
@@ -2814,6 +3947,7 @@ export class Simulation {
     civ.culture += TUNING.ERA_BONUS_CULTURE;
     civ._renewedYear = Math.max(civ._renewedYear, this.year - 30);
     for (const cid of civ.cityIds) this._recalcCityCapacity(this.cities[cid], civ);
+    this._recalcAllCityInfluences(civ);
     const era = ERAS[ne];
     this._emitEvent('era', {
       title: `${civ.name}, ${era.name}에 들어서다`,
@@ -2895,6 +4029,7 @@ export class Simulation {
       this._recalcCityCapacity(city, civ);
     }
     this._recalcCiv(civ);
+    this._recalcAllCityInfluences(civ);
     this._emitEvent('disaster', {
       title,
       text,
@@ -3182,6 +4317,7 @@ export class Simulation {
     city.lastOwnerId = prevOwner;
     city.isCapital = false;
     city.capturedYear = this.year;
+    city._territoryHoldYear = this.year;
     city.underSiege = null;
     city.unrest = clamp((city.unrest || 0) + TUNING.UNREST_CAPTURE_BONUS, 0, 100);
     city.pop = Math.max(20, city.pop * (0.74 + this.rng.next() * 0.08));
@@ -3209,9 +4345,12 @@ export class Simulation {
 
     this._recalcCityCapacity(city, attacker);
     city.pop = Math.min(city.pop, city.capacity);
+    this._recalcCityInfluence(city);
 
-    const { N } = this;
-    for (let i = 0; i < N; i += 1) {
+    // All remaining city territory moves with the city and stays 8-connected to its center.
+    const cityTiles = city._tileList || [];
+    for (let k = 0; k < cityTiles.length; k += 1) {
+      const i = cityTiles[k];
       if (this.cityTile[i] !== city.id) continue;
       this.tileOwner[i] = attacker.id;
       const base = i * 8;
@@ -3223,6 +4362,8 @@ export class Simulation {
     attacker.stability = clamp(attacker.stability + 3, 0, 100);
     defender.stability = clamp(defender.stability - 12, 0, 100);
     defender._crisisYears += 1;
+    this._recalcAllCityInfluences(attacker);
+    this._recalcAllCityInfluences(defender);
     if (war) {
       war.conquests = (war.conquests || 0) + 1;
       war.endBy = Math.max(war.endBy || 0, this.year + 5);
@@ -3272,6 +4413,7 @@ export class Simulation {
       this._ensureCapital(defender);
     }
     this._recalcCiv(attacker);
+    this._normalizeTerritories();
     this._syncWars(attacker);
     this._syncWars(defender);
   }
@@ -3316,10 +4458,12 @@ export class Simulation {
     }
     if (A.alive) {
       A.stability = clamp(A.stability + 3, 0, 100);
+      this._recalcAllCityInfluences(A);
       this._syncWars(A);
     }
     if (B.alive) {
       B.stability = clamp(B.stability + 3, 0, 100);
+      this._recalcAllCityInfluences(B);
       this._syncWars(B);
     }
     const imp = mode === '중재' || years >= 14 || (war.conquests || 0) >= 2 ? 2 : 1;
@@ -3938,6 +5082,7 @@ export class Simulation {
       city.underSiege.progress = Math.min(1, battle.progress);
     }
     this._recalcCiv(defender);
+    this._recalcCityInfluence(city);
 
     const garrisonBroken = city.pop <= 12 || def <= 18;
     if (battle.progress >= 1 || garrisonBroken) {
@@ -4259,6 +5404,8 @@ export class Simulation {
       b.hp = Math.min(b.hp, 15);
       this._invalidateCityMods(b.cityId);
       this.agentStats.buildingsDamaged += 1;
+      const c1 = this.cities[b.cityId];
+      if (c1 && c1.alive) this._recalcCityInfluence(c1);
       return true;
     }
     const wasProject = b.status === 'building';
@@ -4271,6 +5418,8 @@ export class Simulation {
     }
     this._invalidateCityMods(b.cityId);
     this.agentStats.buildingsDamaged += 1;
+    const city = this.cities[b.cityId];
+    if (city && city.alive) this._recalcCityInfluence(city);
     this._sendBuildersHomeForBuilding(b.id);
     return true;
   }
@@ -4518,6 +5667,7 @@ export class Simulation {
     else this.agentStats.buildingsCompleted += 1;
     this._sendBuildersHomeForBuilding(b.id);
     this._recalcCityCapacity(city, civ);
+    this._recalcCityInfluence(city);
     // Chronicle: first active building of a type for this civilization, or a rebuilt ruin.
     let activeSameType = 0;
     for (const ob of this.buildings) {
@@ -4792,6 +5942,9 @@ export class Simulation {
 
   _syncRoads() {
     let changed = false;
+    // L-19: after a border change (e.g. absorption) several building roads can end up owned by
+    // the same civ. Keep at most one building road per civ; cancel later duplicates cleanly.
+    const buildingRoadOwner = new Set();
     for (const road of [...this.roads]) {
       const from = this.cities[road.fromCityId];
       const to = this.cities[road.toCityId];
@@ -4805,6 +5958,13 @@ export class Simulation {
           road.civId = owner;
           this._roadDirty = true;
           changed = true;
+        }
+        if (!remove && road.status === 'building') {
+          if (buildingRoadOwner.has(owner)) {
+            remove = true;
+          } else {
+            buildingRoadOwner.add(owner);
+          }
         }
       }
       if (remove) {
@@ -5189,6 +6349,15 @@ export class Simulation {
       count = 0;
       total = 0;
       add('기본 불만', TUNING.UNREST_BASE);
+      const mods = this._cityBuildingMods(city.id);
+      let exclaveIdx = -1;
+      if (city.isExclave) {
+        const harbor = mods.harbor >= 1;
+        const label = harbor ? '월경지(항구) — 통제 어려움' : '월경지 — 통제 어려움';
+        const val = harbor ? TUNING.UNREST_EXCLAVE_HARBOR : TUNING.UNREST_EXCLAVE;
+        exclaveIdx = count;
+        add(label, val);
+      }
       if (lowStab > 0) add('낮은 안정', lowStab);
       if (warFatigue >= 1) add('전쟁 피로', warFatigue);
       if (!city.isCapital && capCity) {
@@ -5217,7 +6386,6 @@ export class Simulation {
       }
       if (city.calUntil > this.year) add('재앙의 상흔', TUNING.UNREST_CALAMITY);
       if (city.underSiege) add('포위 공격', TUNING.UNREST_SIEGE);
-      const mods = this._cityBuildingMods(city.id);
       if (mods.temple > 0) add('사원의 위안', -TUNING.UNREST_TEMPLE * mods.temple);
       if (mods.market > 0) add('시장의 활기', -TUNING.UNREST_MARKET * mods.market);
       if (mods.academy > 0) add('학당의 가르침', -TUNING.UNREST_ACADEMY * mods.academy);
@@ -5229,6 +6397,12 @@ export class Simulation {
       const n = count;
       let mask = 0;
       const reasons = [];
+      // Exclave difficulty is always surfaced first; remaining slots keep the top absolute causes.
+      if (exclaveIdx >= 0) {
+        const v = Math.round(vals[exclaveIdx]);
+        mask |= 1 << exclaveIdx;
+        if (v > 0) reasons.push(`${labels[exclaveIdx]} +${v}`);
+      }
       for (let k = 0; k < 10 && reasons.length < 4 && k < n; k += 1) {
         let best = -1;
         let bestAbs = -1;
@@ -5256,6 +6430,7 @@ export class Simulation {
     this._removeCohort(c);
     if (applyPenalty && civ && civ.alive) {
       civ.stability = clamp(civ.stability - TUNING.REBEL_DISSOLVE_STAB, 0, 100);
+      this._recalcAllCityInfluences(civ);
     }
   }
 
@@ -5401,6 +6576,7 @@ export class Simulation {
     this._setRelation(parent.id, nc.id, TUNING.REBEL_RELATION);
     this._recalcCiv(parent);
     this._recalcCiv(nc);
+    this._recalcAllCityInfluences(parent);
     this.agentStats.rebellions += 1;
     const lostCities = selected.length;
     const title = `봉기 — ${leaderName}의 시민군, ${target.name}에 새 나라 ${josa(nc.name, '을', '를')} 세우다`;
@@ -5458,17 +6634,21 @@ export class Simulation {
       if (hasRebel) continue;
       if (civ.cityCount < 2) continue;
       let target = null;
+      let targetScore = -Infinity;
       for (const cid of civ.cityIds) {
         const city = this.cities[cid];
         if (!city || !city.alive || city.ownerId !== civ.id) continue;
         if (city.unrest < TUNING.UNREST_THRESHOLD) continue;
+        // Exclave cities are harder to police and are prioritized as uprising flashpoints.
+        const score = city.unrest + (city.isExclave ? TUNING.REBEL_EXCLAVE_BONUS : 0);
         if (
           !target ||
-          city.unrest > target.unrest ||
-          (city.unrest === target.unrest &&
+          score > targetScore ||
+          (score === targetScore &&
             (city.pop > target.pop || (city.pop === target.pop && city.id < target.id)))
         ) {
           target = city;
+          targetScore = score;
         }
       }
       if (!target) continue;
@@ -5905,7 +7085,15 @@ export class Simulation {
       }
     }
     delta -= overPenalty * 0.2;
-    delta -= decline * 0.155;
+    delta -= decline * TUNING.DECLINE_PRESSURE;
+    let exclaveCities = 0;
+    for (let ci = 0; ci < civ.cityIds.length; ci += 1) {
+      const c = this.cities[civ.cityIds[ci]];
+      if (c && c.alive && c.ownerId === civ.id && c.isExclave) exclaveCities += 1;
+    }
+    if (exclaveCities > 0) {
+      delta -= Math.min(TUNING.STAB_EXCLAVE_CAP, exclaveCities * TUNING.STAB_EXCLAVE_PENALTY);
+    }
     // Hegemony unrest (L-02 guard): prevents one empire from monopolising population or land.
     let activePop = 0;
     let activeLand = 0;
@@ -6045,6 +7233,7 @@ export class Simulation {
       this._setRelation(civ.id, nc.id, -18);
     }
     this._recalcCiv(civ);
+    this._recalcAllCityInfluences(civ);
     this._contactDirty = true;
     this.agentStats.rebellions += 1; // legacy direct-independence path keeps the counter consistent
 

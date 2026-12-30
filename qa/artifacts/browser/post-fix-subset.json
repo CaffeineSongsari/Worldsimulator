@@ -1,0 +1,5759 @@
+{
+  "generatedAt": "2026-12-30T02:34:50.365Z",
+  "startedAt": "2026-12-30T02:28:56.004Z",
+  "durationSec": 354.4,
+  "env": {
+    "node": "v24.22.1",
+    "platform": "win32",
+    "chrome": "159.0.8154.113",
+    "headless": true,
+    "viewportBase": "1440x900",
+    "baseUrl": "http://127.0.0.1:50505/repo/",
+    "prefix": "/repo/",
+    "chromePath": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "snapshotHashes": {
+      "index.html": {
+        "bytes": 31861,
+        "sha1": "ee500e3917f788a5b605ed3c834c12ce96bf9bd5",
+        "mtime": "2026-12-29T23:58:45.115Z"
+      },
+      "css/style.css": {
+        "bytes": 112995,
+        "sha1": "25fa8740b61eafedf0c1b153655c4778d554c18b",
+        "mtime": "2026-12-29T13:52:11.253Z"
+      },
+      "js/app.js": {
+        "bytes": 61175,
+        "sha1": "be981c33c2f7b90ca7fcb33a30cb429113f5ff35",
+        "mtime": "2026-12-29T23:58:08.778Z"
+      },
+      "js/chart.js": {
+        "bytes": 42930,
+        "sha1": "da425aeb9ff5585d1fe036db35c4a35c6ed365e8",
+        "mtime": "2026-12-29T07:17:50.231Z"
+      },
+      "js/config.js": {
+        "bytes": 14876,
+        "sha1": "5162cdcb21e2a4ee68e7b00df0135b22244dab31",
+        "mtime": "2026-12-29T23:56:17.296Z"
+      },
+      "js/renderer.js": {
+        "bytes": 596206,
+        "sha1": "7dc971d033a7fdbf71e651ad4a17679bb457a70e",
+        "mtime": "2026-12-30T02:03:48.434Z"
+      },
+      "js/rng.js": {
+        "bytes": 3747,
+        "sha1": "d38e9e448df53f6dc803eb72f4ae33c46a0a111f",
+        "mtime": "2026-12-29T04:10:16.942Z"
+      },
+      "js/simulation.js": {
+        "bytes": 292664,
+        "sha1": "6cfa25ecb5cb044ece6e6828de437668228b2fd9",
+        "mtime": "2026-12-30T01:03:30.486Z"
+      },
+      "js/ui.js": {
+        "bytes": 107366,
+        "sha1": "99c80e2f51850c72ad61b9744cb14ac8f05fcf5d",
+        "mtime": "2026-12-29T23:58:23.983Z"
+      },
+      "js/world.js": {
+        "bytes": 66569,
+        "sha1": "47fa7949e287910b3cf2041a7647f09c2ffeb6d9",
+        "mtime": "2026-12-30T00:11:46.235Z"
+      },
+      "assets/favicon.svg": {
+        "bytes": 1350,
+        "sha1": "3abac74ca17496f415ef1ee3e8ee7bd6b3e067a5",
+        "mtime": "2026-12-29T03:55:07.086Z"
+      },
+      ".github/workflows/pages.yml": {
+        "bytes": 860,
+        "sha1": "af01dcec2138ef8b854f57485146ea29eb0ff09b",
+        "mtime": "2026-12-29T06:55:42.562Z"
+      },
+      ".nojekyll": {
+        "bytes": 0,
+        "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+        "mtime": "2026-12-29T03:55:07.087Z"
+      }
+    },
+    "productionChangedDuringRun": false,
+    "changedDuringRun": [],
+    "snapshotAnalysis": {
+      "startYear": 100,
+      "firstByType": {
+        "found": {
+          "year": 0,
+          "title": "베르단, 세상에 첫 도읍을 세우다",
+          "importance": 2
+        },
+        "city": {
+          "year": 2,
+          "title": "엘바렌, 로델을 세우다",
+          "importance": 1
+        },
+        "disaster": {
+          "year": 13,
+          "title": "재앙: 역병이 아스텔을 휩쓸다",
+          "importance": 2
+        },
+        "era": {
+          "year": 67,
+          "title": "엘바렌, 고대에 들어서다",
+          "importance": 2
+        },
+        "golden": {
+          "year": 136,
+          "title": "황금기, 코르반의 시대가 열리다",
+          "importance": 2
+        },
+        "war": {
+          "year": 169,
+          "title": "베르단, 엘리시움에 원정 함대를 보내다",
+          "importance": 2
+        },
+        "peace": {
+          "year": 186,
+          "title": "평화 — 베르단과 엘리시움, 전쟁을 끝내다",
+          "importance": 2
+        },
+        "conquest": {
+          "year": 315,
+          "title": "장군 카스피안의 제1군단, 벨카르 함락",
+          "importance": 2
+        },
+        "independence": {
+          "year": 317,
+          "title": "봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다",
+          "importance": 2
+        },
+        "collapse": {
+          "year": 377,
+          "title": "멸망 — 아스텔리아, 페르미온의 손에 스러지다",
+          "importance": 3
+        }
+      },
+      "milestones": {
+        "war": {
+          "year": 169,
+          "pairs": [
+            {
+              "a": 0,
+              "b": 5,
+              "years": 0,
+              "score": 0.88
+            }
+          ]
+        },
+        "collapse": {
+          "kind": "conquest",
+          "year": 377,
+          "eventYear": 377,
+          "civId": 8,
+          "name": "아스텔리아",
+          "diedYear": 377,
+          "cause": "정복",
+          "title": "멸망 — 아스텔리아, 페르미온의 손에 스러지다",
+          "text": "페르미온의 군대가 마지막 도읍 벨카르를 함락시켰다. 아스텔리아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "옥색",
+          "colorMain": "#57c5d8",
+          "preYear": 372,
+          "postYear": 382
+        },
+        "firstConquestCollapse": {
+          "kind": "conquest",
+          "year": 377,
+          "eventYear": 377,
+          "civId": 8,
+          "name": "아스텔리아",
+          "diedYear": 377,
+          "cause": "정복",
+          "title": "멸망 — 아스텔리아, 페르미온의 손에 스러지다",
+          "text": "페르미온의 군대가 마지막 도읍 벨카르를 함락시켰다. 아스텔리아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "옥색",
+          "colorMain": "#57c5d8",
+          "preYear": 374,
+          "postYear": 379
+        },
+        "multiWar": {
+          "year": 470,
+          "targetId": 10,
+          "targetName": "로한",
+          "wars": 2,
+          "nonWarId": 0,
+          "nonWarName": "베르단",
+          "pairs": 2
+        },
+        "firstAbsorbCollapse": {
+          "kind": "absorb",
+          "year": 591,
+          "eventYear": 591,
+          "civId": 9,
+          "name": "아케론",
+          "diedYear": 591,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 아케론, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 베르단이 유스틴·실라스·루멘을, 벨루니아가 카르단·세레스·이스칸을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            0,
+            4
+          ],
+          "heirs": [
+            {
+              "id": 0,
+              "name": "베르단",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 4,
+              "name": "벨루니아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "장미",
+              "colorMain": "#e1687f",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "자주",
+          "colorMain": "#c37bdc",
+          "preYear": 588,
+          "postYear": 593,
+          "laterDeadHeirs": [
+            {
+              "id": 0,
+              "name": "베르단",
+              "diedYear": 749
+            },
+            {
+              "id": 4,
+              "name": "벨루니아",
+              "diedYear": 629
+            }
+          ]
+        },
+        "firstSuccessorCollapse": {
+          "kind": "successor",
+          "year": 770,
+          "eventYear": 770,
+          "civId": 11,
+          "name": "미라벨",
+          "diedYear": 770,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 미라벨, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "미라벨의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 온판의 노르하임이 백성과 땅을 이어받았고, 하르에나 등지에는 이그니르가 새 깃발을 올렸다.",
+          "successorIds": [
+            16,
+            17
+          ],
+          "heirIds": [
+            16,
+            17
+          ],
+          "heirs": [
+            {
+              "id": 16,
+              "name": "노르하임",
+              "alive": true,
+              "predecessorId": 11,
+              "colorName": "모래",
+              "colorMain": "#de9f6e",
+              "isSuccessor": true,
+              "colorInherited": true
+            },
+            {
+              "id": 17,
+              "name": "이그니르",
+              "alive": true,
+              "predecessorId": 11,
+              "colorName": "레몬",
+              "colorMain": "#d9d070",
+              "isSuccessor": true,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "모래",
+          "colorMain": "#de9f6e",
+          "preYear": 767,
+          "postYear": 772
+        },
+        "firstMajorChartYear": 248
+      },
+      "checks": {},
+      "at1301": {
+        "year": 1301,
+        "events": 847,
+        "active": 11,
+        "totalCivs": 37,
+        "dead": 26,
+        "historyLen": 1302,
+        "imp3": 90,
+        "types": {
+          "found": 9,
+          "city": 417,
+          "disaster": 54,
+          "era": 58,
+          "golden": 76,
+          "war": 113,
+          "peace": 49,
+          "conquest": 29,
+          "independence": 16,
+          "collapse": 26
+        },
+        "exclaves": 56,
+        "oneTileCities": [
+          {
+            "id": 122,
+            "name": "잔젠",
+            "ownerId": 25,
+            "ownerName": "티탄디아",
+            "pop": 1133,
+            "influenceTarget": 72
+          }
+        ]
+      },
+      "initialCivs": 6,
+      "hashAbc": 482950588,
+      "eraFirstYear": {
+        "1": 100,
+        "3": 219,
+        "4": 329,
+        "5": 504,
+        "6": 763
+      },
+      "eraSamples": {
+        "1": {
+          "era": 1,
+          "year": 100,
+          "civId": 1,
+          "civName": "엘바렌",
+          "cityId": 1,
+          "cityName": "엘다르",
+          "x": 53,
+          "y": 24,
+          "pop": 1505
+        },
+        "3": {
+          "era": 3,
+          "year": 219,
+          "civId": 1,
+          "civName": "엘바렌",
+          "cityId": 1,
+          "cityName": "엘다르",
+          "x": 53,
+          "y": 24,
+          "pop": 6151
+        },
+        "4": {
+          "era": 4,
+          "year": 329,
+          "civId": 1,
+          "civName": "엘바렌",
+          "cityId": 1,
+          "cityName": "엘다르",
+          "x": 53,
+          "y": 24,
+          "pop": 10173
+        },
+        "5": {
+          "era": 5,
+          "year": 504,
+          "civId": 2,
+          "civName": "네레이아",
+          "cityId": 2,
+          "cityName": "피르가",
+          "x": 130,
+          "y": 94,
+          "pop": 13433
+        },
+        "6": {
+          "era": 6,
+          "year": 763,
+          "civId": 2,
+          "civName": "네레이아",
+          "cityId": 2,
+          "cityName": "피르가",
+          "x": 130,
+          "y": 94,
+          "pop": 15036
+        }
+      },
+      "multiHeirShowcases": {
+        "multiSuccessor": {
+          "seed": 70417,
+          "year": 770,
+          "postYear": 772,
+          "civId": 11,
+          "name": "미라벨",
+          "heirIds": [
+            16,
+            17
+          ],
+          "heirs": [
+            {
+              "id": 16,
+              "name": "노르하임"
+            },
+            {
+              "id": 17,
+              "name": "이그니르"
+            }
+          ],
+          "title": "멸망 — 미라벨, 혼란과 쇠퇴 끝에 스러지다",
+          "successorIds": [
+            16,
+            17
+          ]
+        },
+        "multiAbsorb": {
+          "seed": 70417,
+          "year": 591,
+          "postYear": 593,
+          "civId": 9,
+          "name": "아케론",
+          "heirIds": [
+            0,
+            4
+          ],
+          "heirs": [
+            {
+              "id": 0,
+              "name": "베르단"
+            },
+            {
+              "id": 4,
+              "name": "벨루니아"
+            }
+          ],
+          "title": "멸망 — 아케론, 이웃 나라들에 흡수되다",
+          "successorIds": []
+        }
+      },
+      "collapses": [
+        {
+          "kind": "conquest",
+          "year": 377,
+          "eventYear": 377,
+          "civId": 8,
+          "name": "아스텔리아",
+          "diedYear": 377,
+          "cause": "정복",
+          "title": "멸망 — 아스텔리아, 페르미온의 손에 스러지다",
+          "text": "페르미온의 군대가 마지막 도읍 벨카르를 함락시켰다. 아스텔리아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "옥색",
+          "colorMain": "#57c5d8",
+          "preYear": 374,
+          "postYear": 379
+        },
+        {
+          "kind": "absorb",
+          "year": 591,
+          "eventYear": 591,
+          "civId": 9,
+          "name": "아케론",
+          "diedYear": 591,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 아케론, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 베르단이 유스틴·실라스·루멘을, 벨루니아가 카르단·세레스·이스칸을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            0,
+            4
+          ],
+          "heirs": [
+            {
+              "id": 0,
+              "name": "베르단",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 4,
+              "name": "벨루니아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "장미",
+              "colorMain": "#e1687f",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "자주",
+          "colorMain": "#c37bdc",
+          "preYear": 588,
+          "postYear": 593,
+          "laterDeadHeirs": [
+            {
+              "id": 0,
+              "name": "베르단",
+              "diedYear": 749
+            },
+            {
+              "id": 4,
+              "name": "벨루니아",
+              "diedYear": 629
+            }
+          ]
+        },
+        {
+          "kind": "absorb",
+          "year": 629,
+          "eventYear": 629,
+          "civId": 4,
+          "name": "벨루니아",
+          "diedYear": 629,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 벨루니아, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 베르단이 티리온·카르가·메르사·큐리온·이스칸을, 엘바렌이 세레나·테르사·오르타·세레스를, 엘리시움이 벨로나·벨루스·도르멘·카일라·카르단을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            0,
+            1,
+            5
+          ],
+          "heirs": [
+            {
+              "id": 0,
+              "name": "베르단",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 1,
+              "name": "엘바렌",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "하늘",
+              "colorMain": "#67a9e8",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 5,
+              "name": "엘리시움",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "장미",
+          "colorMain": "#e1687f",
+          "preYear": 626,
+          "postYear": 631
+        },
+        {
+          "kind": "conquest",
+          "year": 743,
+          "eventYear": 743,
+          "civId": 14,
+          "name": "그라니아",
+          "diedYear": 743,
+          "cause": "정복",
+          "title": "멸망 — 그라니아, 베르단의 손에 스러지다",
+          "text": "베르단의 군대가 마지막 도읍 테르사를 함락시켰다. 그라니아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "황금",
+          "colorMain": "#e8b454",
+          "preYear": 740,
+          "postYear": 745
+        },
+        {
+          "kind": "absorb",
+          "year": 749,
+          "eventYear": 749,
+          "civId": 0,
+          "name": "베르단",
+          "diedYear": 749,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 베르단, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 엘바렌이 티리온·탈라사·티르스·실라스·이스칸을, 엘리시움이 카르가·하르단·텔라르·소렌·루멘을, 크로노스가 유스틴·노바라·오르빈·그라스·베르가를, 제피로스가 메르사·타르퀸·에르다·큐리온·오르펜을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            1,
+            5,
+            13,
+            15
+          ],
+          "heirs": [
+            {
+              "id": 1,
+              "name": "엘바렌",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "하늘",
+              "colorMain": "#67a9e8",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 5,
+              "name": "엘리시움",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 13,
+              "name": "크로노스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "동백",
+              "colorMain": "#cc7d8d",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 15,
+              "name": "제피로스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "황금",
+              "colorMain": "#e8b454",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "풀잎",
+          "colorMain": "#7bcf8b",
+          "preYear": 746,
+          "postYear": 751
+        },
+        {
+          "kind": "successor",
+          "year": 770,
+          "eventYear": 770,
+          "civId": 11,
+          "name": "미라벨",
+          "diedYear": 770,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 미라벨, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "미라벨의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 온판의 노르하임이 백성과 땅을 이어받았고, 하르에나 등지에는 이그니르가 새 깃발을 올렸다.",
+          "successorIds": [
+            16,
+            17
+          ],
+          "heirIds": [
+            16,
+            17
+          ],
+          "heirs": [
+            {
+              "id": 16,
+              "name": "노르하임",
+              "alive": true,
+              "predecessorId": 11,
+              "colorName": "모래",
+              "colorMain": "#de9f6e",
+              "isSuccessor": true,
+              "colorInherited": true
+            },
+            {
+              "id": 17,
+              "name": "이그니르",
+              "alive": true,
+              "predecessorId": 11,
+              "colorName": "레몬",
+              "colorMain": "#d9d070",
+              "isSuccessor": true,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "모래",
+          "colorMain": "#de9f6e",
+          "preYear": 767,
+          "postYear": 772
+        },
+        {
+          "kind": "successor",
+          "year": 781,
+          "eventYear": 781,
+          "civId": 5,
+          "name": "엘리시움",
+          "diedYear": 781,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 엘리시움, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "오랜 내란과 흉년 끝에 엘리시움의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 코르텐을 중심으로 티아라가 새 깃발을 올리고 땅과 사람들을 이어받았다.",
+          "successorIds": [
+            18
+          ],
+          "heirIds": [
+            18
+          ],
+          "heirs": [
+            {
+              "id": 18,
+              "name": "티아라",
+              "alive": true,
+              "predecessorId": 5,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": true,
+              "colorInherited": true
+            }
+          ],
+          "colorName": "연두",
+          "colorMain": "#b6cc63",
+          "preYear": 778,
+          "postYear": 783
+        },
+        {
+          "kind": "successor",
+          "year": 842,
+          "eventYear": 842,
+          "civId": 1,
+          "name": "엘바렌",
+          "diedYear": 842,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 엘바렌, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "오랜 내란과 흉년 끝에 엘바렌의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 엘다르를 중심으로 카이로스가 새 깃발을 올리고 땅과 사람들을 이어받았다.",
+          "successorIds": [
+            19
+          ],
+          "heirIds": [
+            19
+          ],
+          "heirs": [
+            {
+              "id": 19,
+              "name": "카이로스",
+              "alive": true,
+              "predecessorId": 1,
+              "colorName": "하늘",
+              "colorMain": "#67a9e8",
+              "isSuccessor": true,
+              "colorInherited": true
+            }
+          ],
+          "colorName": "하늘",
+          "colorMain": "#67a9e8",
+          "preYear": 839,
+          "postYear": 844
+        },
+        {
+          "kind": "absorb",
+          "year": 866,
+          "eventYear": 866,
+          "civId": 10,
+          "name": "로한",
+          "diedYear": 866,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 로한, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 네레이아가 노르단을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            2
+          ],
+          "heirs": [
+            {
+              "id": 2,
+              "name": "네레이아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "주황",
+              "colorMain": "#e89655",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "남보라",
+          "colorMain": "#8b84e8",
+          "preYear": 863,
+          "postYear": 868
+        },
+        {
+          "kind": "conquest",
+          "year": 871,
+          "eventYear": 871,
+          "civId": 16,
+          "name": "노르하임",
+          "diedYear": 871,
+          "cause": "정복",
+          "title": "멸망 — 노르하임, 코르반의 손에 스러지다",
+          "text": "코르반의 군대가 마지막 도읍 아스리르를 함락시켰다. 노르하임의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "모래",
+          "colorMain": "#de9f6e",
+          "preYear": 868,
+          "postYear": 873
+        },
+        {
+          "kind": "conquest",
+          "year": 924,
+          "eventYear": 924,
+          "civId": 20,
+          "name": "아르카디아",
+          "diedYear": 924,
+          "cause": "정복",
+          "title": "멸망 — 아르카디아, 네레이아의 손에 스러지다",
+          "text": "네레이아의 군대가 마지막 도읍 사르렌을 함락시켰다. 아르카디아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "남보라",
+          "colorMain": "#8b84e8",
+          "preYear": 921,
+          "postYear": 926
+        },
+        {
+          "kind": "conquest",
+          "year": 931,
+          "eventYear": 931,
+          "civId": 21,
+          "name": "아틀라나",
+          "diedYear": 931,
+          "cause": "정복",
+          "title": "멸망 — 아틀라나, 제피로스의 손에 스러지다",
+          "text": "제피로스의 군대가 마지막 도읍 오르빈을 함락시켰다. 아틀라나의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "모래",
+          "colorMain": "#de9f6e",
+          "preYear": 928,
+          "postYear": 933
+        },
+        {
+          "kind": "successor",
+          "year": 944,
+          "eventYear": 944,
+          "civId": 18,
+          "name": "티아라",
+          "diedYear": 944,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 티아라, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "오랜 내란과 흉년 끝에 티아라의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 벨루스를 중심으로 솔바리아가 새 깃발을 올리고 땅과 사람들을 이어받았다.",
+          "successorIds": [
+            24
+          ],
+          "heirIds": [
+            24
+          ],
+          "heirs": [
+            {
+              "id": 24,
+              "name": "솔바리아",
+              "alive": true,
+              "predecessorId": 18,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": true,
+              "colorInherited": true
+            }
+          ],
+          "colorName": "연두",
+          "colorMain": "#b6cc63",
+          "preYear": 941,
+          "postYear": 946
+        },
+        {
+          "kind": "absorb",
+          "year": 959,
+          "eventYear": 959,
+          "civId": 19,
+          "name": "카이로스",
+          "diedYear": 959,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 카이로스, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 크로노스가 유스틴·로델·세레나·솔렌·이르시·실라스·티리온·에르곤을, 제피로스가 티르스·발렌·세이렌·페르가·탈라사·세레스·루세나·타르퀸을, 솔바리아가 오르타·엘다르·판타르·탄다르·아르곤·노바스·이스칸을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            13,
+            15,
+            24
+          ],
+          "heirs": [
+            {
+              "id": 13,
+              "name": "크로노스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "동백",
+              "colorMain": "#cc7d8d",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 15,
+              "name": "제피로스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "황금",
+              "colorMain": "#e8b454",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 24,
+              "name": "솔바리아",
+              "alive": true,
+              "predecessorId": 18,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "하늘",
+          "colorMain": "#67a9e8",
+          "preYear": 956,
+          "postYear": 961
+        },
+        {
+          "kind": "conquest",
+          "year": 963,
+          "eventYear": 963,
+          "civId": 22,
+          "name": "바하르",
+          "diedYear": 963,
+          "cause": "정복",
+          "title": "멸망 — 바하르, 페르미온의 손에 스러지다",
+          "text": "페르미온의 군대가 마지막 도읍 사르렌을 함락시켰다. 바하르의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "자주",
+          "colorMain": "#c37bdc",
+          "preYear": 960,
+          "postYear": 965
+        },
+        {
+          "kind": "conquest",
+          "year": 1006,
+          "eventYear": 1006,
+          "civId": 23,
+          "name": "칼리반",
+          "diedYear": 1006,
+          "cause": "정복",
+          "title": "멸망 — 칼리반, 제피로스의 손에 스러지다",
+          "text": "제피로스의 군대가 마지막 도읍 하르단을 함락시켰다. 칼리반의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "장미",
+          "colorMain": "#e1687f",
+          "preYear": 1003,
+          "postYear": 1008
+        },
+        {
+          "kind": "conquest",
+          "year": 1026,
+          "eventYear": 1026,
+          "civId": 17,
+          "name": "이그니르",
+          "diedYear": 1026,
+          "cause": "정복",
+          "title": "멸망 — 이그니르, 코르반의 손에 스러지다",
+          "text": "코르반의 군대가 마지막 도읍 하르에나를 함락시켰다. 이그니르의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "레몬",
+          "colorMain": "#d9d070",
+          "preYear": 1023,
+          "postYear": 1028
+        },
+        {
+          "kind": "absorb",
+          "year": 1062,
+          "eventYear": 1062,
+          "civId": 13,
+          "name": "크로노스",
+          "diedYear": 1062,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 크로노스, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 제피로스가 그라스·노바라·에르곤·유스틴·티리온·베르가·카이선을, 솔바리아가 이르시·솔렌·실라스를, 티탄디아가 로델·가니아·엘리온·휘르카·델폰·가르스·만솔을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            15,
+            24,
+            25
+          ],
+          "heirs": [
+            {
+              "id": 15,
+              "name": "제피로스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "황금",
+              "colorMain": "#e8b454",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 24,
+              "name": "솔바리아",
+              "alive": true,
+              "predecessorId": 18,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 25,
+              "name": "티탄디아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "모래",
+              "colorMain": "#de9f6e",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "동백",
+          "colorMain": "#cc7d8d",
+          "preYear": 1059,
+          "postYear": 1064
+        },
+        {
+          "kind": "successor",
+          "year": 1087,
+          "eventYear": 1087,
+          "civId": 24,
+          "name": "솔바리아",
+          "diedYear": 1087,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 솔바리아, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "솔바리아의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 벨루스의 실바니아가 백성과 땅을 이어받았고, 아르곤 등지에는 테오란이 새 깃발을 올렸다.",
+          "successorIds": [
+            29,
+            30
+          ],
+          "heirIds": [
+            29,
+            30
+          ],
+          "heirs": [
+            {
+              "id": 29,
+              "name": "실바니아",
+              "alive": true,
+              "predecessorId": 24,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": true,
+              "colorInherited": true
+            },
+            {
+              "id": 30,
+              "name": "테오란",
+              "alive": true,
+              "predecessorId": 24,
+              "colorName": "남보라",
+              "colorMain": "#8b84e8",
+              "isSuccessor": true,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "연두",
+          "colorMain": "#b6cc63",
+          "preYear": 1084,
+          "postYear": 1089
+        },
+        {
+          "kind": "conquest",
+          "year": 1106,
+          "eventYear": 1106,
+          "civId": 27,
+          "name": "세라피아",
+          "diedYear": 1106,
+          "cause": "정복",
+          "title": "멸망 — 세라피아, 코르반의 손에 스러지다",
+          "text": "코르반의 군대가 마지막 도읍 델리르를 함락시켰다. 세라피아의 이름은 이제 연대기 속에만 남는다.",
+          "successorIds": [],
+          "heirIds": [],
+          "heirs": [],
+          "colorName": "하늘",
+          "colorMain": "#67a9e8",
+          "preYear": 1103,
+          "postYear": 1108
+        },
+        {
+          "kind": "absorb",
+          "year": 1109,
+          "eventYear": 1109,
+          "civId": 2,
+          "name": "네레이아",
+          "diedYear": 1109,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 네레이아, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 페르미온이 세리온·카르멘·보르가·로렌·코르니를, 실베른이 베르첸·피르가·소르마·에리카·율리안을, 오로라가 하르비·미르타·발토르·카르사·미르겐을 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            6,
+            28,
+            31
+          ],
+          "heirs": [
+            {
+              "id": 6,
+              "name": "페르미온",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "청록",
+              "colorMain": "#54b7a9",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 28,
+              "name": "실베른",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "자주",
+              "colorMain": "#c37bdc",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 31,
+              "name": "오로라",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "장미",
+              "colorMain": "#e1687f",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "주황",
+          "colorMain": "#e89655",
+          "preYear": 1106,
+          "postYear": 1111
+        },
+        {
+          "kind": "successor",
+          "year": 1122,
+          "eventYear": 1122,
+          "civId": 29,
+          "name": "실바니아",
+          "diedYear": 1122,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 실바니아, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "실바니아의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 엘다르의 타라세나가 백성과 땅을 이어받았고, 실라스 등지에는 드라코니스가 새 깃발을 올렸다.",
+          "successorIds": [
+            32,
+            33
+          ],
+          "heirIds": [
+            32,
+            33
+          ],
+          "heirs": [
+            {
+              "id": 32,
+              "name": "타라세나",
+              "alive": true,
+              "predecessorId": 29,
+              "colorName": "연두",
+              "colorMain": "#b6cc63",
+              "isSuccessor": true,
+              "colorInherited": true
+            },
+            {
+              "id": 33,
+              "name": "드라코니스",
+              "alive": true,
+              "predecessorId": 29,
+              "colorName": "레몬",
+              "colorMain": "#d9d070",
+              "isSuccessor": true,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "연두",
+          "colorMain": "#b6cc63",
+          "preYear": 1119,
+          "postYear": 1124
+        },
+        {
+          "kind": "absorb",
+          "year": 1173,
+          "eventYear": 1173,
+          "civId": 32,
+          "name": "타라세나",
+          "diedYear": 1173,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 타라세나, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃 나라들이 혼란을 틈타 도시들을 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 제피로스가 카르단·엘다르 등 6개 도시를, 티탄디아가 판타르·코르텐 등 5개 도시를, 소르젠이 카일라·벨루스 등 5개 도시를, 테오란이 솔렌·텔라스 등 5개 도시를, 드라코니스가 루멘·베르난 등 5개 도시를 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            15,
+            25,
+            26,
+            30,
+            33
+          ],
+          "heirs": [
+            {
+              "id": 15,
+              "name": "제피로스",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "황금",
+              "colorMain": "#e8b454",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 25,
+              "name": "티탄디아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "모래",
+              "colorMain": "#de9f6e",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 26,
+              "name": "소르젠",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "주홍",
+              "colorMain": "#e46b5c",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 30,
+              "name": "테오란",
+              "alive": true,
+              "predecessorId": 24,
+              "colorName": "남보라",
+              "colorMain": "#8b84e8",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 33,
+              "name": "드라코니스",
+              "alive": true,
+              "predecessorId": 29,
+              "colorName": "레몬",
+              "colorMain": "#d9d070",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "연두",
+          "colorMain": "#b6cc63",
+          "preYear": 1170,
+          "postYear": 1175
+        },
+        {
+          "kind": "successor",
+          "year": 1197,
+          "eventYear": 1197,
+          "civId": 15,
+          "name": "제피로스",
+          "diedYear": 1197,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 제피로스, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "제피로스의 중앙 권력이 무너지자 옛 영토는 여러 후계 국가로 나뉘었다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 테르사의 카르타엔이 백성과 땅을 이어받았고, 이르첸 등지에는 미르젠이 새 깃발을 올렸다.",
+          "successorIds": [
+            34,
+            35
+          ],
+          "heirIds": [
+            34,
+            35
+          ],
+          "heirs": [
+            {
+              "id": 34,
+              "name": "카르타엔",
+              "alive": true,
+              "predecessorId": 15,
+              "colorName": "황금",
+              "colorMain": "#e8b454",
+              "isSuccessor": true,
+              "colorInherited": true
+            },
+            {
+              "id": 35,
+              "name": "미르젠",
+              "alive": true,
+              "predecessorId": 15,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": true,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "황금",
+          "colorMain": "#e8b454",
+          "preYear": 1194,
+          "postYear": 1199
+        },
+        {
+          "kind": "successor",
+          "year": 1238,
+          "eventYear": 1238,
+          "civId": 3,
+          "name": "코르반",
+          "diedYear": 1238,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 코르반, 혼란과 쇠퇴 끝에 스러지다",
+          "text": "오랜 내란과 흉년 끝에 코르반의 중앙 권력이 무너졌다. 그러나 도시와 백성은 사라지지 않았다. 옛 도읍 아스텔을 중심으로 벨페곤이 새 깃발을 올리고 땅과 사람들을 이어받았다.",
+          "successorIds": [
+            36
+          ],
+          "heirIds": [
+            36
+          ],
+          "heirs": [
+            {
+              "id": 36,
+              "name": "벨페곤",
+              "alive": true,
+              "predecessorId": 3,
+              "colorName": "연분홍",
+              "colorMain": "#e68cb1",
+              "isSuccessor": true,
+              "colorInherited": true
+            }
+          ],
+          "colorName": "연분홍",
+          "colorMain": "#e68cb1",
+          "preYear": 1235,
+          "postYear": 1240
+        },
+        {
+          "kind": "absorb",
+          "year": 1300,
+          "eventYear": 1300,
+          "civId": 34,
+          "name": "카르타엔",
+          "diedYear": 1300,
+          "cause": "내란과 쇠퇴",
+          "title": "멸망 — 카르타엔, 이웃 나라들에 흡수되다",
+          "text": "중앙 권력이 무너지자 이웃들이 도시를 나누어 흡수했다. 그러나 도시와 백성은 사라지지 않았다. 페르미온이 세레스·하르단 등 5개 도시를, 티탄디아가 루세나·노바라 등 5개 도시를, 소르젠이 카르가·엘다르 등 5개 도시를, 테오란이 에르곤·발렌 등 5개 도시를, 드라코니스가 유스틴·테르사 등 5개 도시를, 미르젠이 바온타·탈라사 등 4개 도시를 이어받았다.",
+          "successorIds": [],
+          "heirIds": [
+            6,
+            25,
+            26,
+            30,
+            33,
+            35
+          ],
+          "heirs": [
+            {
+              "id": 6,
+              "name": "페르미온",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "청록",
+              "colorMain": "#54b7a9",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 25,
+              "name": "티탄디아",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "모래",
+              "colorMain": "#de9f6e",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 26,
+              "name": "소르젠",
+              "alive": true,
+              "predecessorId": null,
+              "colorName": "주홍",
+              "colorMain": "#e46b5c",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 30,
+              "name": "테오란",
+              "alive": true,
+              "predecessorId": 24,
+              "colorName": "남보라",
+              "colorMain": "#8b84e8",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 33,
+              "name": "드라코니스",
+              "alive": true,
+              "predecessorId": 29,
+              "colorName": "레몬",
+              "colorMain": "#d9d070",
+              "isSuccessor": false,
+              "colorInherited": false
+            },
+            {
+              "id": 35,
+              "name": "미르젠",
+              "alive": true,
+              "predecessorId": 15,
+              "colorName": "풀잎",
+              "colorMain": "#7bcf8b",
+              "isSuccessor": false,
+              "colorInherited": false
+            }
+          ],
+          "colorName": "황금",
+          "colorMain": "#e8b454",
+          "preYear": 1297,
+          "postYear": 1302
+        }
+      ],
+      "archetypes": {
+        "classic": {
+          "key": "classic",
+          "name": "네 대륙의 세계",
+          "desc": "중앙의 큰 대륙과 서쪽·북동·남동의 대륙이 바다로 나뉜 고전적인 세계.",
+          "land": 7255,
+          "ratio": 0.4152,
+          "terrainHash": "b4b05cf7",
+          "landHash": "c071e19c"
+        },
+        "pangaea": {
+          "key": "pangaea",
+          "name": "초대륙의 세계",
+          "desc": "거대한 초대륙이 세계를 지배하고, 먼 바다 건너 작은 대륙들이 떠 있는 세계.",
+          "land": 7315,
+          "ratio": 0.4187,
+          "terrainHash": "f0e8dc32",
+          "landHash": "863e48b4"
+        },
+        "archipelago": {
+          "key": "archipelago",
+          "name": "군도의 세계",
+          "desc": "크고 작은 섬들이 바다를 가로질러 흩어져 항해와 해상 교역이 중요한 세계.",
+          "land": 6820,
+          "ratio": 0.3903,
+          "terrainHash": "d0cf0499",
+          "landHash": "195d6477"
+        },
+        "twin": {
+          "key": "twin",
+          "name": "쌍둥이 대륙의 세계",
+          "desc": "두 개의 거대한 대륙이 중앙 바다를 사이에 두고 마주 보는 세계.",
+          "land": 7169,
+          "ratio": 0.4103,
+          "terrainHash": "b75c2af7",
+          "landHash": "27e6cd2c"
+        },
+        "fractured": {
+          "key": "fractured",
+          "name": "분열된 세계",
+          "desc": "네 갈래 대륙이 중앙의 내해를 둘러싸고 조각조각 맞물린 세계.",
+          "land": 7441,
+          "ratio": 0.4259,
+          "terrainHash": "f5020fa7",
+          "landHash": "7178f5ac"
+        }
+      },
+      "multiSiegeScene": {
+        "year": 573,
+        "armies": [
+          {
+            "id": 6,
+            "name": "제2군단",
+            "state": "sieging"
+          },
+          {
+            "id": 7,
+            "name": "제1군단",
+            "state": "sieging"
+          }
+        ],
+        "battles": [
+          {
+            "id": 6,
+            "armyId": 6,
+            "cityId": 95,
+            "cityName": "솔비아",
+            "progress": 0.8159441438903117
+          },
+          {
+            "id": 7,
+            "armyId": 7,
+            "cityId": 91,
+            "cityName": "베르가",
+            "progress": 0
+          }
+        ],
+        "cityId": 95,
+        "cityName": "솔비아",
+        "x": 153,
+        "y": 26
+      },
+      "territory": {
+        "firstExclave": {
+          "year": 263,
+          "cityId": 61,
+          "cityName": "카르멘",
+          "ownerId": 2,
+          "ownerName": "네레이아",
+          "capitalCityId": 2,
+          "tiles": 14,
+          "unrest": 40,
+          "reasons": [
+            "월경지 — 통제 어려움 +15",
+            "수도와 단절 +14",
+            "기본 불만 +8",
+            "수도에서 멂 +8"
+          ],
+          "reason": "월경지 — 통제 어려움 +15"
+        },
+        "exclaveRebel": {
+          "year": 340,
+          "cohortId": 317,
+          "leaderName": "자파르",
+          "count": 175,
+          "state": "travel",
+          "parentCivId": 4,
+          "parentCivName": "벨루니아",
+          "targetCityId": 66,
+          "targetCityName": "세레스",
+          "targetOwnerId": 4,
+          "targetOwnerName": "벨루니아",
+          "targetTiles": 15,
+          "targetUnrest": 45,
+          "targetReasons": [
+            "월경지 — 통제 어려움 +15",
+            "수도와 단절 +14",
+            "전쟁 피로 +12",
+            "기본 불만 +8"
+          ],
+          "x": 116.93366564136686,
+          "y": 46.627850559095975,
+          "revolt": {
+            "year": 342,
+            "eventId": 237,
+            "title": "봉기 — 자파르의 시민군, 세레스에 새 나라 아케론을 세우다",
+            "text": "자파르가 이끄는 시민군이 세레스를 점령하고 새 나라 아케론을 세웠다. 벨루니아는 한 도시를 잃고 흔들렸다.",
+            "newCivId": 9,
+            "newCivName": "아케론",
+            "founderLeader": "자파르",
+            "targetOwnerAfter": "아케론",
+            "targetIsExclaveAfter": false,
+            "targetIsCapitalAfter": true
+          }
+        },
+        "siege": {
+          "cityId": 45,
+          "cityName": "벨카르",
+          "defenderCivId": 6,
+          "defenderCivName": "페르미온",
+          "attackerCivId": 3,
+          "attackerCivName": "코르반",
+          "startYear": 310,
+          "samples": [
+            {
+              "year": 310,
+              "tiles": 13
+            },
+            {
+              "year": 311,
+              "tiles": 11
+            },
+            {
+              "year": 312,
+              "tiles": 10
+            },
+            {
+              "year": 313,
+              "tiles": 9
+            },
+            {
+              "year": 314,
+              "tiles": 8
+            },
+            {
+              "year": 315,
+              "tiles": 8
+            }
+          ],
+          "endYear": 315,
+          "tilesAtEnd": 8,
+          "ownerAfterId": 3,
+          "ownerAfterName": "코르반",
+          "capturedYear": 315,
+          "captureYear": 315,
+          "wasCaptured": true,
+          "shrinkTotal": 5
+        }
+      },
+      "agent": {
+        "start": {
+          "year": 100,
+          "buildings": 75,
+          "roads": 17,
+          "cohorts": 7,
+          "armies": 0,
+          "buildingStatus": {
+            "active": 75
+          },
+          "roadStatus": {
+            "active": 17
+          },
+          "cohortKinds": {
+            "merchant": 7
+          },
+          "stats": {
+            "buildingsCompleted": 46,
+            "buildingsDamaged": 5,
+            "buildingsRepaired": 5,
+            "roadsCompleted": 17,
+            "caravanTrips": 127,
+            "campaigns": 0,
+            "campaignsWon": 0,
+            "campaignsLost": 0,
+            "citiesStormed": 0,
+            "rebellions": 0
+          }
+        },
+        "seenEvents": 847,
+        "firstBuilding": {
+          "year": 104,
+          "id": 77,
+          "type": "market",
+          "name": "시장",
+          "cityId": 23,
+          "cityName": "아젠",
+          "civId": 5,
+          "civName": "엘리시움",
+          "x": 79.5,
+          "y": 45.5,
+          "tx": 79,
+          "ty": 45,
+          "status": "building",
+          "progress": 0.34,
+          "hp": 0,
+          "yearsTotal": 3,
+          "builtYear": null,
+          "eraStyle": 1,
+          "isRepair": false
+        },
+        "firstRepair": {
+          "year": 107,
+          "id": 76,
+          "type": "housing",
+          "name": "주거지",
+          "cityId": 23,
+          "cityName": "아젠",
+          "civId": 5,
+          "civName": "엘리시움",
+          "x": 78.5,
+          "y": 48.5,
+          "tx": 78,
+          "ty": 48,
+          "status": "building",
+          "progress": 0.37400000000000005,
+          "hp": 15,
+          "yearsTotal": 3,
+          "builtYear": 104,
+          "eraStyle": 1,
+          "isRepair": true
+        },
+        "firstDamaged": {
+          "year": 315,
+          "id": 184,
+          "type": "market",
+          "name": "시장",
+          "cityId": 45,
+          "cityName": "벨카르",
+          "civId": 3,
+          "civName": "코르반",
+          "x": 122.5,
+          "y": 21.5,
+          "tx": 122,
+          "ty": 21,
+          "status": "damaged",
+          "progress": 0,
+          "hp": 55,
+          "yearsTotal": 3,
+          "builtYear": 195,
+          "eraStyle": 1,
+          "isRepair": false
+        },
+        "firstRuin": {
+          "year": 105,
+          "id": 76,
+          "type": "housing",
+          "name": "주거지",
+          "cityId": 23,
+          "cityName": "아젠",
+          "civId": 5,
+          "civName": "엘리시움",
+          "x": 78.5,
+          "y": 48.5,
+          "tx": 78,
+          "ty": 48,
+          "status": "ruined",
+          "progress": 0,
+          "hp": 15,
+          "yearsTotal": 3,
+          "builtYear": 104,
+          "eraStyle": 1,
+          "isRepair": false
+        },
+        "firstRoadBuilding": {
+          "year": 104,
+          "id": 18,
+          "civId": 5,
+          "civName": "엘리시움",
+          "fromCityId": 12,
+          "toCityId": 23,
+          "fromName": "베르난",
+          "toName": "아젠",
+          "ax": 81.5,
+          "ay": 49.5,
+          "bx": 77.5,
+          "by": 46.5,
+          "length": 5,
+          "status": "building",
+          "progress": 0.4,
+          "builtYear": null
+        },
+        "firstRoadDone": {
+          "year": 106,
+          "id": 18,
+          "civId": 5,
+          "civName": "엘리시움",
+          "fromCityId": 12,
+          "toCityId": 23,
+          "fromName": "베르난",
+          "toName": "아젠",
+          "ax": 81.5,
+          "ay": 49.5,
+          "bx": 77.5,
+          "by": 46.5,
+          "length": 5,
+          "status": "active",
+          "progress": 1,
+          "builtYear": 106
+        },
+        "firstClickableBuilding": {
+          "year": 155,
+          "id": 140,
+          "type": "workshop",
+          "name": "작업장",
+          "cityId": 15,
+          "cityName": "발토르",
+          "civId": 2,
+          "civName": "네레이아",
+          "x": 126.5,
+          "y": 87.5,
+          "tx": 126,
+          "ty": 87,
+          "status": "building",
+          "progress": 0.42500000000000004,
+          "hp": 0,
+          "yearsTotal": 3,
+          "builtYear": null,
+          "eraStyle": 2,
+          "isRepair": false,
+          "builders": 1
+        },
+        "firstClickableRoad": {
+          "year": 152,
+          "id": 29,
+          "civId": 1,
+          "civName": "엘바렌",
+          "fromCityId": 1,
+          "toCityId": 36,
+          "fromName": "엘다르",
+          "toName": "이르시",
+          "ax": 53.5,
+          "ay": 24.5,
+          "bx": 59.5,
+          "by": 20.5,
+          "length": 7.211102550927979,
+          "status": "building",
+          "progress": 0.45999999999999996,
+          "builtYear": null,
+          "mx": 56.5,
+          "my": 22.5,
+          "builders": 1
+        },
+        "clickableRepairCase": {
+          "year": 318,
+          "id": 186,
+          "type": "academy",
+          "name": "학당",
+          "cityId": 45,
+          "cityName": "벨카르",
+          "civId": 8,
+          "civName": "아스텔리아",
+          "x": 123.5,
+          "y": 23.5,
+          "tx": 123,
+          "ty": 23,
+          "status": "damaged",
+          "progress": 0,
+          "hp": 55,
+          "yearsTotal": 3,
+          "builtYear": 198,
+          "eraStyle": 1,
+          "isRepair": false,
+          "damagedYear": 318,
+          "repairYear": 319,
+          "progressAtRepair": 0.42500000000000004
+        },
+        "firstArmy": {
+          "year": 308,
+          "id": 1,
+          "civId": 3,
+          "civName": "코르반",
+          "name": "제1군단",
+          "leaderName": "카스피안",
+          "targetCivId": 6,
+          "targetCivName": "페르미온",
+          "targetCityId": 45,
+          "targetCityName": "벨카르",
+          "homeCityId": 41,
+          "homeCityName": "아르넬",
+          "strength": 219,
+          "initialStrength": 219,
+          "morale": 0.8593725012391805,
+          "state": "marching",
+          "x": 124.1066887352344,
+          "y": 23.5,
+          "createdYear": 308,
+          "pathLen": 7,
+          "battleId": null
+        },
+        "firstArmyReturning": {
+          "year": 315,
+          "id": 1,
+          "x": 121.5,
+          "y": 23.5,
+          "strength": 164
+        },
+        "firstArmyGone": {
+          "year": 318,
+          "id": 1
+        },
+        "firstSiege": {
+          "year": 310,
+          "battleId": 1,
+          "armyId": 1,
+          "cityId": 45,
+          "cityName": "벨카르",
+          "attackerCivId": 3,
+          "defenderCivId": 6,
+          "progress": 0,
+          "underSiege": {
+            "attackerCivId": 3,
+            "armyId": 1,
+            "leaderName": "카스피안",
+            "progress": 0
+          },
+          "leaderName": "카스피안",
+          "armyName": "제1군단",
+          "armyStrength": 219,
+          "x": 121.5,
+          "y": 23.5
+        },
+        "firstCapture": {
+          "year": 315,
+          "cityId": 45,
+          "cityName": "벨카르",
+          "x": 121,
+          "y": 23,
+          "ownerId": 3,
+          "ownerName": "코르반",
+          "prevOwnerId": 6,
+          "prevOwnerName": "페르미온",
+          "capturedYear": 315,
+          "event": {
+            "title": "장군 카스피안의 제1군단, 벨카르 함락",
+            "text": "코르반의 장군 카스피안이 이끄는 제1군단이 페르미온의 벨카르를 함락시켰다. 도시에는 코르반의 깃발이 내걸렸다."
+          }
+        },
+        "firstRebel": {
+          "year": 315,
+          "id": 285,
+          "leaderName": "루카스",
+          "count": 170,
+          "label": "반란 민병대",
+          "state": "travel",
+          "x": 122.06731332367787,
+          "y": 21.35376869281624,
+          "civId": 3,
+          "civName": "코르반",
+          "targetCityId": 45,
+          "targetCityName": "벨카르",
+          "targetUnrest": 46,
+          "targetX": 121,
+          "targetY": 23
+        },
+        "firstRebelEvent": {
+          "year": 317,
+          "title": "봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다",
+          "text": "루카스가 이끄는 시민군이 벨카르를 점령하고 새 나라 아스텔리아를 세웠다. 코르반은 한 도시를 잃고 흔들렸다.",
+          "civId": 3,
+          "cityId": 45,
+          "newCivId": 8,
+          "newCivName": "아스텔리아",
+          "founderLeader": "루카스",
+          "involved": [
+            3,
+            8
+          ]
+        }
+      },
+      "firstMajorChartYear": 248
+    }
+  },
+  "totals": {
+    "total": 15,
+    "passed": 15,
+    "failed": 0,
+    "fatal": false
+  },
+  "fatal": null,
+  "metrics": {
+    "spaceShortcut": {
+      "scenario1": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 105,
+          "speedClicks": 1
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 106,
+          "speedClicks": 1
+        }
+      },
+      "scenario2": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 116
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 70417,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 0,
+          "year": 116
+        },
+        "focusAfterClose": "btn-help"
+      },
+      "scenario3": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 611395,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 106
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 611395,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 106
+        },
+        "seedBefore": 611395,
+        "previousSeed": 70417
+      },
+      "keyboardFocus": {
+        "beforeSpace": {
+          "focus": "world-canvas",
+          "playing": true,
+          "speed": 4,
+          "seed": 611395,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 108
+        },
+        "afterSpace": {
+          "focus": "world-canvas",
+          "playing": false,
+          "speed": 4,
+          "seed": 611395,
+          "busy": false,
+          "helpHidden": true,
+          "modalOpen": false,
+          "loadingHidden": true,
+          "toasts": 1,
+          "year": 108
+        }
+      },
+      "keyboardFocusWorks": true
+    },
+    "liveActors": {
+      "living01": {
+        "construction": {
+          "year": 155,
+          "building": "작업장#140",
+          "city": "발토르",
+          "activeCount": 129,
+          "buildingCount": 14,
+          "progressPct": 0.43,
+          "status": "공사 중",
+          "rows": [
+            "종류=작업장",
+            "현재 효과=효과 없음",
+            "위치=(126, 87)",
+            "내구도=0 / 100",
+            "완공 연도=미완공",
+            "공사 연수=3년",
+            "시대 양식=고전"
+          ],
+          "progressAfterTick": 0.85,
+          "focusButton": {
+            "camAway": {
+              "x": 84,
+              "y": 52
+            },
+            "camBack": {
+              "x": 127,
+              "y": 88
+            },
+            "level": 2
+          },
+          "civButton": {
+            "civ": "네레이아",
+            "status": "생존"
+          }
+        },
+        "constructionFirstSite": {
+          "year": 104,
+          "id": 77,
+          "name": "시장",
+          "city": "아젠",
+          "progress": 0.34,
+          "inVisibleEntities": true,
+          "builderInVisibleEntities": true,
+          "centerHit": {
+            "kind": "building",
+            "id": 77
+          },
+          "builder": {
+            "id": 76,
+            "state": "working",
+            "dist": 0
+          },
+          "pageX": 702,
+          "pageY": 385.2,
+          "tooltip": {
+            "title": "아젠의 시장",
+            "badge": "건물",
+            "status": "공사 중",
+            "hidden": false
+          },
+          "clickSelected": {
+            "kind": "building",
+            "id": 77,
+            "title": "관찰 대상"
+          }
+        },
+        "active": {
+          "id": 46,
+          "name": "발토르의 주거지",
+          "status": "활성",
+          "rows": [
+            "종류=주거지",
+            "현재 효과=수용력 +6%",
+            "위치=(127, 92)"
+          ],
+          "overviewButton": true
+        },
+        "damaged": {
+          "year": 318,
+          "building": "학당#186",
+          "city": "벨카르",
+          "hp": 55,
+          "status": "손상",
+          "rows": [
+            "종류=학당",
+            "현재 효과=기술 +9% · 불만 -3 × 50%",
+            "위치=(123, 23)",
+            "내구도=55 / 100",
+            "완공 연도=198년",
+            "공사 연수=3년",
+            "시대 양식=고대"
+          ]
+        },
+        "repair": {
+          "year": 319,
+          "status": "복구 공사 중",
+          "progress": 0.43,
+          "repairedStat": 12,
+          "doneYear": 321
+        },
+        "ruined": {
+          "year": 105,
+          "building": "주거지#76",
+          "city": "아젠",
+          "hp": 15,
+          "status": "폐허"
+        },
+        "toolPriority": {
+          "selectedEntity": null,
+          "providenceDelta": -18,
+          "event": "축복 — 코르반의 땅에 풍요가 내리다"
+        }
+      },
+      "living02": {
+        "merchant": {
+          "year": 103,
+          "id": 10,
+          "cargo": "곡물",
+          "title": "상인 대상 — 곡물",
+          "status": "이동 중",
+          "rows": [
+            "실은 짐=곡물",
+            "인원=10명",
+            "출발 도시=로델",
+            "목적지=엘다르",
+            "왕복 횟수=31회",
+            "속도=2.4타일/년"
+          ]
+        },
+        "trips": {
+          "before": 133,
+          "after": 139,
+          "years": 2
+        },
+        "activeRoad": {
+          "id": 1,
+          "title": "엘다르–로델 도로",
+          "status": "활성",
+          "rows": {
+            "구간": "엘다르 ↔ 로델",
+            "길이": "5.7타일",
+            "상태": "활성",
+            "공사 연수": "3년",
+            "개통 연도": "4년",
+            "효과": "성장 +4% · 연구/문화 +6% · 교역 · 행군 +70%"
+          }
+        },
+        "roadConstruction": {
+          "year": 152,
+          "id": 29,
+          "status": "공사 중",
+          "progressPct": "46",
+          "rows": {
+            "구간": "엘다르 ↔ 이르시",
+            "길이": "7.2타일",
+            "상태": "공사 중",
+            "공사 연수": "3년",
+            "개통 연도": "미개통",
+            "효과": "성장 +4% · 연구/문화 +6% · 교역 · 행군 +70%"
+          },
+          "done": {
+            "year": 154,
+            "builtYear": 154,
+            "status": "활성",
+            "roadsCompleted": {
+              "before": 27,
+              "after": 29
+            }
+          }
+        }
+      },
+      "living03": {
+        "building": {
+          "year": 104,
+          "id": 77,
+          "title": "아젠의 시장",
+          "status": "공사 중",
+          "progress": "34%",
+          "tooltip": "아젠의 시장",
+          "builder": {
+            "id": 76,
+            "state": "working",
+            "x": 79.5,
+            "y": 45.5,
+            "dist": 0
+          },
+          "separationPx": 16
+        },
+        "buildingBuilder": {
+          "year": 104,
+          "id": 76,
+          "title": "인부 — 시장 현장",
+          "status": "작업 중",
+          "kindLabel": "인부",
+          "progress": "34%",
+          "selectedKind": "cohort"
+        },
+        "road": {
+          "year": 104,
+          "id": 18,
+          "title": "베르난–아젠 도로",
+          "status": "공사 중",
+          "progress": "40%",
+          "tooltip": "베르난–아젠 도로",
+          "builder": {
+            "id": 77,
+            "state": "working",
+            "x": 79.5,
+            "y": 48,
+            "dist": 0
+          }
+        },
+        "roadBuilder": {
+          "year": 104,
+          "id": 77,
+          "title": "인부 — 베르난–아젠 도로 공사장",
+          "status": "작업 중",
+          "kindLabel": "인부",
+          "progress": "40%",
+          "selectedKind": "cohort"
+        },
+        "selfClick": {
+          "104": {
+            "focusBuildingId": 77,
+            "visible": 19,
+            "clicked": 19,
+            "skippedDom": 0,
+            "hitTestChecked": 19,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 3,
+              "building": 15,
+              "road": 1
+            }
+          },
+          "155": {
+            "focusBuildingId": 129,
+            "visible": 33,
+            "clicked": 33,
+            "skippedDom": 0,
+            "hitTestChecked": 33,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 8,
+              "building": 25
+            }
+          },
+          "600": {
+            "focusBuildingId": 548,
+            "visible": 72,
+            "clicked": 62,
+            "skippedDom": 10,
+            "hitTestChecked": 72,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 4,
+              "building": 62,
+              "road": 6
+            }
+          }
+        }
+      },
+      "army01": {
+        "marchOverview": {
+          "year": 308,
+          "army": "제1군단(1)",
+          "leader": "카스피안",
+          "civ": "코르반",
+          "targetCity": "벨카르",
+          "strength": 219,
+          "detailLevel": 0,
+          "event": "장군 카스피안, 제1군단 이끌고 벨카르를 향해 행군하다",
+          "rows": [
+            "지휘관=카스피안",
+            "병력=219명 (초기 219명)",
+            "사기=86%",
+            "속도=2.5타일/년",
+            "출발 도시=아르넬",
+            "목표 도시=벨카르",
+            "창설 연도=308년"
+          ]
+        },
+        "marchZoom": {
+          "year": 309,
+          "detailLevel": 2,
+          "pxPerTile": 30.31,
+          "armiesRendered": 1,
+          "peopleRendered": 103,
+          "distance": {
+            "before": 2.61,
+            "after": 0.61
+          }
+        },
+        "siegeArmy": {
+          "year": 311,
+          "city": "벨카르",
+          "battleId": 1,
+          "progressBefore": 0,
+          "progressAfter": 0.279,
+          "years": 1,
+          "strength": {
+            "before": 219,
+            "after": 207
+          },
+          "status": "공성 중",
+          "progressPct": "28"
+        },
+        "battleInspector": {
+          "name": "벨카르 공성전",
+          "subtitle": "코르반 대 페르미온",
+          "status": "공성 중",
+          "progressPct": "28",
+          "rows": [
+            "공격 측=코르반 · 207명",
+            "수비 측=페르미온 · 731명",
+            "공격력=195",
+            "수비력=117",
+            "전투 연수=1년",
+            "성벽=성벽 없음"
+          ]
+        },
+        "capture": {
+          "year": 315,
+          "city": "벨카르",
+          "from": "페르미온",
+          "to": "코르반",
+          "capturedYear": 315,
+          "event": "장군 카스피안의 제1군단, 벨카르 함락",
+          "eventText": "코르반의 장군 카스피안이 이끄는 제1군단이 페르미온의 벨카르를 함락시켰다. 도시에는 코르반의 깃발이 내걸렸다.",
+          "buildings": [
+            "주거지#183:active(100/100)",
+            "시장#184:damaged(55/100)",
+            "학당#186:damaged(55/100)",
+            "작업장#249:active(100/100)"
+          ],
+          "armyAfter": {
+            "id": 1,
+            "state": "returning",
+            "strength": 164
+          },
+          "siege": {
+            "progressBefore": 0.955,
+            "years": 4,
+            "leader": "카스피안",
+            "army": "제1군단"
+          },
+          "ownerTiles": 299,
+          "chronicleDom": true
+        },
+        "disappeared": {
+          "year": 318,
+          "dataState": "missing",
+          "title": "관찰 대상이 사라졌습니다",
+          "missingTitle": "군단이 귀환을 마쳤습니다",
+          "missingText": "군단이 귀환을 마치고 해체되었거나 더 이상 활동하지 않습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.",
+          "buttons": {
+            "focusHidden": true,
+            "civHidden": false,
+            "overviewHidden": false
+          }
+        }
+      },
+      "rebel01": {
+        "rebel": {
+          "year": 315,
+          "id": 285,
+          "label": "반란 민병대",
+          "leader": "루카스",
+          "count": 170,
+          "figures": 5,
+          "cargo": "민병대",
+          "targetCity": "벨카르",
+          "targetUnrest": 46,
+          "unrestReasons": [
+            "정복지의 불만 +25",
+            "전쟁 피로 +11",
+            "수도와 단절 +10",
+            "기본 불만 +8"
+          ],
+          "parent": "코르반",
+          "detailLevel": 2,
+          "status": "행군 중",
+          "rows": [
+            "지도자=루카스",
+            "병력=170명",
+            "목표 도시=벨카르",
+            "상태=행군 중",
+            "남은 거리=2.2타일",
+            "구호=새 나라를 세워라"
+          ],
+          "march": {
+            "fromYear": 315,
+            "toYear": 316,
+            "distance": {
+              "before": 2.2,
+              "after": 0.6
+            }
+          }
+        },
+        "revolt": {
+          "year": 317,
+          "event": "봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다",
+          "eventText": "루카스가 이끄는 시민군이 벨카르를 점령하고 새 나라 아스텔리아를 세웠다. 코르반은 한 도시를 잃고 흔들렸다.",
+          "newCiv": {
+            "id": 8,
+            "name": "아스텔리아",
+            "founderLeader": "루카스",
+            "bornYear": 317,
+            "alive": true,
+            "cityIds": [
+              45
+            ],
+            "pop": 554,
+            "predecessorId": null
+          },
+          "city": {
+            "name": "벨카르",
+            "from": "코르반",
+            "to": "아스텔리아",
+            "unrestAfter": 25,
+            "reasons": [
+              "새 나라의 출범"
+            ]
+          },
+          "parent": {
+            "name": "코르반",
+            "alive": true,
+            "cityCountBefore": 7,
+            "cityCountAfter": 6,
+            "stabilityBefore": 78,
+            "stabilityAfter": 68.7
+          },
+          "rebellions": 1,
+          "parentCollapseSameYear": false
+        },
+        "newCivCard": {
+          "name": "아스텔리아",
+          "status": "생존",
+          "life": "제 317년 건국",
+          "tile": [
+            121,
+            23
+          ],
+          "viaChronicle": "제 317년 | 분열 | 코르반 | 봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다 | 루카스가 이끄는 시민군이 벨카르를 점령하"
+        }
+      }
+    },
+    "inspector": {
+      "390": {
+        "states": {
+          "building": {
+            "name": "노바라의 주거지",
+            "status": "활성",
+            "dataState": "live",
+            "scrollH": 508,
+            "clientH": 441,
+            "panel": {
+              "l": 6,
+              "t": 105,
+              "r": 384,
+              "b": 606
+            }
+          },
+          "army": {
+            "name": "장군 카스피안의 제1군단",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 557,
+            "clientH": 441,
+            "panel": {
+              "l": 6,
+              "t": 105,
+              "r": 384,
+              "b": 606
+            }
+          },
+          "battle": {
+            "name": "벨카르 공성전",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 501,
+            "clientH": 441,
+            "panel": {
+              "l": 6,
+              "t": 105,
+              "r": 384,
+              "b": 606
+            }
+          },
+          "rebel": {
+            "name": "반란 민병대 — 루카스",
+            "status": "행군 중",
+            "dataState": "live",
+            "scrollH": 451,
+            "clientH": 441,
+            "panel": {
+              "l": 6,
+              "t": 105,
+              "r": 384,
+              "b": 606
+            }
+          },
+          "missing": {
+            "name": "관찰 대상이 해산되었습니다",
+            "status": "",
+            "dataState": "missing",
+            "scrollH": 441,
+            "clientH": 441,
+            "panel": {
+              "l": 6,
+              "t": 105,
+              "r": 384,
+              "b": 606
+            }
+          }
+        },
+        "touch": [
+          "building:focus:168x44",
+          "building:civ:168x44",
+          "building:overview:342x44",
+          "army:focus:168x44",
+          "army:civ:168x44",
+          "army:overview:342x44",
+          "battle:focus:168x44",
+          "battle:civ:168x44",
+          "battle:overview:342x44",
+          "rebel:focus:168x44",
+          "rebel:civ:168x44",
+          "rebel:overview:342x44",
+          "missing:civ:168x44",
+          "missing:overview:168x44"
+        ],
+        "civButton": {
+          "name": "베르단",
+          "tab": "overview"
+        },
+        "overviewButton": {
+          "tab": "overview"
+        }
+      },
+      "1024": {
+        "states": {
+          "building": {
+            "name": "노바라의 주거지",
+            "status": "활성",
+            "dataState": "live",
+            "scrollH": 590,
+            "clientH": 476,
+            "panel": {
+              "l": 742,
+              "t": 66,
+              "r": 1014,
+              "b": 588
+            }
+          },
+          "army": {
+            "name": "장군 카스피안의 제1군단",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 708,
+            "clientH": 476,
+            "panel": {
+              "l": 742,
+              "t": 66,
+              "r": 1014,
+              "b": 588
+            }
+          },
+          "battle": {
+            "name": "벨카르 공성전",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 640,
+            "clientH": 476,
+            "panel": {
+              "l": 742,
+              "t": 66,
+              "r": 1014,
+              "b": 588
+            }
+          },
+          "rebel": {
+            "name": "반란 민병대 — 루카스",
+            "status": "행군 중",
+            "dataState": "live",
+            "scrollH": 593,
+            "clientH": 476,
+            "panel": {
+              "l": 742,
+              "t": 66,
+              "r": 1014,
+              "b": 588
+            }
+          },
+          "missing": {
+            "name": "관찰 대상이 해산되었습니다",
+            "status": "",
+            "dataState": "missing",
+            "scrollH": 476,
+            "clientH": 476,
+            "panel": {
+              "l": 742,
+              "t": 66,
+              "r": 1014,
+              "b": 588
+            }
+          }
+        },
+        "touch": [
+          "building:focus:226x38",
+          "building:civ:226x38",
+          "building:overview:226x38",
+          "army:focus:226x38",
+          "army:civ:226x38",
+          "army:overview:226x38",
+          "battle:focus:226x38",
+          "battle:civ:226x38",
+          "battle:overview:226x38",
+          "rebel:focus:226x38",
+          "rebel:civ:226x38",
+          "rebel:overview:226x38",
+          "missing:civ:226x38",
+          "missing:overview:226x38"
+        ],
+        "civButton": {
+          "name": "베르단",
+          "tab": "map"
+        },
+        "overviewButton": {
+          "tab": "map"
+        }
+      },
+      "1280": {
+        "states": {
+          "building": {
+            "name": "노바라의 주거지",
+            "status": "활성",
+            "dataState": "live",
+            "scrollH": 520,
+            "clientH": 428,
+            "panel": {
+              "l": 956.4,
+              "t": 66,
+              "r": 1270,
+              "b": 540
+            }
+          },
+          "army": {
+            "name": "장군 카스피안의 제1군단",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 619,
+            "clientH": 428,
+            "panel": {
+              "l": 956.4,
+              "t": 66,
+              "r": 1270,
+              "b": 540
+            }
+          },
+          "battle": {
+            "name": "벨카르 공성전",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 532,
+            "clientH": 428,
+            "panel": {
+              "l": 956.4,
+              "t": 66,
+              "r": 1270,
+              "b": 540
+            }
+          },
+          "rebel": {
+            "name": "반란 민병대 — 루카스",
+            "status": "행군 중",
+            "dataState": "live",
+            "scrollH": 484,
+            "clientH": 428,
+            "panel": {
+              "l": 956.4,
+              "t": 66,
+              "r": 1270,
+              "b": 540
+            }
+          },
+          "missing": {
+            "name": "관찰 대상이 해산되었습니다",
+            "status": "",
+            "dataState": "missing",
+            "scrollH": 428,
+            "clientH": 428,
+            "panel": {
+              "l": 956.4,
+              "t": 66,
+              "r": 1270,
+              "b": 540
+            }
+          }
+        },
+        "touch": [
+          "building:focus:268x38",
+          "building:civ:130x38",
+          "building:overview:130x38",
+          "army:focus:268x38",
+          "army:civ:130x38",
+          "army:overview:130x38",
+          "battle:focus:268x38",
+          "battle:civ:130x38",
+          "battle:overview:130x38",
+          "rebel:focus:268x38",
+          "rebel:civ:130x38",
+          "rebel:overview:130x38",
+          "missing:civ:130x38",
+          "missing:overview:130x38"
+        ],
+        "civButton": {
+          "name": "베르단",
+          "tab": "map"
+        },
+        "overviewButton": {
+          "tab": "map"
+        }
+      },
+      "1440": {
+        "states": {
+          "building": {
+            "name": "노바라의 주거지",
+            "status": "활성",
+            "dataState": "live",
+            "scrollH": 580,
+            "clientH": 580,
+            "panel": {
+              "l": 1100,
+              "t": 74,
+              "r": 1428,
+              "b": 704
+            }
+          },
+          "army": {
+            "name": "장군 카스피안의 제1군단",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 619,
+            "clientH": 580,
+            "panel": {
+              "l": 1100,
+              "t": 74,
+              "r": 1428,
+              "b": 704
+            }
+          },
+          "battle": {
+            "name": "벨카르 공성전",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 580,
+            "clientH": 580,
+            "panel": {
+              "l": 1100,
+              "t": 74,
+              "r": 1428,
+              "b": 704
+            }
+          },
+          "rebel": {
+            "name": "반란 민병대 — 루카스",
+            "status": "행군 중",
+            "dataState": "live",
+            "scrollH": 580,
+            "clientH": 580,
+            "panel": {
+              "l": 1100,
+              "t": 74,
+              "r": 1428,
+              "b": 704
+            }
+          },
+          "missing": {
+            "name": "관찰 대상이 해산되었습니다",
+            "status": "",
+            "dataState": "missing",
+            "scrollH": 580,
+            "clientH": 580,
+            "panel": {
+              "l": 1100,
+              "t": 74,
+              "r": 1428,
+              "b": 704
+            }
+          }
+        },
+        "touch": [
+          "building:focus:282x38",
+          "building:civ:138x38",
+          "building:overview:138x38",
+          "army:focus:282x38",
+          "army:civ:138x38",
+          "army:overview:138x38",
+          "battle:focus:282x38",
+          "battle:civ:138x38",
+          "battle:overview:138x38",
+          "rebel:focus:282x38",
+          "rebel:civ:138x38",
+          "rebel:overview:138x38",
+          "missing:civ:138x38",
+          "missing:overview:138x38"
+        ],
+        "civButton": {
+          "name": "베르단",
+          "tab": "map"
+        },
+        "keyboard": {
+          "focusRing": "solid 2px",
+          "tabIndex": 0,
+          "camAfterEnter": {
+            "x": 122,
+            "y": 24.2
+          },
+          "overviewEnter": true
+        },
+        "overviewButton": {
+          "tab": "map"
+        }
+      },
+      "844L": {
+        "states": {
+          "building": {
+            "name": "노바라의 주거지",
+            "status": "활성",
+            "dataState": "live",
+            "scrollH": 418,
+            "clientH": 246,
+            "panel": {
+              "l": 6,
+              "t": 46,
+              "r": 838,
+              "b": 342
+            }
+          },
+          "army": {
+            "name": "장군 카스피안의 제1군단",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 467,
+            "clientH": 246,
+            "panel": {
+              "l": 6,
+              "t": 46,
+              "r": 838,
+              "b": 342
+            }
+          },
+          "battle": {
+            "name": "벨카르 공성전",
+            "status": "공성 중",
+            "dataState": "live",
+            "scrollH": 411,
+            "clientH": 246,
+            "panel": {
+              "l": 6,
+              "t": 46,
+              "r": 838,
+              "b": 342
+            }
+          },
+          "rebel": {
+            "name": "반란 민병대 — 루카스",
+            "status": "행군 중",
+            "dataState": "live",
+            "scrollH": 361,
+            "clientH": 246,
+            "panel": {
+              "l": 6,
+              "t": 46,
+              "r": 838,
+              "b": 342
+            }
+          },
+          "missing": {
+            "name": "관찰 대상이 해산되었습니다",
+            "status": "",
+            "dataState": "missing",
+            "scrollH": 246,
+            "clientH": 246,
+            "panel": {
+              "l": 6,
+              "t": 46,
+              "r": 838,
+              "b": 342
+            }
+          }
+        },
+        "touch": [
+          "building:focus:261x38",
+          "building:civ:261x38",
+          "building:overview:261x38",
+          "army:focus:261x38",
+          "army:civ:261x38",
+          "army:overview:261x38",
+          "battle:focus:261x38",
+          "battle:civ:261x38",
+          "battle:overview:261x38",
+          "rebel:focus:261x38",
+          "rebel:civ:261x38",
+          "rebel:overview:261x38",
+          "missing:civ:395x38",
+          "missing:overview:395x38"
+        ],
+        "civButton": {
+          "name": "베르단",
+          "tab": "overview"
+        },
+        "overviewButton": {
+          "tab": "overview"
+        }
+      }
+    },
+    "inspectorMobile": {
+      "390": {
+        "tapped": "army#1",
+        "title": "장군 카스피안의 제1군단",
+        "status": "공성 중",
+        "kindLabel": "군단",
+        "sheet": {
+          "tab": "overview",
+          "panel": {
+            "left": 6,
+            "top": 105,
+            "right": 384,
+            "bottom": 606,
+            "width": 378,
+            "height": 501
+          }
+        },
+        "buttons": {
+          "civ": {
+            "size": [
+              168,
+              44
+            ],
+            "hitOk": true,
+            "aria": "이 문명 관찰 — 코르반"
+          },
+          "overview": {
+            "size": [
+              342,
+              44
+            ],
+            "hitOk": true
+          }
+        },
+        "civCard": {
+          "name": "코르반",
+          "status": "생존",
+          "tab": "overview"
+        },
+        "overviewReturn": {
+          "tab": "overview",
+          "rankRows": 8
+        }
+      },
+      "844L": {
+        "tapped": "army#1",
+        "title": "장군 카스피안의 제1군단",
+        "status": "공성 중",
+        "kindLabel": "군단",
+        "sheet": {
+          "tab": "overview",
+          "panel": {
+            "left": 6,
+            "top": 46,
+            "right": 838,
+            "bottom": 342,
+            "width": 832,
+            "height": 296
+          }
+        },
+        "buttons": {
+          "civ": {
+            "size": [
+              261,
+              38
+            ],
+            "hitOk": true,
+            "aria": "이 문명 관찰 — 코르반"
+          },
+          "overview": {
+            "size": [
+              261,
+              38
+            ],
+            "hitOk": true
+          }
+        },
+        "civCard": {
+          "name": "코르반",
+          "status": "생존",
+          "tab": "overview"
+        },
+        "overviewReturn": {
+          "tab": "overview",
+          "rankRows": 8
+        }
+      }
+    },
+    "worldTypes": {
+      "classic": {
+        "name": "네 대륙의 세계",
+        "desc": "중앙의 큰 대륙과 서쪽·북동·남동의 대륙이 바다로 나뉜 고전적인 세계.",
+        "seed": 70417,
+        "land": 7255,
+        "ratio": 0.4152,
+        "terrainHash": "b4b05cf7",
+        "landHash": "c071e19c",
+        "yearAdvance": 2,
+        "activeCivs": 6,
+        "card": "엘바렌",
+        "screenshot": "58-world-classic.png",
+        "fitLabel": "100%"
+      },
+      "pangaea": {
+        "name": "초대륙의 세계",
+        "desc": "거대한 초대륙이 세계를 지배하고, 먼 바다 건너 작은 대륙들이 떠 있는 세계.",
+        "seed": 70417,
+        "land": 7315,
+        "ratio": 0.4187,
+        "terrainHash": "f0e8dc32",
+        "landHash": "863e48b4",
+        "yearAdvance": 2,
+        "activeCivs": 6,
+        "card": "벨페곤",
+        "screenshot": "59-world-pangaea.png",
+        "fitLabel": "100%"
+      },
+      "archipelago": {
+        "name": "군도의 세계",
+        "desc": "크고 작은 섬들이 바다를 가로질러 흩어져 항해와 해상 교역이 중요한 세계.",
+        "seed": 70417,
+        "land": 6820,
+        "ratio": 0.3903,
+        "terrainHash": "d0cf0499",
+        "landHash": "195d6477",
+        "yearAdvance": 2,
+        "activeCivs": 6,
+        "card": "벨루니아",
+        "screenshot": "60-world-archipelago.png",
+        "fitLabel": "100%"
+      },
+      "twin": {
+        "name": "쌍둥이 대륙의 세계",
+        "desc": "두 개의 거대한 대륙이 중앙 바다를 사이에 두고 마주 보는 세계.",
+        "seed": 70417,
+        "land": 7169,
+        "ratio": 0.4103,
+        "terrainHash": "b75c2af7",
+        "landHash": "27e6cd2c",
+        "yearAdvance": 2,
+        "activeCivs": 6,
+        "card": "엘리시움",
+        "screenshot": "61-world-twin.png",
+        "fitLabel": "100%"
+      },
+      "fractured": {
+        "name": "분열된 세계",
+        "desc": "네 갈래 대륙이 중앙의 내해를 둘러싸고 조각조각 맞물린 세계.",
+        "seed": 70417,
+        "land": 7441,
+        "ratio": 0.4259,
+        "terrainHash": "f5020fa7",
+        "landHash": "7178f5ac",
+        "yearAdvance": 2,
+        "activeCivs": 6,
+        "card": "오로라",
+        "screenshot": "62-world-fractured.png",
+        "fitLabel": "100%"
+      }
+    },
+    "worldRandom": {
+      "randomVisits": [
+        {
+          "i": 1,
+          "seed": 175360,
+          "world": "twin",
+          "worldName": "쌍둥이 대륙의 세계",
+          "terrainHash": "acb8bdef",
+          "landHash": "1e415f8e",
+          "reloadReproduced": true
+        },
+        {
+          "i": 2,
+          "seed": 859188,
+          "world": "archipelago",
+          "worldName": "군도의 세계",
+          "terrainHash": "b43ab8e3",
+          "landHash": "eb82910c",
+          "reloadReproduced": true
+        },
+        {
+          "i": 3,
+          "seed": 263948,
+          "world": "twin",
+          "worldName": "쌍둥이 대륙의 세계",
+          "terrainHash": "8a60e922",
+          "landHash": "86ea67d3",
+          "reloadReproduced": true
+        },
+        {
+          "i": 4,
+          "seed": 770263,
+          "world": "twin",
+          "worldName": "쌍둥이 대륙의 세계",
+          "terrainHash": "f76217aa",
+          "landHash": "9a3ff92f",
+          "reloadReproduced": true
+        },
+        {
+          "i": 5,
+          "seed": 123550,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "terrainHash": "23ea8e2f",
+          "landHash": "8a800e50",
+          "reloadReproduced": true
+        },
+        {
+          "i": 6,
+          "seed": 470719,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "terrainHash": "21c4d2ff",
+          "landHash": "cf24cc62",
+          "reloadReproduced": true
+        },
+        {
+          "i": 7,
+          "seed": 291371,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "terrainHash": "fb7b26b9",
+          "landHash": "57b6ddae",
+          "reloadReproduced": true
+        },
+        {
+          "i": 8,
+          "seed": 69570,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "terrainHash": "c362c145",
+          "landHash": "44734590",
+          "reloadReproduced": true
+        },
+        {
+          "i": 9,
+          "seed": 919382,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "terrainHash": "2ff65129",
+          "landHash": "f9d919d0",
+          "reloadReproduced": true
+        },
+        {
+          "i": 10,
+          "seed": 180994,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "terrainHash": "5741f54e",
+          "landHash": "b0df05d1",
+          "reloadReproduced": true
+        },
+        {
+          "i": 11,
+          "seed": 718323,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "terrainHash": "b8b890a8",
+          "landHash": "7545c758",
+          "reloadReproduced": true
+        },
+        {
+          "i": 12,
+          "seed": 829801,
+          "world": "pangaea",
+          "worldName": "초대륙의 세계",
+          "terrainHash": "c7ddf2c8",
+          "landHash": "60a60f36",
+          "reloadReproduced": true
+        }
+      ],
+      "urlCases": {
+        "seedOnly": {
+          "query": "?seed=70417",
+          "resultUrl": "/repo/?seed=70417&world=classic",
+          "seed": 70417,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "terrainHash": "b4b05cf7"
+        },
+        "archetypeAlias": {
+          "query": "?seed=70417&archetype=twin",
+          "resultUrl": "/repo/?seed=70417&world=twin",
+          "seed": 70417,
+          "world": "twin",
+          "worldName": "쌍둥이 대륙의 세계",
+          "terrainHash": "b75c2af7"
+        },
+        "worldOnly": {
+          "query": "?world=archipelago",
+          "resultUrl": "/repo/?world=archipelago&seed=709245",
+          "seed": 709245,
+          "world": "archipelago",
+          "worldName": "군도의 세계",
+          "terrainHash": "13c30eee"
+        },
+        "invalidWorld": {
+          "query": "?seed=70417&world=bogus",
+          "resultUrl": "/repo/?seed=70417&world=classic",
+          "seed": 70417,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "terrainHash": "b4b05cf7"
+        }
+      },
+      "newWorldClicks": [
+        {
+          "i": 1,
+          "seed": 167279,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=167279&world=fractured",
+          "toasts": 1
+        },
+        {
+          "i": 2,
+          "seed": 488839,
+          "world": "pangaea",
+          "worldName": "초대륙의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=488839&world=pangaea",
+          "toasts": 1
+        },
+        {
+          "i": 3,
+          "seed": 878424,
+          "world": "archipelago",
+          "worldName": "군도의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=878424&world=archipelago",
+          "toasts": 1
+        },
+        {
+          "i": 4,
+          "seed": 610205,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=610205&world=classic",
+          "toasts": 1
+        },
+        {
+          "i": 5,
+          "seed": 952877,
+          "world": "fractured",
+          "worldName": "분열된 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=952877&world=fractured",
+          "toasts": 1
+        },
+        {
+          "i": 6,
+          "seed": 605059,
+          "world": "pangaea",
+          "worldName": "초대륙의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=605059&world=pangaea",
+          "toasts": 1
+        },
+        {
+          "i": 7,
+          "seed": 551004,
+          "world": "archipelago",
+          "worldName": "군도의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=551004&world=archipelago",
+          "toasts": 1
+        },
+        {
+          "i": 8,
+          "seed": 180800,
+          "world": "classic",
+          "worldName": "네 대륙의 세계",
+          "year": 100,
+          "autoYear": 101,
+          "url": "?seed=180800&world=classic",
+          "toasts": 1
+        }
+      ],
+      "footLayouts": {
+        "390": {
+          "viewport": [
+            390,
+            844
+          ],
+          "scroll": {
+            "l": 7,
+            "t": 164,
+            "r": 383,
+            "b": 605,
+            "ch": 441,
+            "sh": 620,
+            "st": 179
+          },
+          "foot": {
+            "l": 23,
+            "t": 544.4,
+            "r": 369,
+            "b": 588.9,
+            "w": 346,
+            "h": 44.5,
+            "sw": 346,
+            "cw": 346
+          },
+          "doc": [
+            390,
+            844
+          ],
+          "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+          "worldType": "쌍둥이 대륙의 세계"
+        },
+        "1280": {
+          "viewport": [
+            1280,
+            720
+          ],
+          "scroll": {
+            "l": 957.4,
+            "t": 111.5,
+            "r": 1269,
+            "b": 539,
+            "ch": 428,
+            "sh": 618,
+            "st": 190
+          },
+          "foot": {
+            "l": 973.4,
+            "t": 480.9,
+            "r": 1245,
+            "b": 525.4,
+            "w": 271.6,
+            "h": 44.5,
+            "sw": 272,
+            "cw": 272
+          },
+          "doc": [
+            1280,
+            720
+          ],
+          "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+          "worldType": "쌍둥이 대륙의 세계"
+        },
+        "1440": {
+          "viewport": [
+            1440,
+            900
+          ],
+          "scroll": {
+            "l": 1101,
+            "t": 123.5,
+            "r": 1427,
+            "b": 703,
+            "ch": 580,
+            "sh": 618,
+            "st": 38
+          },
+          "foot": {
+            "l": 1117,
+            "t": 644.9,
+            "r": 1403,
+            "b": 689.4,
+            "w": 286,
+            "h": 44.5,
+            "sw": 286,
+            "cw": 286
+          },
+          "doc": [
+            1440,
+            900
+          ],
+          "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+          "worldType": "쌍둥이 대륙의 세계"
+        }
+      },
+      "newWorldTypes": [
+        "classic",
+        "fractured",
+        "pangaea",
+        "archipelago"
+      ]
+    },
+    "territory": {
+      "exclave": {
+        "year": 263,
+        "city": {
+          "id": 61,
+          "name": "카르멘",
+          "ownerName": "네레이아",
+          "tiles": 14,
+          "target": 34,
+          "isExclave": true,
+          "isCapital": false,
+          "unrest": 40,
+          "reasons": [
+            "월경지 — 통제 어려움 +15",
+            "수도와 단절 +14",
+            "기본 불만 +8",
+            "수도에서 멂 +8"
+          ]
+        },
+        "capital": {
+          "id": 2,
+          "name": "피르가",
+          "isExclave": false,
+          "isCapital": true
+        },
+        "capitalFloodReachesCity": false,
+        "audit": {
+          "year": 263,
+          "aliveCities": 62,
+          "centerBad": 0,
+          "disconnected": 0,
+          "disconnectedTiles": 0,
+          "orphanTiles": 0,
+          "targetBad": 0,
+          "boolBad": 0,
+          "capitalExclave": 0,
+          "exclaveReasonMissing": 0,
+          "civLandMismatch": 0,
+          "oneTileCities": []
+        },
+        "tooltip": "카르멘 | 네레이아 · 중세 | 인구 | 66 | 도시 연혁 | 제 262년 건설 | 지형 | 초원",
+        "screenshot": "65-desktop-territory-exclave.png"
+      },
+      "exclaveRebel": {
+        "year": 340,
+        "cohort": {
+          "id": 317,
+          "kind": "rebel",
+          "leaderName": "자파르",
+          "count": 175,
+          "state": "travel",
+          "x": 116.93366564136686,
+          "y": 46.627850559095975,
+          "targetCityId": 66,
+          "civId": 4,
+          "civName": "벨루니아"
+        },
+        "target": {
+          "id": 66,
+          "name": "세레스",
+          "ownerId": 4,
+          "ownerName": "벨루니아",
+          "tiles": 15,
+          "isExclave": true,
+          "isCapital": false,
+          "unrest": 45,
+          "reasons": [
+            "월경지 — 통제 어려움 +15",
+            "수도와 단절 +14",
+            "전쟁 피로 +12",
+            "기본 불만 +8"
+          ],
+          "x": 118,
+          "y": 44
+        },
+        "detailsStatus": "행군 중",
+        "inspector": {
+          "title": "반란 민병대 — 자파르",
+          "status": "행군 중",
+          "rows": [
+            "지도자=자파르",
+            "병력=175명",
+            "목표 도시=세레스",
+            "상태=행군 중",
+            "남은 거리=2.6타일",
+            "구호=새 나라를 세워라"
+          ]
+        },
+        "screenshot": "65b-desktop-territory-exclave-rebel.png",
+        "revolt": {
+          "year": 342,
+          "event": "봉기 — 자파르의 시민군, 세레스에 새 나라 아케론을 세우다",
+          "eventText": "자파르가 이끄는 시민군이 세레스를 점령하고 새 나라 아케론을 세웠다. 벨루니아는 한 도시를 잃고 흔들렸다.",
+          "newCiv": {
+            "id": 9,
+            "name": "아케론",
+            "founderLeader": "자파르",
+            "bornYear": 342,
+            "alive": true,
+            "cityIds": [
+              66
+            ],
+            "predecessorId": null
+          },
+          "city": {
+            "id": 66,
+            "name": "세레스",
+            "ownerId": 9,
+            "ownerName": "아케론",
+            "isExclave": false,
+            "isCapital": true
+          },
+          "parent": {
+            "id": 4,
+            "name": "벨루니아",
+            "alive": true,
+            "cityCount": 9
+          },
+          "audit": {
+            "year": 342,
+            "aliveCities": 69,
+            "centerBad": 0,
+            "disconnected": 0,
+            "disconnectedTiles": 0,
+            "orphanTiles": 0,
+            "targetBad": 0,
+            "boolBad": 0,
+            "capitalExclave": 0,
+            "exclaveReasonMissing": 0,
+            "civLandMismatch": 0,
+            "oneTileCities": []
+          }
+        }
+      },
+      "siege": {
+        "city": "벨카르",
+        "defender": "페르미온",
+        "attacker": "코르반",
+        "startYear": 310,
+        "captureYear": 315,
+        "startTiles": 13,
+        "steps": [
+          {
+            "year": 310,
+            "tiles": 13,
+            "underSiege": true
+          },
+          {
+            "year": 311,
+            "tiles": 11,
+            "underSiege": true,
+            "removed": 2,
+            "absorbed": 2,
+            "released": 0,
+            "centerOwned": true
+          },
+          {
+            "year": 312,
+            "tiles": 10,
+            "underSiege": true,
+            "removed": 1,
+            "absorbed": 1,
+            "released": 0,
+            "centerOwned": true
+          },
+          {
+            "year": 313,
+            "tiles": 9,
+            "underSiege": true,
+            "removed": 1,
+            "absorbed": 1,
+            "released": 0,
+            "centerOwned": true
+          },
+          {
+            "year": 314,
+            "tiles": 8,
+            "underSiege": true,
+            "removed": 1,
+            "absorbed": 1,
+            "released": 0,
+            "centerOwned": true
+          }
+        ],
+        "absorbed": 5,
+        "released": 0,
+        "tilesAtCapture": 8,
+        "remainingTransferred": 8,
+        "event": "장군 카스피안의 제1군단, 벨카르 함락",
+        "auditAtCapture": {
+          "year": 315,
+          "aliveCities": 65,
+          "centerBad": 0,
+          "disconnected": 0,
+          "disconnectedTiles": 0,
+          "orphanTiles": 0,
+          "targetBad": 0,
+          "boolBad": 0,
+          "capitalExclave": 0,
+          "exclaveReasonMissing": 0,
+          "civLandMismatch": 0,
+          "oneTileCities": []
+        },
+        "screenshots": [
+          "66-desktop-territory-siege-shrink.png",
+          "67-desktop-territory-siege-capture.png"
+        ]
+      },
+      "fullAudit": {
+        "startYear": 342,
+        "endYear": 1301,
+        "years": 960,
+        "badYears": 0,
+        "firstBad": null,
+        "totals": {
+          "cityYears": 107764,
+          "exclaveCityYears": 23039,
+          "oneTileCityYears": 511,
+          "targetBad": 0,
+          "boolBad": 0,
+          "capEx": 0,
+          "disconnected": 0,
+          "detachedTiles": 0,
+          "centerBad": 0,
+          "orphan": 0,
+          "landBad": 0,
+          "reasonMissing": 37,
+          "exclaveNamesCount": 94,
+          "oneTileNames": [
+            "사르렌",
+            "잔타르",
+            "잔젠"
+          ],
+          "exclaveCityShare": 0.2138,
+          "oneTileCityShare": 0.0047
+        }
+      },
+      "at1301": {
+        "year": 1301,
+        "audit": {
+          "year": 1301,
+          "aliveCities": 138,
+          "centerBad": 0,
+          "disconnected": 0,
+          "disconnectedTiles": 0,
+          "orphanTiles": 0,
+          "targetBad": 0,
+          "boolBad": 0,
+          "capitalExclave": 0,
+          "exclaveReasonMissing": 0,
+          "civLandMismatch": 0,
+          "oneTileCities": [
+            {
+              "id": 122,
+              "name": "잔젠",
+              "ownerName": "티탄디아"
+            }
+          ]
+        },
+        "cam": {
+          "z": 4.3307142857142855,
+          "fit": 4.3307142857142855,
+          "label": "100%"
+        },
+        "overview": {
+          "worldType": "네 대륙의 세계",
+          "seed": "70417"
+        },
+        "screenshot": "68-desktop-territory-1301.png"
+      },
+      "siegeMid": {
+        "year": 312,
+        "city": "벨카르",
+        "tiles": 10,
+        "underSiege": true,
+        "screenshot": "66-desktop-territory-siege-shrink.png"
+      }
+    }
+  },
+  "screenshots": [
+    "30-desktop-space-shortcut-fixed.png",
+    "04-desktop-civ-selected.png",
+    "05-desktop-tool-active.png",
+    "23-desktop-bless-effect.png",
+    "69-b7-construction-occlusion.png",
+    "45-desktop-live-construction.png",
+    "44-desktop-live-building.png",
+    "54-desktop-live-damaged-building.png",
+    "55-desktop-live-repair.png",
+    "56-desktop-live-ruined.png",
+    "46-desktop-live-merchant.png",
+    "47b-desktop-live-road.png",
+    "45b-desktop-live-road-construction.png",
+    "72-desktop-live-b7-01-building.png",
+    "74-desktop-live-b7-01-builder.png",
+    "73-desktop-live-b7-01-road.png",
+    "47-desktop-live-army-march.png",
+    "51-desktop-live-inspector-army.png",
+    "48-desktop-live-siege.png",
+    "52-desktop-live-inspector-battle.png",
+    "49-desktop-live-capture.png",
+    "57-desktop-live-disappeared.png",
+    "50-desktop-live-rebel.png",
+    "50b-desktop-live-rebellion-civ.png",
+    "53-mobile-live-inspector.png",
+    "53b-landscape-live-inspector.png",
+    "58-world-classic.png",
+    "59-world-pangaea.png",
+    "60-world-archipelago.png",
+    "61-world-twin.png",
+    "62-world-fractured.png",
+    "63-desktop-overview-foot.png",
+    "64-mobile-390-overview-foot.png",
+    "65-desktop-territory-exclave.png",
+    "66-desktop-territory-siege-shrink.png",
+    "67-desktop-territory-siege-capture.png",
+    "65b-desktop-territory-exclave-rebel.png",
+    "68-desktop-territory-1301.png"
+  ],
+  "results": [
+    {
+      "id": "KEY-SPACE-01",
+      "name": "Space 일시정지 단축키 — 각 시나리오를 재생 중에서 시작, 버튼 포커스 후 지도 클릭+Space가 이전 버튼(속도/도움말/새 세계)을 재실행하지 않고 일시정지해야 함",
+      "status": "PASS",
+      "detail": {
+        "scenario1": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 105,
+            "speedClicks": 1
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 106,
+            "speedClicks": 1
+          }
+        },
+        "scenario2": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 116
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 70417,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 0,
+            "year": 116
+          },
+          "focusAfterClose": "btn-help"
+        },
+        "scenario3": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 611395,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 106
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 611395,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 106
+          },
+          "seedBefore": 611395,
+          "previousSeed": 70417
+        },
+        "keyboardFocus": {
+          "beforeSpace": {
+            "focus": "world-canvas",
+            "playing": true,
+            "speed": 4,
+            "seed": 611395,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 108
+          },
+          "afterSpace": {
+            "focus": "world-canvas",
+            "playing": false,
+            "speed": 4,
+            "seed": 611395,
+            "busy": false,
+            "helpHidden": true,
+            "modalOpen": false,
+            "loadingHidden": true,
+            "toasts": 1,
+            "year": 108
+          }
+        },
+        "keyboardFocusWorks": true
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 8267
+    },
+    {
+      "id": "MAP-01",
+      "name": "지도 카메라 — 휠 줌·드래그 팬·+/- 버튼/키·F 전체보기·fit 클램프",
+      "status": "PASS",
+      "detail": {
+        "fit": 4.331,
+        "wheelRel": 1.8,
+        "panDeltaTiles": 22.71,
+        "keyPlusRel": 1.25
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 7762
+    },
+    {
+      "id": "SEL-01",
+      "name": "지도 클릭 — 문명 영토 선택, 같은 문명 재클릭 해제, 다른 문명 전환, 바다 클릭 해제",
+      "status": "PASS",
+      "detail": {
+        "clickedTiles": {
+          "civ0": [
+            90,
+            70
+          ]
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5601
+    },
+    {
+      "id": "TOOL-01",
+      "name": "축복 — 도구 클릭→지도 클릭: 섭리 -18, 안정 +6·30년 지속, 토스트, 이벤트 +1, 이펙트",
+      "status": "PASS",
+      "detail": {
+        "preStab": 79.3,
+        "postStab": 85.3,
+        "blessUntil": 133,
+        "providence": {
+          "before": 91.45,
+          "after": 73.45
+        },
+        "earlyEffects": {
+          "kinds": [
+            "bless"
+          ],
+          "particles": 2
+        },
+        "toast": {
+          "kind": "success",
+          "role": "status",
+          "title": "축복",
+          "msg": "엘바렌에 축복을 내렸습니다. 30년간 풍요가 이어집니다.",
+          "text": "축복 | 엘바렌에 축복을 내렸습니다. 30년간 풍요가 이어집니다."
+        }
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 5472
+    },
+    {
+      "id": "TOOL-02",
+      "name": "계시 — 기술/문화/안정 상승·20년 황금기, 섭리 -30, 도구 해제·토스트",
+      "status": "PASS",
+      "detail": {
+        "tech": {
+          "before": 65.9,
+          "after": 114.4
+        },
+        "culture": {
+          "before": 17.7,
+          "after": 35.7
+        },
+        "goldenUntil": 123,
+        "eraChanged": false,
+        "eventsAdded": 2
+      },
+      "error": null,
+      "section": "2. 기능 E2E — 데스크톱 1440×900",
+      "ms": 3150
+    },
+    {
+      "id": "LIVING-01",
+      "name": "실제 건물(공사/완공/손상/폐허/복구) — 고배율 실제 클릭→관찰 대상 인스펙터·진행률 틱 갱신·호버 요약·위치로 이동/이 문명 관찰/총람으로·건물>문명 우선·도구 개입 최우선",
+      "status": "PASS",
+      "detail": {
+        "construction": {
+          "year": 155,
+          "building": "작업장#140",
+          "city": "발토르",
+          "activeCount": 129,
+          "buildingCount": 14,
+          "progressPct": 0.43,
+          "status": "공사 중",
+          "rows": [
+            "종류=작업장",
+            "현재 효과=효과 없음",
+            "위치=(126, 87)",
+            "내구도=0 / 100",
+            "완공 연도=미완공",
+            "공사 연수=3년",
+            "시대 양식=고전"
+          ],
+          "progressAfterTick": 0.85,
+          "focusButton": {
+            "camAway": {
+              "x": 84,
+              "y": 52
+            },
+            "camBack": {
+              "x": 127,
+              "y": 88
+            },
+            "level": 2
+          },
+          "civButton": {
+            "civ": "네레이아",
+            "status": "생존"
+          }
+        },
+        "constructionFirstSite": {
+          "year": 104,
+          "id": 77,
+          "name": "시장",
+          "city": "아젠",
+          "progress": 0.34,
+          "inVisibleEntities": true,
+          "builderInVisibleEntities": true,
+          "centerHit": {
+            "kind": "building",
+            "id": 77
+          },
+          "builder": {
+            "id": 76,
+            "state": "working",
+            "dist": 0
+          },
+          "pageX": 702,
+          "pageY": 385.2,
+          "tooltip": {
+            "title": "아젠의 시장",
+            "badge": "건물",
+            "status": "공사 중",
+            "hidden": false
+          },
+          "clickSelected": {
+            "kind": "building",
+            "id": 77,
+            "title": "관찰 대상"
+          }
+        },
+        "active": {
+          "id": 46,
+          "name": "발토르의 주거지",
+          "status": "활성",
+          "rows": [
+            "종류=주거지",
+            "현재 효과=수용력 +6%",
+            "위치=(127, 92)"
+          ],
+          "overviewButton": true
+        },
+        "damaged": {
+          "year": 318,
+          "building": "학당#186",
+          "city": "벨카르",
+          "hp": 55,
+          "status": "손상",
+          "rows": [
+            "종류=학당",
+            "현재 효과=기술 +9% · 불만 -3 × 50%",
+            "위치=(123, 23)",
+            "내구도=55 / 100",
+            "완공 연도=198년",
+            "공사 연수=3년",
+            "시대 양식=고대"
+          ]
+        },
+        "repair": {
+          "year": 319,
+          "status": "복구 공사 중",
+          "progress": 0.43,
+          "repairedStat": 12,
+          "doneYear": 321
+        },
+        "ruined": {
+          "year": 105,
+          "building": "주거지#76",
+          "city": "아젠",
+          "hp": 15,
+          "status": "폐허"
+        },
+        "toolPriority": {
+          "selectedEntity": null,
+          "providenceDelta": -18,
+          "event": "축복 — 코르반의 땅에 풍요가 내리다"
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 28827
+    },
+    {
+      "id": "LIVING-02",
+      "name": "실제 도로·상인 — 개요 레벨0 제외/고배율 노출, 상인·활성 도로 getVisibleEntities 실제 클릭→인스펙터·호버 요약, 상인 교역(caravanTrips) 증가, 도로 공사→개통 진행·통계 일치",
+      "status": "PASS",
+      "detail": {
+        "merchant": {
+          "year": 103,
+          "id": 10,
+          "cargo": "곡물",
+          "title": "상인 대상 — 곡물",
+          "status": "이동 중",
+          "rows": [
+            "실은 짐=곡물",
+            "인원=10명",
+            "출발 도시=로델",
+            "목적지=엘다르",
+            "왕복 횟수=31회",
+            "속도=2.4타일/년"
+          ]
+        },
+        "trips": {
+          "before": 133,
+          "after": 139,
+          "years": 2
+        },
+        "activeRoad": {
+          "id": 1,
+          "title": "엘다르–로델 도로",
+          "status": "활성",
+          "rows": {
+            "구간": "엘다르 ↔ 로델",
+            "길이": "5.7타일",
+            "상태": "활성",
+            "공사 연수": "3년",
+            "개통 연도": "4년",
+            "효과": "성장 +4% · 연구/문화 +6% · 교역 · 행군 +70%"
+          }
+        },
+        "roadConstruction": {
+          "year": 152,
+          "id": 29,
+          "status": "공사 중",
+          "progressPct": "46",
+          "rows": {
+            "구간": "엘다르 ↔ 이르시",
+            "길이": "7.2타일",
+            "상태": "공사 중",
+            "공사 연수": "3년",
+            "개통 연도": "미개통",
+            "효과": "성장 +4% · 연구/문화 +6% · 교역 · 행군 +70%"
+          },
+          "done": {
+            "year": 154,
+            "builtYear": 154,
+            "status": "활성",
+            "roadsCompleted": {
+              "before": 27,
+              "after": 29
+            }
+          }
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 13002
+    },
+    {
+      "id": "LIVING-03",
+      "name": "B7-01 회귀 — 공사 중 건물·도로와 작업 인부가 같은 중심에 공존해도 getVisibleEntities 포함·중심 호버/실제 클릭 시 공사 현장 인스펙터(sim 일치·진행률), 인부 기준점 실제 클릭 시 cohort 인스펙터, 104/155/600년 전 항목 자가 클릭 일치",
+      "status": "PASS",
+      "detail": {
+        "building": {
+          "year": 104,
+          "id": 77,
+          "title": "아젠의 시장",
+          "status": "공사 중",
+          "progress": "34%",
+          "tooltip": "아젠의 시장",
+          "builder": {
+            "id": 76,
+            "state": "working",
+            "x": 79.5,
+            "y": 45.5,
+            "dist": 0
+          },
+          "separationPx": 16
+        },
+        "buildingBuilder": {
+          "year": 104,
+          "id": 76,
+          "title": "인부 — 시장 현장",
+          "status": "작업 중",
+          "kindLabel": "인부",
+          "progress": "34%",
+          "selectedKind": "cohort"
+        },
+        "road": {
+          "year": 104,
+          "id": 18,
+          "title": "베르난–아젠 도로",
+          "status": "공사 중",
+          "progress": "40%",
+          "tooltip": "베르난–아젠 도로",
+          "builder": {
+            "id": 77,
+            "state": "working",
+            "x": 79.5,
+            "y": 48,
+            "dist": 0
+          }
+        },
+        "roadBuilder": {
+          "year": 104,
+          "id": 77,
+          "title": "인부 — 베르난–아젠 도로 공사장",
+          "status": "작업 중",
+          "kindLabel": "인부",
+          "progress": "40%",
+          "selectedKind": "cohort"
+        },
+        "selfClick": {
+          "104": {
+            "focusBuildingId": 77,
+            "visible": 19,
+            "clicked": 19,
+            "skippedDom": 0,
+            "hitTestChecked": 19,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 3,
+              "building": 15,
+              "road": 1
+            }
+          },
+          "155": {
+            "focusBuildingId": 129,
+            "visible": 33,
+            "clicked": 33,
+            "skippedDom": 0,
+            "hitTestChecked": 33,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 8,
+              "building": 25
+            }
+          },
+          "600": {
+            "focusBuildingId": 548,
+            "visible": 72,
+            "clicked": 62,
+            "skippedDom": 10,
+            "hitTestChecked": 72,
+            "mismatches": 0,
+            "kinds": {
+              "cohort": 4,
+              "building": 62,
+              "road": 6
+            }
+          }
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 66526
+    },
+    {
+      "id": "ARMY-01",
+      "name": "실제 원정·공성·점령 — 개요(레벨0) 군단 마커·실제 클릭→인스펙터, 고배율 행군·공성/전투 인스펙터(공성 진행률·공격/수비), 1틱 이상 공성 후 실제 점령(사건·소유권·깃발·건물 손상·귀환), 귀환 완료 후 사라짐 안내",
+      "status": "PASS",
+      "detail": {
+        "marchOverview": {
+          "year": 308,
+          "army": "제1군단(1)",
+          "leader": "카스피안",
+          "civ": "코르반",
+          "targetCity": "벨카르",
+          "strength": 219,
+          "detailLevel": 0,
+          "event": "장군 카스피안, 제1군단 이끌고 벨카르를 향해 행군하다",
+          "rows": [
+            "지휘관=카스피안",
+            "병력=219명 (초기 219명)",
+            "사기=86%",
+            "속도=2.5타일/년",
+            "출발 도시=아르넬",
+            "목표 도시=벨카르",
+            "창설 연도=308년"
+          ]
+        },
+        "marchZoom": {
+          "year": 309,
+          "detailLevel": 2,
+          "pxPerTile": 30.31,
+          "armiesRendered": 1,
+          "peopleRendered": 103,
+          "distance": {
+            "before": 2.61,
+            "after": 0.61
+          }
+        },
+        "siegeArmy": {
+          "year": 311,
+          "city": "벨카르",
+          "battleId": 1,
+          "progressBefore": 0,
+          "progressAfter": 0.279,
+          "years": 1,
+          "strength": {
+            "before": 219,
+            "after": 207
+          },
+          "status": "공성 중",
+          "progressPct": "28"
+        },
+        "battleInspector": {
+          "name": "벨카르 공성전",
+          "subtitle": "코르반 대 페르미온",
+          "status": "공성 중",
+          "progressPct": "28",
+          "rows": [
+            "공격 측=코르반 · 207명",
+            "수비 측=페르미온 · 731명",
+            "공격력=195",
+            "수비력=117",
+            "전투 연수=1년",
+            "성벽=성벽 없음"
+          ]
+        },
+        "capture": {
+          "year": 315,
+          "city": "벨카르",
+          "from": "페르미온",
+          "to": "코르반",
+          "capturedYear": 315,
+          "event": "장군 카스피안의 제1군단, 벨카르 함락",
+          "eventText": "코르반의 장군 카스피안이 이끄는 제1군단이 페르미온의 벨카르를 함락시켰다. 도시에는 코르반의 깃발이 내걸렸다.",
+          "buildings": [
+            "주거지#183:active(100/100)",
+            "시장#184:damaged(55/100)",
+            "학당#186:damaged(55/100)",
+            "작업장#249:active(100/100)"
+          ],
+          "armyAfter": {
+            "id": 1,
+            "state": "returning",
+            "strength": 164
+          },
+          "siege": {
+            "progressBefore": 0.955,
+            "years": 4,
+            "leader": "카스피안",
+            "army": "제1군단"
+          },
+          "ownerTiles": 299,
+          "chronicleDom": true
+        },
+        "disappeared": {
+          "year": 318,
+          "dataState": "missing",
+          "title": "관찰 대상이 사라졌습니다",
+          "missingTitle": "군단이 귀환을 마쳤습니다",
+          "missingText": "군단이 귀환을 마치고 해체되었거나 더 이상 활동하지 않습니다. 다른 대상을 클릭하거나 총람으로 돌아가세요.",
+          "buttons": {
+            "focusHidden": true,
+            "civHidden": false,
+            "overviewHidden": false
+          }
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 18926
+    },
+    {
+      "id": "REBEL-01",
+      "name": "불만·반란 — 도시 불만(임계 45 이상)·표식, 반란 민병대 고배율 실제 클릭→인스펙터(지도자/병력/목표/상태)·행군 갱신, 반란 성공 후 새 문명·founderLeader·도시 이전·봉기 이벤트/연대기·원 소속 유지",
+      "status": "PASS",
+      "detail": {
+        "rebel": {
+          "year": 315,
+          "id": 285,
+          "label": "반란 민병대",
+          "leader": "루카스",
+          "count": 170,
+          "figures": 5,
+          "cargo": "민병대",
+          "targetCity": "벨카르",
+          "targetUnrest": 46,
+          "unrestReasons": [
+            "정복지의 불만 +25",
+            "전쟁 피로 +11",
+            "수도와 단절 +10",
+            "기본 불만 +8"
+          ],
+          "parent": "코르반",
+          "detailLevel": 2,
+          "status": "행군 중",
+          "rows": [
+            "지도자=루카스",
+            "병력=170명",
+            "목표 도시=벨카르",
+            "상태=행군 중",
+            "남은 거리=2.2타일",
+            "구호=새 나라를 세워라"
+          ],
+          "march": {
+            "fromYear": 315,
+            "toYear": 316,
+            "distance": {
+              "before": 2.2,
+              "after": 0.6
+            }
+          }
+        },
+        "revolt": {
+          "year": 317,
+          "event": "봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다",
+          "eventText": "루카스가 이끄는 시민군이 벨카르를 점령하고 새 나라 아스텔리아를 세웠다. 코르반은 한 도시를 잃고 흔들렸다.",
+          "newCiv": {
+            "id": 8,
+            "name": "아스텔리아",
+            "founderLeader": "루카스",
+            "bornYear": 317,
+            "alive": true,
+            "cityIds": [
+              45
+            ],
+            "pop": 554,
+            "predecessorId": null
+          },
+          "city": {
+            "name": "벨카르",
+            "from": "코르반",
+            "to": "아스텔리아",
+            "unrestAfter": 25,
+            "reasons": [
+              "새 나라의 출범"
+            ]
+          },
+          "parent": {
+            "name": "코르반",
+            "alive": true,
+            "cityCountBefore": 7,
+            "cityCountAfter": 6,
+            "stabilityBefore": 78,
+            "stabilityAfter": 68.7
+          },
+          "rebellions": 1,
+          "parentCollapseSameYear": false
+        },
+        "newCivCard": {
+          "name": "아스텔리아",
+          "status": "생존",
+          "life": "제 317년 건국",
+          "tile": [
+            121,
+            23
+          ],
+          "viaChronicle": "제 317년 | 분열 | 코르반 | 봉기 — 루카스의 시민군, 벨카르에 새 나라 아스텔리아를 세우다 | 루카스가 이끄는 시민군이 벨카르를 점령하"
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 10258
+    },
+    {
+      "id": "INSPECTOR-01",
+      "name": "관찰 인스펙터 반응형/접근성 — 1440×900·1280×720·1024×768·390×844·844×390에서 건물/군단/전투/반란/사라짐 넘침·가림 없음, 버튼 실제 클릭/터치 가능·접근 이름·포커스 링/Enter, 중복 id 0",
+      "status": "PASS",
+      "detail": {
+        "390": {
+          "states": {
+            "building": {
+              "name": "노바라의 주거지",
+              "status": "활성",
+              "dataState": "live",
+              "scrollH": 508,
+              "clientH": 441,
+              "panel": {
+                "l": 6,
+                "t": 105,
+                "r": 384,
+                "b": 606
+              }
+            },
+            "army": {
+              "name": "장군 카스피안의 제1군단",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 557,
+              "clientH": 441,
+              "panel": {
+                "l": 6,
+                "t": 105,
+                "r": 384,
+                "b": 606
+              }
+            },
+            "battle": {
+              "name": "벨카르 공성전",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 501,
+              "clientH": 441,
+              "panel": {
+                "l": 6,
+                "t": 105,
+                "r": 384,
+                "b": 606
+              }
+            },
+            "rebel": {
+              "name": "반란 민병대 — 루카스",
+              "status": "행군 중",
+              "dataState": "live",
+              "scrollH": 451,
+              "clientH": 441,
+              "panel": {
+                "l": 6,
+                "t": 105,
+                "r": 384,
+                "b": 606
+              }
+            },
+            "missing": {
+              "name": "관찰 대상이 해산되었습니다",
+              "status": "",
+              "dataState": "missing",
+              "scrollH": 441,
+              "clientH": 441,
+              "panel": {
+                "l": 6,
+                "t": 105,
+                "r": 384,
+                "b": 606
+              }
+            }
+          },
+          "touch": [
+            "building:focus:168x44",
+            "building:civ:168x44",
+            "building:overview:342x44",
+            "army:focus:168x44",
+            "army:civ:168x44",
+            "army:overview:342x44",
+            "battle:focus:168x44",
+            "battle:civ:168x44",
+            "battle:overview:342x44",
+            "rebel:focus:168x44",
+            "rebel:civ:168x44",
+            "rebel:overview:342x44",
+            "missing:civ:168x44",
+            "missing:overview:168x44"
+          ],
+          "civButton": {
+            "name": "베르단",
+            "tab": "overview"
+          },
+          "overviewButton": {
+            "tab": "overview"
+          }
+        },
+        "1024": {
+          "states": {
+            "building": {
+              "name": "노바라의 주거지",
+              "status": "활성",
+              "dataState": "live",
+              "scrollH": 590,
+              "clientH": 476,
+              "panel": {
+                "l": 742,
+                "t": 66,
+                "r": 1014,
+                "b": 588
+              }
+            },
+            "army": {
+              "name": "장군 카스피안의 제1군단",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 708,
+              "clientH": 476,
+              "panel": {
+                "l": 742,
+                "t": 66,
+                "r": 1014,
+                "b": 588
+              }
+            },
+            "battle": {
+              "name": "벨카르 공성전",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 640,
+              "clientH": 476,
+              "panel": {
+                "l": 742,
+                "t": 66,
+                "r": 1014,
+                "b": 588
+              }
+            },
+            "rebel": {
+              "name": "반란 민병대 — 루카스",
+              "status": "행군 중",
+              "dataState": "live",
+              "scrollH": 593,
+              "clientH": 476,
+              "panel": {
+                "l": 742,
+                "t": 66,
+                "r": 1014,
+                "b": 588
+              }
+            },
+            "missing": {
+              "name": "관찰 대상이 해산되었습니다",
+              "status": "",
+              "dataState": "missing",
+              "scrollH": 476,
+              "clientH": 476,
+              "panel": {
+                "l": 742,
+                "t": 66,
+                "r": 1014,
+                "b": 588
+              }
+            }
+          },
+          "touch": [
+            "building:focus:226x38",
+            "building:civ:226x38",
+            "building:overview:226x38",
+            "army:focus:226x38",
+            "army:civ:226x38",
+            "army:overview:226x38",
+            "battle:focus:226x38",
+            "battle:civ:226x38",
+            "battle:overview:226x38",
+            "rebel:focus:226x38",
+            "rebel:civ:226x38",
+            "rebel:overview:226x38",
+            "missing:civ:226x38",
+            "missing:overview:226x38"
+          ],
+          "civButton": {
+            "name": "베르단",
+            "tab": "map"
+          },
+          "overviewButton": {
+            "tab": "map"
+          }
+        },
+        "1280": {
+          "states": {
+            "building": {
+              "name": "노바라의 주거지",
+              "status": "활성",
+              "dataState": "live",
+              "scrollH": 520,
+              "clientH": 428,
+              "panel": {
+                "l": 956.4,
+                "t": 66,
+                "r": 1270,
+                "b": 540
+              }
+            },
+            "army": {
+              "name": "장군 카스피안의 제1군단",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 619,
+              "clientH": 428,
+              "panel": {
+                "l": 956.4,
+                "t": 66,
+                "r": 1270,
+                "b": 540
+              }
+            },
+            "battle": {
+              "name": "벨카르 공성전",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 532,
+              "clientH": 428,
+              "panel": {
+                "l": 956.4,
+                "t": 66,
+                "r": 1270,
+                "b": 540
+              }
+            },
+            "rebel": {
+              "name": "반란 민병대 — 루카스",
+              "status": "행군 중",
+              "dataState": "live",
+              "scrollH": 484,
+              "clientH": 428,
+              "panel": {
+                "l": 956.4,
+                "t": 66,
+                "r": 1270,
+                "b": 540
+              }
+            },
+            "missing": {
+              "name": "관찰 대상이 해산되었습니다",
+              "status": "",
+              "dataState": "missing",
+              "scrollH": 428,
+              "clientH": 428,
+              "panel": {
+                "l": 956.4,
+                "t": 66,
+                "r": 1270,
+                "b": 540
+              }
+            }
+          },
+          "touch": [
+            "building:focus:268x38",
+            "building:civ:130x38",
+            "building:overview:130x38",
+            "army:focus:268x38",
+            "army:civ:130x38",
+            "army:overview:130x38",
+            "battle:focus:268x38",
+            "battle:civ:130x38",
+            "battle:overview:130x38",
+            "rebel:focus:268x38",
+            "rebel:civ:130x38",
+            "rebel:overview:130x38",
+            "missing:civ:130x38",
+            "missing:overview:130x38"
+          ],
+          "civButton": {
+            "name": "베르단",
+            "tab": "map"
+          },
+          "overviewButton": {
+            "tab": "map"
+          }
+        },
+        "1440": {
+          "states": {
+            "building": {
+              "name": "노바라의 주거지",
+              "status": "활성",
+              "dataState": "live",
+              "scrollH": 580,
+              "clientH": 580,
+              "panel": {
+                "l": 1100,
+                "t": 74,
+                "r": 1428,
+                "b": 704
+              }
+            },
+            "army": {
+              "name": "장군 카스피안의 제1군단",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 619,
+              "clientH": 580,
+              "panel": {
+                "l": 1100,
+                "t": 74,
+                "r": 1428,
+                "b": 704
+              }
+            },
+            "battle": {
+              "name": "벨카르 공성전",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 580,
+              "clientH": 580,
+              "panel": {
+                "l": 1100,
+                "t": 74,
+                "r": 1428,
+                "b": 704
+              }
+            },
+            "rebel": {
+              "name": "반란 민병대 — 루카스",
+              "status": "행군 중",
+              "dataState": "live",
+              "scrollH": 580,
+              "clientH": 580,
+              "panel": {
+                "l": 1100,
+                "t": 74,
+                "r": 1428,
+                "b": 704
+              }
+            },
+            "missing": {
+              "name": "관찰 대상이 해산되었습니다",
+              "status": "",
+              "dataState": "missing",
+              "scrollH": 580,
+              "clientH": 580,
+              "panel": {
+                "l": 1100,
+                "t": 74,
+                "r": 1428,
+                "b": 704
+              }
+            }
+          },
+          "touch": [
+            "building:focus:282x38",
+            "building:civ:138x38",
+            "building:overview:138x38",
+            "army:focus:282x38",
+            "army:civ:138x38",
+            "army:overview:138x38",
+            "battle:focus:282x38",
+            "battle:civ:138x38",
+            "battle:overview:138x38",
+            "rebel:focus:282x38",
+            "rebel:civ:138x38",
+            "rebel:overview:138x38",
+            "missing:civ:138x38",
+            "missing:overview:138x38"
+          ],
+          "civButton": {
+            "name": "베르단",
+            "tab": "map"
+          },
+          "keyboard": {
+            "focusRing": "solid 2px",
+            "tabIndex": 0,
+            "camAfterEnter": {
+              "x": 122,
+              "y": 24.2
+            },
+            "overviewEnter": true
+          },
+          "overviewButton": {
+            "tab": "map"
+          }
+        },
+        "844L": {
+          "states": {
+            "building": {
+              "name": "노바라의 주거지",
+              "status": "활성",
+              "dataState": "live",
+              "scrollH": 418,
+              "clientH": 246,
+              "panel": {
+                "l": 6,
+                "t": 46,
+                "r": 838,
+                "b": 342
+              }
+            },
+            "army": {
+              "name": "장군 카스피안의 제1군단",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 467,
+              "clientH": 246,
+              "panel": {
+                "l": 6,
+                "t": 46,
+                "r": 838,
+                "b": 342
+              }
+            },
+            "battle": {
+              "name": "벨카르 공성전",
+              "status": "공성 중",
+              "dataState": "live",
+              "scrollH": 411,
+              "clientH": 246,
+              "panel": {
+                "l": 6,
+                "t": 46,
+                "r": 838,
+                "b": 342
+              }
+            },
+            "rebel": {
+              "name": "반란 민병대 — 루카스",
+              "status": "행군 중",
+              "dataState": "live",
+              "scrollH": 361,
+              "clientH": 246,
+              "panel": {
+                "l": 6,
+                "t": 46,
+                "r": 838,
+                "b": 342
+              }
+            },
+            "missing": {
+              "name": "관찰 대상이 해산되었습니다",
+              "status": "",
+              "dataState": "missing",
+              "scrollH": 246,
+              "clientH": 246,
+              "panel": {
+                "l": 6,
+                "t": 46,
+                "r": 838,
+                "b": 342
+              }
+            }
+          },
+          "touch": [
+            "building:focus:261x38",
+            "building:civ:261x38",
+            "building:overview:261x38",
+            "army:focus:261x38",
+            "army:civ:261x38",
+            "army:overview:261x38",
+            "battle:focus:261x38",
+            "battle:civ:261x38",
+            "battle:overview:261x38",
+            "rebel:focus:261x38",
+            "rebel:civ:261x38",
+            "rebel:overview:261x38",
+            "missing:civ:395x38",
+            "missing:overview:395x38"
+          ],
+          "civButton": {
+            "name": "베르단",
+            "tab": "overview"
+          },
+          "overviewButton": {
+            "tab": "overview"
+          }
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 49988
+    },
+    {
+      "id": "INSPECTOR-02",
+      "name": "모바일 엔티티 탭 흐름(390×844·844×390) — 지도에서 실제 터치로 엔티티 선택→총람 시트 인스펙터 표시→\"이 문명 관찰\"/\"총람으로\" 터치 동작·터치 타깃·중복 id 0·스크린샷",
+      "status": "PASS",
+      "detail": {
+        "390": {
+          "tapped": "army#1",
+          "title": "장군 카스피안의 제1군단",
+          "status": "공성 중",
+          "kindLabel": "군단",
+          "sheet": {
+            "tab": "overview",
+            "panel": {
+              "left": 6,
+              "top": 105,
+              "right": 384,
+              "bottom": 606,
+              "width": 378,
+              "height": 501
+            }
+          },
+          "buttons": {
+            "civ": {
+              "size": [
+                168,
+                44
+              ],
+              "hitOk": true,
+              "aria": "이 문명 관찰 — 코르반"
+            },
+            "overview": {
+              "size": [
+                342,
+                44
+              ],
+              "hitOk": true
+            }
+          },
+          "civCard": {
+            "name": "코르반",
+            "status": "생존",
+            "tab": "overview"
+          },
+          "overviewReturn": {
+            "tab": "overview",
+            "rankRows": 8
+          }
+        },
+        "844L": {
+          "tapped": "army#1",
+          "title": "장군 카스피안의 제1군단",
+          "status": "공성 중",
+          "kindLabel": "군단",
+          "sheet": {
+            "tab": "overview",
+            "panel": {
+              "left": 6,
+              "top": 46,
+              "right": 838,
+              "bottom": 342,
+              "width": 832,
+              "height": 296
+            }
+          },
+          "buttons": {
+            "civ": {
+              "size": [
+                261,
+                38
+              ],
+              "hitOk": true,
+              "aria": "이 문명 관찰 — 코르반"
+            },
+            "overview": {
+              "size": [
+                261,
+                38
+              ],
+              "hitOk": true
+            }
+          },
+          "civCard": {
+            "name": "코르반",
+            "status": "생존",
+            "tab": "overview"
+          },
+          "overviewReturn": {
+            "tab": "overview",
+            "rankRows": 8
+          }
+        }
+      },
+      "error": null,
+      "section": "6. 실제 행위자 계층 — 건물·도로·상인·군단·전투·반란·인스펙터",
+      "ms": 19485
+    },
+    {
+      "id": "WORLD-03",
+      "name": "세계 유형 5종 로드·시각 차이 — ?seed=70417&world=<key> 5종 실제 로드, 유형 메타/총람/지형 시그니처 차이, 자동 재생·도구·문명 카드, 콘솔 0, 스크린샷 5장",
+      "status": "PASS",
+      "detail": {
+        "classic": {
+          "name": "네 대륙의 세계",
+          "desc": "중앙의 큰 대륙과 서쪽·북동·남동의 대륙이 바다로 나뉜 고전적인 세계.",
+          "seed": 70417,
+          "land": 7255,
+          "ratio": 0.4152,
+          "terrainHash": "b4b05cf7",
+          "landHash": "c071e19c",
+          "yearAdvance": 2,
+          "activeCivs": 6,
+          "card": "엘바렌",
+          "screenshot": "58-world-classic.png",
+          "fitLabel": "100%"
+        },
+        "pangaea": {
+          "name": "초대륙의 세계",
+          "desc": "거대한 초대륙이 세계를 지배하고, 먼 바다 건너 작은 대륙들이 떠 있는 세계.",
+          "seed": 70417,
+          "land": 7315,
+          "ratio": 0.4187,
+          "terrainHash": "f0e8dc32",
+          "landHash": "863e48b4",
+          "yearAdvance": 2,
+          "activeCivs": 6,
+          "card": "벨페곤",
+          "screenshot": "59-world-pangaea.png",
+          "fitLabel": "100%"
+        },
+        "archipelago": {
+          "name": "군도의 세계",
+          "desc": "크고 작은 섬들이 바다를 가로질러 흩어져 항해와 해상 교역이 중요한 세계.",
+          "seed": 70417,
+          "land": 6820,
+          "ratio": 0.3903,
+          "terrainHash": "d0cf0499",
+          "landHash": "195d6477",
+          "yearAdvance": 2,
+          "activeCivs": 6,
+          "card": "벨루니아",
+          "screenshot": "60-world-archipelago.png",
+          "fitLabel": "100%"
+        },
+        "twin": {
+          "name": "쌍둥이 대륙의 세계",
+          "desc": "두 개의 거대한 대륙이 중앙 바다를 사이에 두고 마주 보는 세계.",
+          "seed": 70417,
+          "land": 7169,
+          "ratio": 0.4103,
+          "terrainHash": "b75c2af7",
+          "landHash": "27e6cd2c",
+          "yearAdvance": 2,
+          "activeCivs": 6,
+          "card": "엘리시움",
+          "screenshot": "61-world-twin.png",
+          "fitLabel": "100%"
+        },
+        "fractured": {
+          "name": "분열된 세계",
+          "desc": "네 갈래 대륙이 중앙의 내해를 둘러싸고 조각조각 맞물린 세계.",
+          "seed": 70417,
+          "land": 7441,
+          "ratio": 0.4259,
+          "terrainHash": "f5020fa7",
+          "landHash": "7178f5ac",
+          "yearAdvance": 2,
+          "activeCivs": 6,
+          "card": "오로라",
+          "screenshot": "62-world-fractured.png",
+          "fitLabel": "100%"
+        }
+      },
+      "error": null,
+      "section": "7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지",
+      "ms": 23937
+    },
+    {
+      "id": "WORLD-04",
+      "name": "무작위 첫 방문·새 세계 다양성·URL 재현 — 파라미터 없음 10회+ 랜덤 시드/유형·새로고침 재현, URL 정규화(seed/archetype/world/무효 world), 새 세계 8연속(새 시드+직전과 다른 유형·로딩/선택/도구/인스펙터 초기화·자동 재생), 총람 하단 1440/1280/390 레이아웃",
+      "status": "PASS",
+      "detail": {
+        "randomVisits": [
+          {
+            "i": 1,
+            "seed": 175360,
+            "world": "twin",
+            "worldName": "쌍둥이 대륙의 세계",
+            "terrainHash": "acb8bdef",
+            "landHash": "1e415f8e",
+            "reloadReproduced": true
+          },
+          {
+            "i": 2,
+            "seed": 859188,
+            "world": "archipelago",
+            "worldName": "군도의 세계",
+            "terrainHash": "b43ab8e3",
+            "landHash": "eb82910c",
+            "reloadReproduced": true
+          },
+          {
+            "i": 3,
+            "seed": 263948,
+            "world": "twin",
+            "worldName": "쌍둥이 대륙의 세계",
+            "terrainHash": "8a60e922",
+            "landHash": "86ea67d3",
+            "reloadReproduced": true
+          },
+          {
+            "i": 4,
+            "seed": 770263,
+            "world": "twin",
+            "worldName": "쌍둥이 대륙의 세계",
+            "terrainHash": "f76217aa",
+            "landHash": "9a3ff92f",
+            "reloadReproduced": true
+          },
+          {
+            "i": 5,
+            "seed": 123550,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "terrainHash": "23ea8e2f",
+            "landHash": "8a800e50",
+            "reloadReproduced": true
+          },
+          {
+            "i": 6,
+            "seed": 470719,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "terrainHash": "21c4d2ff",
+            "landHash": "cf24cc62",
+            "reloadReproduced": true
+          },
+          {
+            "i": 7,
+            "seed": 291371,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "terrainHash": "fb7b26b9",
+            "landHash": "57b6ddae",
+            "reloadReproduced": true
+          },
+          {
+            "i": 8,
+            "seed": 69570,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "terrainHash": "c362c145",
+            "landHash": "44734590",
+            "reloadReproduced": true
+          },
+          {
+            "i": 9,
+            "seed": 919382,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "terrainHash": "2ff65129",
+            "landHash": "f9d919d0",
+            "reloadReproduced": true
+          },
+          {
+            "i": 10,
+            "seed": 180994,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "terrainHash": "5741f54e",
+            "landHash": "b0df05d1",
+            "reloadReproduced": true
+          },
+          {
+            "i": 11,
+            "seed": 718323,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "terrainHash": "b8b890a8",
+            "landHash": "7545c758",
+            "reloadReproduced": true
+          },
+          {
+            "i": 12,
+            "seed": 829801,
+            "world": "pangaea",
+            "worldName": "초대륙의 세계",
+            "terrainHash": "c7ddf2c8",
+            "landHash": "60a60f36",
+            "reloadReproduced": true
+          }
+        ],
+        "urlCases": {
+          "seedOnly": {
+            "query": "?seed=70417",
+            "resultUrl": "/repo/?seed=70417&world=classic",
+            "seed": 70417,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "terrainHash": "b4b05cf7"
+          },
+          "archetypeAlias": {
+            "query": "?seed=70417&archetype=twin",
+            "resultUrl": "/repo/?seed=70417&world=twin",
+            "seed": 70417,
+            "world": "twin",
+            "worldName": "쌍둥이 대륙의 세계",
+            "terrainHash": "b75c2af7"
+          },
+          "worldOnly": {
+            "query": "?world=archipelago",
+            "resultUrl": "/repo/?world=archipelago&seed=709245",
+            "seed": 709245,
+            "world": "archipelago",
+            "worldName": "군도의 세계",
+            "terrainHash": "13c30eee"
+          },
+          "invalidWorld": {
+            "query": "?seed=70417&world=bogus",
+            "resultUrl": "/repo/?seed=70417&world=classic",
+            "seed": 70417,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "terrainHash": "b4b05cf7"
+          }
+        },
+        "newWorldClicks": [
+          {
+            "i": 1,
+            "seed": 167279,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=167279&world=fractured",
+            "toasts": 1
+          },
+          {
+            "i": 2,
+            "seed": 488839,
+            "world": "pangaea",
+            "worldName": "초대륙의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=488839&world=pangaea",
+            "toasts": 1
+          },
+          {
+            "i": 3,
+            "seed": 878424,
+            "world": "archipelago",
+            "worldName": "군도의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=878424&world=archipelago",
+            "toasts": 1
+          },
+          {
+            "i": 4,
+            "seed": 610205,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=610205&world=classic",
+            "toasts": 1
+          },
+          {
+            "i": 5,
+            "seed": 952877,
+            "world": "fractured",
+            "worldName": "분열된 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=952877&world=fractured",
+            "toasts": 1
+          },
+          {
+            "i": 6,
+            "seed": 605059,
+            "world": "pangaea",
+            "worldName": "초대륙의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=605059&world=pangaea",
+            "toasts": 1
+          },
+          {
+            "i": 7,
+            "seed": 551004,
+            "world": "archipelago",
+            "worldName": "군도의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=551004&world=archipelago",
+            "toasts": 1
+          },
+          {
+            "i": 8,
+            "seed": 180800,
+            "world": "classic",
+            "worldName": "네 대륙의 세계",
+            "year": 100,
+            "autoYear": 101,
+            "url": "?seed=180800&world=classic",
+            "toasts": 1
+          }
+        ],
+        "footLayouts": {
+          "390": {
+            "viewport": [
+              390,
+              844
+            ],
+            "scroll": {
+              "l": 7,
+              "t": 164,
+              "r": 383,
+              "b": 605,
+              "ch": 441,
+              "sh": 620,
+              "st": 179
+            },
+            "foot": {
+              "l": 23,
+              "t": 544.4,
+              "r": 369,
+              "b": 588.9,
+              "w": 346,
+              "h": 44.5,
+              "sw": 346,
+              "cw": 346
+            },
+            "doc": [
+              390,
+              844
+            ],
+            "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+            "worldType": "쌍둥이 대륙의 세계"
+          },
+          "1280": {
+            "viewport": [
+              1280,
+              720
+            ],
+            "scroll": {
+              "l": 957.4,
+              "t": 111.5,
+              "r": 1269,
+              "b": 539,
+              "ch": 428,
+              "sh": 618,
+              "st": 190
+            },
+            "foot": {
+              "l": 973.4,
+              "t": 480.9,
+              "r": 1245,
+              "b": 525.4,
+              "w": 271.6,
+              "h": 44.5,
+              "sw": 272,
+              "cw": 272
+            },
+            "doc": [
+              1280,
+              720
+            ],
+            "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+            "worldType": "쌍둥이 대륙의 세계"
+          },
+          "1440": {
+            "viewport": [
+              1440,
+              900
+            ],
+            "scroll": {
+              "l": 1101,
+              "t": 123.5,
+              "r": 1427,
+              "b": 703,
+              "ch": 580,
+              "sh": 618,
+              "st": 38
+            },
+            "foot": {
+              "l": 1117,
+              "t": 644.9,
+              "r": 1403,
+              "b": 689.4,
+              "w": 286,
+              "h": 44.5,
+              "sw": 286,
+              "cw": 286
+            },
+            "doc": [
+              1440,
+              900
+            ],
+            "text": "세계 유형 쌍둥이 대륙의 세계 · 시드 70417 · 주소를 복사하면 같은 세계를 다시 볼 수 있습니다.",
+            "worldType": "쌍둥이 대륙의 세계"
+          }
+        },
+        "newWorldTypes": [
+          "classic",
+          "fractured",
+          "pangaea",
+          "archipelago"
+        ]
+      },
+      "error": null,
+      "section": "7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지",
+      "ms": 69582
+    },
+    {
+      "id": "TERRITORY-01",
+      "name": "도시 중심 연결 영토·월경지·포위 축소 — 모든 도시 8방향 연결(중심 포함)·고립 조각 0·influenceTarget 10..150, 자연 월경지 불만/월경지 반란→봉기, 포위 연간 축소→남은 영토 승자 이전, 실제 지도/스크린샷",
+      "status": "PASS",
+      "detail": {
+        "exclave": {
+          "year": 263,
+          "city": {
+            "id": 61,
+            "name": "카르멘",
+            "ownerName": "네레이아",
+            "tiles": 14,
+            "target": 34,
+            "isExclave": true,
+            "isCapital": false,
+            "unrest": 40,
+            "reasons": [
+              "월경지 — 통제 어려움 +15",
+              "수도와 단절 +14",
+              "기본 불만 +8",
+              "수도에서 멂 +8"
+            ]
+          },
+          "capital": {
+            "id": 2,
+            "name": "피르가",
+            "isExclave": false,
+            "isCapital": true
+          },
+          "capitalFloodReachesCity": false,
+          "audit": {
+            "year": 263,
+            "aliveCities": 62,
+            "centerBad": 0,
+            "disconnected": 0,
+            "disconnectedTiles": 0,
+            "orphanTiles": 0,
+            "targetBad": 0,
+            "boolBad": 0,
+            "capitalExclave": 0,
+            "exclaveReasonMissing": 0,
+            "civLandMismatch": 0,
+            "oneTileCities": []
+          },
+          "tooltip": "카르멘 | 네레이아 · 중세 | 인구 | 66 | 도시 연혁 | 제 262년 건설 | 지형 | 초원",
+          "screenshot": "65-desktop-territory-exclave.png"
+        },
+        "exclaveRebel": {
+          "year": 340,
+          "cohort": {
+            "id": 317,
+            "kind": "rebel",
+            "leaderName": "자파르",
+            "count": 175,
+            "state": "travel",
+            "x": 116.93366564136686,
+            "y": 46.627850559095975,
+            "targetCityId": 66,
+            "civId": 4,
+            "civName": "벨루니아"
+          },
+          "target": {
+            "id": 66,
+            "name": "세레스",
+            "ownerId": 4,
+            "ownerName": "벨루니아",
+            "tiles": 15,
+            "isExclave": true,
+            "isCapital": false,
+            "unrest": 45,
+            "reasons": [
+              "월경지 — 통제 어려움 +15",
+              "수도와 단절 +14",
+              "전쟁 피로 +12",
+              "기본 불만 +8"
+            ],
+            "x": 118,
+            "y": 44
+          },
+          "detailsStatus": "행군 중",
+          "inspector": {
+            "title": "반란 민병대 — 자파르",
+            "status": "행군 중",
+            "rows": [
+              "지도자=자파르",
+              "병력=175명",
+              "목표 도시=세레스",
+              "상태=행군 중",
+              "남은 거리=2.6타일",
+              "구호=새 나라를 세워라"
+            ]
+          },
+          "screenshot": "65b-desktop-territory-exclave-rebel.png",
+          "revolt": {
+            "year": 342,
+            "event": "봉기 — 자파르의 시민군, 세레스에 새 나라 아케론을 세우다",
+            "eventText": "자파르가 이끄는 시민군이 세레스를 점령하고 새 나라 아케론을 세웠다. 벨루니아는 한 도시를 잃고 흔들렸다.",
+            "newCiv": {
+              "id": 9,
+              "name": "아케론",
+              "founderLeader": "자파르",
+              "bornYear": 342,
+              "alive": true,
+              "cityIds": [
+                66
+              ],
+              "predecessorId": null
+            },
+            "city": {
+              "id": 66,
+              "name": "세레스",
+              "ownerId": 9,
+              "ownerName": "아케론",
+              "isExclave": false,
+              "isCapital": true
+            },
+            "parent": {
+              "id": 4,
+              "name": "벨루니아",
+              "alive": true,
+              "cityCount": 9
+            },
+            "audit": {
+              "year": 342,
+              "aliveCities": 69,
+              "centerBad": 0,
+              "disconnected": 0,
+              "disconnectedTiles": 0,
+              "orphanTiles": 0,
+              "targetBad": 0,
+              "boolBad": 0,
+              "capitalExclave": 0,
+              "exclaveReasonMissing": 0,
+              "civLandMismatch": 0,
+              "oneTileCities": []
+            }
+          }
+        },
+        "siege": {
+          "city": "벨카르",
+          "defender": "페르미온",
+          "attacker": "코르반",
+          "startYear": 310,
+          "captureYear": 315,
+          "startTiles": 13,
+          "steps": [
+            {
+              "year": 310,
+              "tiles": 13,
+              "underSiege": true
+            },
+            {
+              "year": 311,
+              "tiles": 11,
+              "underSiege": true,
+              "removed": 2,
+              "absorbed": 2,
+              "released": 0,
+              "centerOwned": true
+            },
+            {
+              "year": 312,
+              "tiles": 10,
+              "underSiege": true,
+              "removed": 1,
+              "absorbed": 1,
+              "released": 0,
+              "centerOwned": true
+            },
+            {
+              "year": 313,
+              "tiles": 9,
+              "underSiege": true,
+              "removed": 1,
+              "absorbed": 1,
+              "released": 0,
+              "centerOwned": true
+            },
+            {
+              "year": 314,
+              "tiles": 8,
+              "underSiege": true,
+              "removed": 1,
+              "absorbed": 1,
+              "released": 0,
+              "centerOwned": true
+            }
+          ],
+          "absorbed": 5,
+          "released": 0,
+          "tilesAtCapture": 8,
+          "remainingTransferred": 8,
+          "event": "장군 카스피안의 제1군단, 벨카르 함락",
+          "auditAtCapture": {
+            "year": 315,
+            "aliveCities": 65,
+            "centerBad": 0,
+            "disconnected": 0,
+            "disconnectedTiles": 0,
+            "orphanTiles": 0,
+            "targetBad": 0,
+            "boolBad": 0,
+            "capitalExclave": 0,
+            "exclaveReasonMissing": 0,
+            "civLandMismatch": 0,
+            "oneTileCities": []
+          },
+          "screenshots": [
+            "66-desktop-territory-siege-shrink.png",
+            "67-desktop-territory-siege-capture.png"
+          ]
+        },
+        "fullAudit": {
+          "startYear": 342,
+          "endYear": 1301,
+          "years": 960,
+          "badYears": 0,
+          "firstBad": null,
+          "totals": {
+            "cityYears": 107764,
+            "exclaveCityYears": 23039,
+            "oneTileCityYears": 511,
+            "targetBad": 0,
+            "boolBad": 0,
+            "capEx": 0,
+            "disconnected": 0,
+            "detachedTiles": 0,
+            "centerBad": 0,
+            "orphan": 0,
+            "landBad": 0,
+            "reasonMissing": 37,
+            "exclaveNamesCount": 94,
+            "oneTileNames": [
+              "사르렌",
+              "잔타르",
+              "잔젠"
+            ],
+            "exclaveCityShare": 0.2138,
+            "oneTileCityShare": 0.0047
+          }
+        },
+        "at1301": {
+          "year": 1301,
+          "audit": {
+            "year": 1301,
+            "aliveCities": 138,
+            "centerBad": 0,
+            "disconnected": 0,
+            "disconnectedTiles": 0,
+            "orphanTiles": 0,
+            "targetBad": 0,
+            "boolBad": 0,
+            "capitalExclave": 0,
+            "exclaveReasonMissing": 0,
+            "civLandMismatch": 0,
+            "oneTileCities": [
+              {
+                "id": 122,
+                "name": "잔젠",
+                "ownerName": "티탄디아"
+              }
+            ]
+          },
+          "cam": {
+            "z": 4.3307142857142855,
+            "fit": 4.3307142857142855,
+            "label": "100%"
+          },
+          "overview": {
+            "worldType": "네 대륙의 세계",
+            "seed": "70417"
+          },
+          "screenshot": "68-desktop-territory-1301.png"
+        },
+        "siegeMid": {
+          "year": 312,
+          "city": "벨카르",
+          "tiles": 10,
+          "underSiege": true,
+          "screenshot": "66-desktop-territory-siege-shrink.png"
+        }
+      },
+      "error": null,
+      "section": "7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지",
+      "ms": 19752
+    }
+  ]
+}

@@ -80,7 +80,30 @@ async function analyzeSnapshot(siteDir) {
   const sim = new simMod.Simulation(world, { warmStartYears: 100 });
   const hashAbcRaw = typeof rngMod.hashSeed === 'function' ? Number(rngMod.hashSeed('abc')) : NaN;
   const hashAbc = Number.isFinite(hashAbcRaw) ? Math.abs(Math.trunc(hashAbcRaw)) % 4294967296 : null;
-  const info = { startYear: sim.year, firstByType: {}, milestones: {}, checks: {}, at1301: null, initialCivs: Number(configMod.INITIAL_CIVS) || 6, hashAbc, eraFirstYear: {}, eraSamples: {}, multiHeirShowcases: null };
+  const info = { startYear: sim.year, firstByType: {}, milestones: {}, checks: {}, at1301: null, initialCivs: Number(configMod.INITIAL_CIVS) || 6, hashAbc, eraFirstYear: {}, eraSamples: {}, multiHeirShowcases: null, collapses: [], archetypes: {}, multiSiegeScene: null };
+  const fnv1a = (arr) => {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < arr.length; i += 1) {
+      h ^= arr[i];
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  };
+  // 세계 유형 5종 시드 70417 스냅샷 — 브라우저 실제 로드 결과와 대조하기 위한 지형/육지 시그니처.
+  for (const meta of (Array.isArray(configMod.WORLD_ARCHETYPES) ? configMod.WORLD_ARCHETYPES : [])) {
+    const w = worldMod.generateWorld(70417, { archetype: meta.key });
+    let land = 0;
+    for (let i = 0; i < w.land.length; i += 1) land += w.land[i] ? 1 : 0;
+    info.archetypes[meta.key] = {
+      key: meta.key, name: meta.name, desc: meta.desc, land, ratio: +(land / w.land.length).toFixed(4),
+      terrainHash: fnv1a(w.terrain), landHash: fnv1a(w.land),
+    };
+  }
+  // 도시 중심 연결 영토 / 월경지 / 포위 축소 동적 이정표.
+  const territory = { firstExclave: null, exclaveRebel: null, siege: null };
+  info.territory = territory;
+  const activeSieges = new Map();
+  let prevDamageCandidates = {};
   let firstMajorChartYear = null;
   let seenEvents = 0;
   // 실제 행위자 계층(건물/도로/코호트/군단/전투/반란) 동적 이정표 — 밸런스 변경과 무관하게 시드 70417의 실제 발생 연도를 찾는다.
@@ -104,7 +127,7 @@ async function analyzeSnapshot(siteDir) {
     strength: a.strength, initialStrength: a.initialStrength, morale: a.morale, state: a.state, x: a.x, y: a.y, createdYear: a.createdYear,
     pathLen: Array.isArray(a.path) ? a.path.length : 0, battleId: a.battleId ?? null,
   });
-  const agent = { start: null, seenEvents: 0, firstBuilding: null, firstRepair: null, firstDamaged: null, firstRuin: null, firstRoadBuilding: null, firstRoadDone: null, firstArmy: null, firstArmyReturning: null, firstArmyGone: null, firstSiege: null, firstCapture: null, firstRebel: null, firstRebelEvent: null };
+  const agent = { start: null, seenEvents: 0, firstBuilding: null, firstRepair: null, firstDamaged: null, firstRuin: null, firstRoadBuilding: null, firstRoadDone: null, firstClickableBuilding: null, firstClickableRoad: null, clickableRepairCase: null, firstArmy: null, firstArmyReturning: null, firstArmyGone: null, firstSiege: null, firstCapture: null, firstRebel: null, firstRebelEvent: null };
   info.agent = agent;
   const mark = (type, ev) => { if (!info.firstByType[type]) info.firstByType[type] = { year: ev.year, title: ev.title, importance: ev.importance }; };
   // 멸망 연속성(Dev-S2b): 정복 / 내란·대재앙 후계 / 상한 포화 시 이웃 흡수 구분
@@ -148,6 +171,7 @@ async function analyzeSnapshot(siteDir) {
       const ev = sim.events[i];
       if (!ev || ev.type !== 'collapse') continue;
       const cInfo = describeCollapse(sim, ev);
+      info.collapses.push(cInfo);
       if (!info.milestones.collapse) info.milestones.collapse = { ...cInfo, preYear: Math.max(100, cInfo.diedYear - 5), postYear: cInfo.diedYear + 5 };
       if (cInfo.kind === 'successor' && !info.milestones.firstSuccessorCollapse) info.milestones.firstSuccessorCollapse = cInfo;
       if (cInfo.kind === 'absorb' && !info.milestones.firstAbsorbCollapse) info.milestones.firstAbsorbCollapse = cInfo;
@@ -175,10 +199,49 @@ async function analyzeSnapshot(siteDir) {
     }
     agent.seenEvents = sim.events.length;
     if (!agent.firstBuilding) { const b = sim.buildings.find((x) => x.status === 'building' && !x._isRepair); if (b) agent.firstBuilding = bSnap(sim, b, y); }
+    if (!agent.firstClickableBuilding) {
+      // 공사 중 건물은 인부 코호트가 중심을 덮으면 getVisibleEntities/히트테스트에서 제외된다.
+      // 1440×900·rel 5.0 기준 포커스에서 건물 박스 중심(보정 -0.2z)이 인부 반경(10px) 밖인 실제 클릭 가능 사례를 동적으로 찾는다.
+      for (const b of sim.buildings) {
+        if (!b || b.status !== 'building' || b._isRepair) continue;
+        const builders = sim.cohorts.filter((c) => c.kind === 'builder' && c.targetBuildingId === b.id);
+        const safe = builders.every((c) => 21.655 * Math.hypot(c.x - b.x, c.y - b.y + 0.2) > 12);
+        if (!safe) continue;
+        agent.firstClickableBuilding = { ...bSnap(sim, b, y), builders: builders.length };
+        break;
+      }
+    }
     if (!agent.firstRepair) { const b = sim.buildings.find((x) => x.status === 'building' && x._isRepair); if (b) agent.firstRepair = bSnap(sim, b, y); }
     if (!agent.firstDamaged) { const b = sim.buildings.find((x) => x.status === 'damaged'); if (b) agent.firstDamaged = bSnap(sim, b, y); }
+    // 클릭 가능한(코호트에 중심이 가리지 않는) 손상 건물이 다음 해에 복구 공사로 전환되는 사례를 동적으로 찾는다.
+    if (!agent.clickableRepairCase) {
+      for (const b of sim.buildings) {
+        if (!b || b.status !== 'building' || !b._isRepair) continue;
+        const prev = prevDamageCandidates[b.id];
+        if (prev) { agent.clickableRepairCase = { ...prev, repairYear: y, progressAtRepair: b.progress }; break; }
+      }
+    }
+    const nextDamageCandidates = {};
+    for (const b of sim.buildings) {
+      if (!b || b.status !== 'damaged' || b._isRepair) continue;
+      const near = sim.cohorts.some((c) => { const z = 19.9226; const rad = Math.max(10, Math.min(22, z * 0.3)); return z * Math.hypot(c.x - b.x, c.y - b.y + 0.2) <= rad + 1; });
+      if (!near) nextDamageCandidates[b.id] = { ...bSnap(sim, b, y), damagedYear: y };
+    }
+    prevDamageCandidates = nextDamageCandidates;
     if (!agent.firstRuin) { const b = sim.buildings.find((x) => x.status === 'ruined'); if (b) agent.firstRuin = bSnap(sim, b, y); }
     if (!agent.firstRoadBuilding) { const r = sim.roads.find((x) => x.status === 'building'); if (r) agent.firstRoadBuilding = roadSnap(sim, r, y); }
+    if (!agent.firstClickableRoad) {
+      // 1440×900·rel 3.3 기준 포커스에서 도로 중간점이 인부 반경(10px) 밖인 실제 클릭 가능 도로 공사 사례를 동적으로 찾는다.
+      for (const r of sim.roads) {
+        if (!r || r.status !== 'building') continue;
+        const mx = (r.ax + r.bx) / 2, my = (r.ay + r.by) / 2;
+        const builders = sim.cohorts.filter((c) => c.kind === 'builder' && c.targetRoadId === r.id);
+        const safe = builders.every((c) => 14.2923 * Math.hypot(c.x - mx, c.y - my) > 12);
+        if (!safe) continue;
+        agent.firstClickableRoad = { ...roadSnap(sim, r, y), mx, my, builders: builders.length };
+        break;
+      }
+    }
     if (agent.firstRoadBuilding && !agent.firstRoadDone) {
       const r = typeof sim.getRoad === 'function' ? sim.getRoad(agent.firstRoadBuilding.id) : sim.roads.find((x) => x.id === agent.firstRoadBuilding.id);
       if (r && r.status === 'active') agent.firstRoadDone = roadSnap(sim, r, y);
@@ -220,6 +283,93 @@ async function analyzeSnapshot(siteDir) {
         };
       }
     }
+    // 도시 중심 연결 영토 — 첫 월경지(불만 사유 포함), 월경지 반란, 포위 축소→함락 장면을 동적으로 찾는다.
+    if (!territory.firstExclave) {
+      for (const c of sim.cities) {
+        if (!c || !c.alive || !c.isExclave || c.isCapital) continue;
+        const owner = sim.getCiv(c.ownerId);
+        if (!owner || owner.capitalCityId === c.id) continue;
+        const reasons = Array.isArray(c.unrestReasons) ? c.unrestReasons.slice() : [];
+        const reason = reasons.find((r) => typeof r === 'string' && r.startsWith('월경지'));
+        if (!reason) continue;
+        territory.firstExclave = {
+          year: y, cityId: c.id, cityName: c.name, ownerId: c.ownerId, ownerName: owner.name,
+          capitalCityId: owner.capitalCityId, tiles: c.tiles, unrest: c.unrest, reasons, reason,
+        };
+        break;
+      }
+    }
+    if (!territory.exclaveRebel) {
+      for (const c of sim.cohorts) {
+        if (!c || c.kind !== 'rebel') continue;
+        const tc = sim.getCity(c.targetCityId);
+        if (!tc || !tc.alive || !tc.isExclave) continue;
+        const reasons = Array.isArray(tc.unrestReasons) ? tc.unrestReasons.slice() : [];
+        if (!reasons.some((r) => typeof r === 'string' && r.startsWith('월경지'))) continue;
+        territory.exclaveRebel = {
+          year: y, cohortId: c.id, leaderName: c.leaderName, count: c.count, state: c.state,
+          parentCivId: c.civId, parentCivName: sim.getCiv(c.civId)?.name || null,
+          targetCityId: tc.id, targetCityName: tc.name, targetOwnerId: tc.ownerId, targetOwnerName: sim.getCiv(tc.ownerId)?.name || null,
+          targetTiles: tc.tiles, targetUnrest: tc.unrest, targetReasons: reasons, x: c.x, y: c.y,
+        };
+        break;
+      }
+    }
+    if (territory.exclaveRebel && !territory.exclaveRebel.revolt) {
+      const er = territory.exclaveRebel;
+      const ev = sim.events.find((e) => e.type === 'independence' && /^봉기/.test(e.title || '') && e.year >= er.year && e.cityId === er.targetCityId);
+      if (ev) {
+        const nid = Array.isArray(ev.involved) ? ev.involved.find((id) => id !== ev.civId) : null;
+        const nc = nid != null ? sim.getCiv(nid) : null;
+        const tc = sim.getCity(er.targetCityId);
+        er.revolt = {
+          year: ev.year, eventId: ev.id, title: ev.title, text: ev.text,
+          newCivId: nid ?? null, newCivName: nc ? nc.name : null, founderLeader: nc ? (nc.founderLeader ?? null) : null,
+          targetOwnerAfter: tc ? sim.getCiv(tc.ownerId)?.name || null : null,
+          targetIsExclaveAfter: tc ? !!tc.isExclave : null, targetIsCapitalAfter: tc ? !!tc.isCapital : null,
+        };
+      }
+    }
+    for (const c of sim.cities) {
+      if (!c || !c.alive) continue;
+      const rec = activeSieges.get(c.id);
+      if (c.underSiege && !rec) {
+        const att = c.underSiege.attackerCivId;
+        activeSieges.set(c.id, {
+          cityId: c.id, cityName: c.name,
+          defenderCivId: c.ownerId, defenderCivName: sim.getCiv(c.ownerId)?.name || null,
+          attackerCivId: att, attackerCivName: sim.getCiv(att)?.name || null,
+          startYear: y, samples: [{ year: y, tiles: c.tiles }],
+        });
+      } else if (c.underSiege && rec) {
+        if (rec.samples[rec.samples.length - 1].year !== y) rec.samples.push({ year: y, tiles: c.tiles });
+      } else if (!c.underSiege && rec) {
+        activeSieges.delete(c.id);
+        if (rec.samples[rec.samples.length - 1].year !== y) rec.samples.push({ year: y, tiles: c.tiles });
+        rec.endYear = y;
+        rec.tilesAtEnd = c.tiles;
+        rec.ownerAfterId = c.ownerId;
+        rec.ownerAfterName = sim.getCiv(c.ownerId)?.name || null;
+        rec.capturedYear = c.capturedYear ?? null;
+        rec.captureYear = Number.isFinite(c.capturedYear) && c.capturedYear === y ? y : null;
+        rec.wasCaptured = Number.isFinite(c.capturedYear) && c.capturedYear === y;
+        rec.shrinkTotal = rec.samples[0].tiles - c.tiles;
+        if (!territory.siege && rec.samples.length >= 2 && rec.shrinkTotal > 0) {
+          territory.siege = { ...rec, samples: rec.samples.slice() };
+        }
+      }
+    }
+    if (!info.multiSiegeScene && sim.armies.length >= 2 && sim.battles.length >= 2) {
+      const bt = sim.battles.slice().sort((a, b) => (b.progress - a.progress) || (a.id - b.id))[0];
+      const city = bt ? sim.getCity(bt.cityId) : null;
+      if (bt && city) {
+        info.multiSiegeScene = {
+          year: y, armies: sim.armies.map((a) => ({ id: a.id, name: a.name, state: a.state })),
+          battles: sim.battles.map((b) => ({ id: b.id, armyId: b.armyId, cityId: b.cityId, cityName: sim.getCity(b.cityId)?.name || null, progress: b.progress })),
+          cityId: city.id, cityName: city.name, x: city.x, y: city.y,
+        };
+      }
+    }
     const pairs = sim.getWarPairs();
     const counts = new Map();
     for (const p of pairs) { counts.set(p.a, (counts.get(p.a) || 0) + 1); counts.set(p.b, (counts.get(p.b) || 0) + 1); }
@@ -246,7 +396,14 @@ async function analyzeSnapshot(siteDir) {
     if (y === 1301) {
       const types = {};
       for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
-      info.at1301 = { year: y, events: sim.events.length, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: dead.length, historyLen: sim.history.length, imp3, types };
+      let exclaves1301 = 0;
+      const oneTile1301 = [];
+      for (const c of sim.cities) {
+        if (!c || !c.alive) continue;
+        if (c.isExclave) exclaves1301 += 1;
+        if (c.tiles === 1) oneTile1301.push({ id: c.id, name: c.name, ownerId: c.ownerId, ownerName: sim.getCiv(c.ownerId)?.name || null, pop: Math.round(c.pop), influenceTarget: c.influenceTarget });
+      }
+      info.at1301 = { year: y, events: sim.events.length, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: dead.length, historyLen: sim.history.length, imp3, types, exclaves: exclaves1301, oneTileCities: oneTile1301 };
       break;
     }
     sim.tick(1);
@@ -871,12 +1028,13 @@ async function testStaticAndDeploy() {
     } finally { await s.close(); }
   });
 
+  const WORLD_KEYS = ['classic', 'pangaea', 'archipelago', 'twin', 'fractured'];
   for (const [id, query, expect] of [
-    ['SEED-01', '?seed=123', { mode: 'numeric', seed: 123 }],
-    ['SEED-02', '?seed=abc', { mode: 'hash' }],
-    ['SEED-03', '', { mode: 'default', seed: 70417 }],
+    ['SEED-01', '?seed=123', { mode: 'numeric', seed: 123, world: 'classic' }],
+    ['SEED-02', '?seed=abc', { mode: 'hash', world: 'classic' }],
+    ['SEED-03', '', { mode: 'random' }],
   ]) {
-    await test(id, `시드 URL 처리 — ${query || '(시드 없음)'}`, async () => {
+    await test(id, `시드 URL 처리 — ${query || '(파라미터 없음: 랜덤 시드+유형)'}`, async () => {
       const s = await openPage({ width: 1280, height: 720, query, pause: false, waitMs: 500, goto: false });
       try {
         const { page, qa } = s;
@@ -891,7 +1049,11 @@ async function testStaticAndDeploy() {
           const u = new URL(location.href);
           return {
             href: location.href, pathname: u.pathname, urlSeed: u.searchParams.get('seed'),
-            seed: wf.seed, worldSeed: wf.sim.world.seed, year: wf.sim.year, history0: wf.sim.history[0]?.year,
+            urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype'),
+            seed: wf.seed, worldSeed: wf.sim.world.seed,
+            worldArchetype: wf.worldArchetype, stateWorldArchetype: wf.state.worldArchetype,
+            worldObjArchetype: wf.sim.world.archetype, worldObjName: wf.sim.world.archetypeName, worldObjDesc: wf.sim.world.archetypeDesc,
+            year: wf.sim.year, history0: wf.sim.history[0]?.year,
             historyLen: wf.sim.history.length,
             playing: wf.state.playing, activeCivs: wf.sim.getActiveCivs().length,
             // 자동 재생 중 제103년 새 문명 탄생(시드별)이 있을 수 있으므로 현재 활성 수 대신
@@ -901,6 +1063,9 @@ async function testStaticAndDeploy() {
             tileOwnerLen: wf.sim.tileOwner?.length || 0,
             chronDom: document.querySelectorAll('#chronicle-list .chron-item').length,
             overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+            overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+            overviewWorldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+            ovFootText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '',
             chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '',
             loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
           };
@@ -915,20 +1080,37 @@ async function testStaticAndDeploy() {
         assert(info.year >= 100 && info.historyLen === info.year + 1, `웜 스타트/역사 길이 이상: year=${info.year}, historyLen=${info.historyLen}`);
         assertEq(info.tileOwnerLen, 168 * 104, '타일 소유 배열 길이');
         assert(info.chartLabel.includes('문명의 흐름'), '차트 초기화');
+        assert(WORLD_KEYS.includes(info.worldArchetype) && WORLD_KEYS.includes(info.urlWorld), `유효하지 않은 세계 유형: state=${info.worldArchetype}, url=${info.urlWorld}`);
+        assertEq(info.stateWorldArchetype, info.worldArchetype, 'state.worldArchetype = wf.worldArchetype');
+        assertEq(info.worldObjArchetype, info.worldArchetype, 'sim.world.archetype = wf.worldArchetype');
+        assertEq(info.urlArchetype, null, 'URL archetype 별칭 제거(정규화)');
         let expectedSeed;
         if (expect.mode === 'numeric') expectedSeed = expect.seed;
-        else if (expect.mode === 'default') expectedSeed = expect.seed;
-        else {
+        else if (expect.mode === 'hash') {
           // 문자열 시드는 스냅샷의 hashSeed('abc')로 결정론적으로 계산한 값과 일치해야 한다.
           expectedSeed = Number.isInteger(snapshotAnalysis?.hashAbc) ? snapshotAnalysis.hashAbc : Number(info.seed);
           assert(Number.isInteger(expectedSeed) && expectedSeed > 0 && expectedSeed !== 70417, `해시 시드가 숫자로 변환되지 않음: ${info.urlSeed}`);
+        } else {
+          // 파라미터 없음: 랜덤 시드 + 랜덤 유형, 둘 다 URL에 기록된다(70417 고정 폐기).
+          expectedSeed = Number(info.seed);
+          assert(Number.isInteger(expectedSeed) && expectedSeed >= 0 && expectedSeed < 4294967296, `랜덤 시드가 정수가 아님: ${info.seed}`);
         }
         assertEq(info.seed, expectedSeed, 'state.seed');
         assertEq(info.worldSeed, expectedSeed, 'world.seed');
         assertEq(info.urlSeed, String(expectedSeed), 'URL ?seed=');
         assertEq(info.overviewSeed, String(expectedSeed), '총람 시드 표시');
+        if (expect.world) {
+          assertEq(info.worldArchetype, expect.world, 'world 유형');
+          assertEq(info.urlWorld, expect.world, 'URL ?world=');
+        } else {
+          assert(WORLD_KEYS.includes(info.worldArchetype), `랜덤 유형이 유효하지 않음: ${info.worldArchetype}`);
+          assertEq(info.overviewWorldType, info.worldObjName, '총람 유형 이름 = world.archetypeName');
+          assertEq(info.overviewWorldTypeTitle, info.worldObjDesc, '총람 유형 title = world.archetypeDesc');
+        }
+        assertEq(info.overviewWorldType, snapshotAnalysis?.archetypes?.[info.worldArchetype]?.name ?? info.worldObjName, '총람 세계 유형 표시');
+        assert(info.ovFootText.includes('세계 유형') && info.ovFootText.includes(info.overviewWorldType) && info.ovFootText.includes(`시드 ${expectedSeed}`) && info.ovFootText.includes('주소를 복사하면 같은 세계를 다시 볼 수 있습니다.'), `총람 하단 문구 이상: ${info.ovFootText}`);
         assertClean(qa, '시드 로드');
-        return { query: query || '(none)', resultingUrl: info.href.replace(`http://127.0.0.1:${PORT}`, ''), seed: info.seed, initialCivs: info.initialCivs, totalCivs: info.totalCivs, activeCivsObserved: info.activeCivs, yearObserved: info.year, readyMs };
+        return { query: query || '(none)', resultingUrl: info.href.replace(`http://127.0.0.1:${PORT}`, ''), seed: info.seed, world: info.worldArchetype, worldName: info.overviewWorldType, initialCivs: info.initialCivs, totalCivs: info.totalCivs, activeCivsObserved: info.activeCivs, yearObserved: info.year, readyMs };
       } finally { await s.close(); }
     });
   }
@@ -963,7 +1145,9 @@ async function testDesktopFunctional() {
           activeCivs: wf.sim.getActiveCivs().length, totalCivs: wf.sim.civs.length,
           chronTotalText: document.getElementById('chronicle-count').textContent,
           chronDom: document.querySelectorAll('#chronicle-list .chron-item').length,
-          overview: { civs: document.querySelector('[data-ov="civs"]')?.textContent, pop: document.querySelector('[data-ov="pop"]')?.textContent, cities: document.querySelector('[data-ov="cities"]')?.textContent, seed: document.querySelector('[data-ov="seed"]')?.textContent, rankRows: document.querySelectorAll('#overview-view .rank-item').length },
+          overview: { civs: document.querySelector('[data-ov="civs"]')?.textContent, pop: document.querySelector('[data-ov="pop"]')?.textContent, cities: document.querySelector('[data-ov="cities"]')?.textContent, seed: document.querySelector('[data-ov="seed"]')?.textContent, worldType: document.querySelector('[data-ov="worldType"]')?.textContent, worldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '', footText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '', rankRows: document.querySelectorAll('#overview-view .rank-item').length },
+          worldArchetype: wf.worldArchetype, urlWorld: new URL(location.href).searchParams.get('world'),
+          btnNewWorld: { title: document.getElementById('btn-new-world')?.getAttribute('title') || '', aria: document.getElementById('btn-new-world')?.getAttribute('aria-label') || '' },
           tools: document.querySelectorAll('#tool-dock .tool-btn').length,
           toolNames: [...document.querySelectorAll('#tool-dock .tool-btn')].map((b) => b.querySelector('.tool-name')?.textContent),
           chart: { label: document.getElementById('flow-canvas').getAttribute('aria-label') || '', w: document.getElementById('flow-canvas').clientWidth, h: document.getElementById('flow-canvas').clientHeight, emptyHidden: document.getElementById('flow-empty').hidden, geomN: wf.state.chart._geom?.N || 0 },
@@ -977,6 +1161,12 @@ async function testDesktopFunctional() {
       assert(info.activeCivs >= 5 && info.activeCivs <= 8 && info.totalCivs >= info.activeCivs, `초기 문명 수 이상: ${info.activeCivs}/${info.totalCivs}`);
       assert(info.chronDom > 0 && /총 \d+건/.test(info.chronTotalText), '연대기 초기화 실패');
       assert(info.overview.civs === String(info.activeCivs) && Number(String(info.overview.pop).replace(/[^0-9]/g, '')) > 0 && info.overview.seed === '70417' && info.overview.rankRows === info.activeCivs, `총람 초기화 이상: ${JSON.stringify(info.overview)}`);
+      assertEq(info.worldArchetype, 'classic', '?seed=70417 → classic 유형');
+      assertEq(info.urlWorld, 'classic', 'URL world=classic 정규화');
+      assertEq(info.overview.worldType, '네 대륙의 세계', '총람 세계 유형 이름');
+      assert(info.overview.worldTypeTitle.includes('대륙') && info.overview.worldTypeTitle.length > 10, `총람 세계 유형 설명(title) 누락: ${info.overview.worldTypeTitle}`);
+      assert(info.overview.footText.includes('세계 유형 네 대륙의 세계') && info.overview.footText.includes('시드 70417') && info.overview.footText.includes('주소를 복사하면 같은 세계를 다시 볼 수 있습니다.'), `총람 하단 문구 이상: ${info.overview.footText}`);
+      assert(info.btnNewWorld.title.includes('새 시드') && info.btnNewWorld.title.includes('새 세계 유형') && info.btnNewWorld.aria.includes('새 시드') && info.btnNewWorld.aria.includes('새 세계 유형'), `새 세계 버튼 title/aria-label 이상: ${JSON.stringify(info.btnNewWorld)}`);
       assertEq(info.tools, 5, '섭리 도구 수');
       assertEq(info.toolNames.join(','), '축복,계시,중재,재앙,씨앗', '도구 이름');
       assert(info.chart.label.includes('문명의 흐름') && info.chart.label.includes('생존 문명') && info.chart.w > 800 && info.chart.h > 100 && info.chart.emptyHidden && info.chart.geomN >= 100, `차트 초기화 이상: ${JSON.stringify(info.chart)}`);
@@ -1318,8 +1508,9 @@ async function testDesktopFunctional() {
         civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden,
         name: document.querySelector('#civ-view .civ-name')?.textContent || '', status: document.querySelector('#civ-view .civ-status-badge')?.textContent || '',
         rSel: window.__worldflow.state.renderer.selectedCiv, legendSelected: document.querySelectorAll('#flow-legend .legend-chip.is-selected').length,
+        expectedName: window.__worldflow.sim.getCiv(0)?.name || '',
       }));
-      assertEq(st.sel, 0, 'civ 0 선택'); assertEq(st.title, '문명 관찰', '패널 제목'); assert(st.civHidden === false && st.ovHidden === true, '문명 카드 표시'); assertEq(st.name, '베르단', '문명 카드 이름'); assertEq(st.status, '생존', '상태 배지'); assertEq(st.rSel, 0, '렌더러 선택'); assert(st.legendSelected >= 1, '차트 범례 선택 강조');
+      assertEq(st.sel, 0, 'civ 0 선택'); assertEq(st.title, '문명 관찰', '패널 제목'); assert(st.civHidden === false && st.ovHidden === true, '문명 카드 표시'); assertEq(st.name, st.expectedName, '문명 카드 이름 = sim 문명명'); assertEq(st.status, '생존', '상태 배지'); assertEq(st.rSel, 0, '렌더러 선택'); assert(st.legendSelected >= 1, '차트 범례 선택 강조');
       await page.mouse.move(720, 20); await page.waitForTimeout(100);
       await shot(page, '04-desktop-civ-selected.png');
       // 같은 문명 영토 재클릭 → 선택 해제
@@ -1329,8 +1520,8 @@ async function testDesktopFunctional() {
       // 다른 문명으로 전환 (civ1 → civ2)
       await clickTile(page, 'civ', { civId: 1 }); await page.waitForTimeout(300);
       await clickTile(page, 'civ', { civId: 2 }); await page.waitForTimeout(380);
-      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, name: document.querySelector('#civ-view .civ-name')?.textContent || '', title: document.getElementById('overview-title').textContent }));
-      assert(st.sel === 2 && st.name === '칼리반' && st.title === '문명 관찰', `문명 전환 실패: ${JSON.stringify(st)}`);
+      st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, name: document.querySelector('#civ-view .civ-name')?.textContent || '', title: document.getElementById('overview-title').textContent, expectedName: window.__worldflow.sim.getCiv(2)?.name || '' }));
+      assert(st.sel === 2 && st.name === st.expectedName && st.title === '문명 관찰', `문명 전환 실패: ${JSON.stringify(st)}`);
       // 바다 클릭 → 선택 해제
       await clickTile(page, 'sea'); await page.waitForTimeout(380);
       st = await page.evaluate(() => ({ sel: window.__worldflow.state.selectedCivId, title: document.getElementById('overview-title').textContent, ovHidden: document.getElementById('overview-view').hidden }));
@@ -1499,7 +1690,7 @@ async function testDesktopFunctional() {
       await page.waitForTimeout(450);
       await page.mouse.move(720, 20);
       await shot(page, '23-desktop-bless-effect.png');
-      const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, version: sim.version, last: sim.events.at(-1), tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), cursor: wf.state.renderer.canvas.style.cursor }; });
+      const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, version: sim.version, last: sim.events.at(-1), civName: c.name, tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), cursor: wf.state.renderer.canvas.style.cursor }; });
       assertClose(post.prov, pre.prov - 18, 1e-6, '섭리 차감(-18)');
       assertClose(post.stab, Math.min(100, pre.stab + 6), 0.01, '안정 +6(클램프)');
       assert(post.blessUntil >= post.year + 30 && post.blessUntil >= pre.blessUntil + 30, `축복 지속(_blessUntil) 이상: ${pre.blessUntil} → ${post.blessUntil} (year ${post.year})`);
@@ -1507,7 +1698,7 @@ async function testDesktopFunctional() {
       assert(post.tool === null && post.bannerHidden === true && post.pressed === 'false' && post.cursor === 'grab', `성공 후 도구 해제 UI 이상: ${JSON.stringify(post)}`);
       const toasts = await toastsInfo(page);
       const lastToast = toasts.at(-1);
-      assert(lastToast && lastToast.kind === 'success' && lastToast.role === 'status' && lastToast.msg.includes('솔바리아') && lastToast.msg.includes('30년'), `축복 토스트 이상: ${JSON.stringify(lastToast)}`);
+      assert(lastToast && lastToast.kind === 'success' && lastToast.role === 'status' && lastToast.msg.includes(post.civName) && lastToast.msg.includes('30년'), `축복 토스트 이상: ${JSON.stringify(lastToast)}`);
       assertClean(qa, 'TOOL-01');
       return { preStab: +pre.stab.toFixed(2), postStab: +post.stab.toFixed(2), blessUntil: post.blessUntil, providence: { before: +pre.prov.toFixed(2), after: +post.prov.toFixed(2) }, earlyEffects: early, toast: lastToast };
     } finally { await s.close(); }
@@ -1517,7 +1708,7 @@ async function testDesktopFunctional() {
     const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
     try {
       const { page, qa } = s;
-      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(2); return { prov: sim.providence, tech: c.tech, culture: c.culture, stab: c.stability, golden: c.goldenAgeUntil, era: c.era, year: sim.year, events: sim.events.length }; });
+      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(2); return { prov: sim.providence, tech: c.tech, culture: c.culture, stab: c.stability, golden: c.goldenAgeUntil, era: c.era, year: sim.year, events: sim.events.length, civName: c.name }; });
       await page.click('.tool-btn[data-tool="reveal"]'); await page.waitForTimeout(140);
       const pt = await clickTile(page, 'civ', { civId: 2 });
       await page.waitForTimeout(300);
@@ -1533,7 +1724,7 @@ async function testDesktopFunctional() {
       assert(post.tool === null && post.bannerHidden === true && post.pressed === 'false', '도구 해제 실패');
       assert(post.fx.includes('reveal'), '계시 시각효과 미생성');
       const toasts = await toastsInfo(page); const lt = toasts.at(-1);
-      assert(lt && lt.kind === 'success' && lt.msg.includes('칼리반') && lt.msg.includes('계시'), `계시 토스트 이상: ${JSON.stringify(lt)}`);
+      assert(lt && lt.kind === 'success' && lt.msg.includes(pre.civName) && lt.msg.includes('계시'), `계시 토스트 이상: ${JSON.stringify(lt)}`);
       assertClean(qa, 'TOOL-02');
       return { tech: { before: +pre.tech.toFixed(1), after: +post.tech.toFixed(1) }, culture: { before: +pre.culture.toFixed(1), after: +post.culture.toFixed(1) }, goldenUntil: post.golden, eraChanged: post.era !== pre.era, eventsAdded: post.events - pre.events };
     } finally { await s.close(); }
@@ -1754,7 +1945,7 @@ async function testDesktopFunctional() {
 
   /* ── 새 세계 / 도움말 / 차트 / 호버 ─────────────────────────────── */
 
-  await test('WORLD-01', '새 세계 — 로딩 오버레이→새 시드·연도 100·연대기/차트/선택 초기화·자동 재생·URL ?seed= 갱신', async () => {
+  await test('WORLD-01', '새 세계 — 로딩 오버레이→새 시드+직전과 다른 새 유형·연도 100·연대기/차트/선택 초기화·자동 재생·URL ?seed=&world= 갱신', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 600 });
     try {
       const { page, qa } = s;
@@ -1762,7 +1953,7 @@ async function testDesktopFunctional() {
       await page.locator('#overview-view .rank-btn').first().click(); await page.waitForTimeout(700);
       await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(140);
       await page.click('#chronicle-filters .chip[data-filter="disaster"]'); await page.waitForTimeout(140);
-      const old = await page.evaluate(() => { const wf = window.__worldflow; window.__oldSim = wf.sim; window.__oldEvents = wf.sim.events; return { seed: wf.seed, simYear: wf.sim.year, selected: wf.state.selectedCivId, tool: wf.state.activeTool, filter: wf.state.ui.state.filter, events: wf.sim.events.length, href: location.href }; });
+      const old = await page.evaluate(() => { const wf = window.__worldflow; window.__oldSim = wf.sim; window.__oldEvents = wf.sim.events; return { seed: wf.seed, worldArchetype: wf.worldArchetype, worldName: wf.sim.world.archetypeName, simYear: wf.sim.year, selected: wf.state.selectedCivId, tool: wf.state.activeTool, filter: wf.state.ui.state.filter, events: wf.sim.events.length, href: location.href }; });
       assert(old.selected != null && old.tool === 'bless' && old.filter === 'disaster', `새 세계 전 상태 준비 실패: ${JSON.stringify(old)}`);
       await page.click('#btn-new-world');
       await page.waitForFunction(() => { const wf = window.__worldflow; return wf.state.busy === true && !document.getElementById('map-loading').classList.contains('is-hidden'); }, null, { timeout: 1500 });
@@ -1770,7 +1961,7 @@ async function testDesktopFunctional() {
       assert(during.busy === true && during.loadingHiddenClass === false && during.loadingText.includes('새로운 세계') && during.ariaBusy === 'true' && during.btnClass.includes('is-busy'), `새 세계 로딩 상태 이상: ${JSON.stringify(during)}`);
       await waitReady(page);
       // 로딩 종료 직후 상태
-      const right = await page.evaluate(() => { const wf = window.__worldflow; return { seed: wf.seed, year: wf.sim.year, playing: wf.state.playing, activeTool: wf.state.activeTool, selected: wf.state.selectedCivId, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), ariaBusy: document.getElementById('btn-new-world').getAttribute('aria-busy'), simChanged: wf.sim !== window.__oldSim }; });
+      const right = await page.evaluate(() => { const wf = window.__worldflow; return { seed: wf.seed, worldArchetype: wf.worldArchetype, year: wf.sim.year, playing: wf.state.playing, activeTool: wf.state.activeTool, selected: wf.state.selectedCivId, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), ariaBusy: document.getElementById('btn-new-world').getAttribute('aria-busy'), simChanged: wf.sim !== window.__oldSim }; });
       await page.waitForTimeout(450);
       const after = await page.evaluate((oldSeed) => {
         const wf = window.__worldflow; const st = wf.state; const sim = wf.sim;
@@ -1778,14 +1969,19 @@ async function testDesktopFunctional() {
         const firstChronId = document.querySelector('#chronicle-list .chron-item')?.dataset.eventId || '';
         const lastEv = sim.events[sim.events.length - 1];
         return {
-          href: location.href, path: u.pathname, urlSeed: u.searchParams.get('seed'), seed: wf.seed, year: sim.year, playing: st.playing, activeTool: st.activeTool, selected: st.selectedCivId,
+          href: location.href, path: u.pathname, urlSeed: u.searchParams.get('seed'), urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype'),
+          seed: wf.seed, worldArchetype: wf.worldArchetype, stateWorldArchetype: st.worldArchetype, worldObjArchetype: sim.world.archetype, worldObjName: sim.world.archetypeName, year: sim.year, playing: st.playing, activeTool: st.activeTool, selected: st.selectedCivId,
           simChanged: sim !== window.__oldSim, oldEventsDetached: st.ui._eventsRef === sim.events && !sim.events.includes(window.__oldEvents[0]),
           title: document.getElementById('overview-title').textContent, civHidden: document.getElementById('civ-view').hidden, ovHidden: document.getElementById('overview-view').hidden,
           filter: st.ui.state.filter, activeChip: document.querySelector('#chronicle-filters .chip.is-active')?.dataset.filter, showingHidden: document.getElementById('chronicle-showing').hidden,
           bannerHidden: document.getElementById('tool-banner').hidden, pressedTools: document.querySelectorAll('.tool-btn[aria-pressed="true"]').length,
           chartSimNew: st.chart.sim === sim, chartPoints: st.chart._geom?.N || 0, chartSelected: st.chart.selectedCivId,
           chronTotal: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, firstChronId, lastEvId: String(lastEv?.id ?? ''),
-          overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '', toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })),
+          overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+          overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+          overviewWorldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+          footText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '',
+          toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })),
           cam: { x: st.renderer.cam.x, y: st.renderer.cam.y, z: st.renderer.cam.zoom, fit: st.renderer.fitZoom, label: document.getElementById('zoom-level').textContent },
           loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
         };
@@ -1793,6 +1989,15 @@ async function testDesktopFunctional() {
       assert(after.simChanged && right.simChanged, '새 시뮬레이션 객체로 교체되지 않음');
       assert(after.seed !== old.seed && Number.isInteger(after.seed), `새 시드가 이전과 같거나 정수가 아님: ${old.seed} → ${after.seed}`);
       assertEq(after.path, REPO_PREFIX, '하위 경로 유지'); assertEq(after.urlSeed, String(after.seed), 'URL ?seed= 갱신'); assert(after.href.includes(`?seed=${after.seed}`), 'URL에 새 시드 반영');
+      assert(after.worldArchetype !== old.worldArchetype, `새 유형이 직전과 같음: ${old.worldArchetype} → ${after.worldArchetype}`);
+      assertEq(after.stateWorldArchetype, after.worldArchetype, 'state.worldArchetype');
+      assertEq(after.worldObjArchetype, after.worldArchetype, 'sim.world.archetype');
+      assertEq(after.urlWorld, after.worldArchetype, 'URL ?world= 갱신');
+      assertEq(after.urlArchetype, null, 'URL archetype 별칭 제거');
+      assert(after.overviewWorldType === after.worldObjName && after.worldObjName.length > 0, `총람 유형 표시 불일치: ${after.overviewWorldType} vs ${after.worldObjName}`);
+      assert(after.overviewWorldTypeTitle.length > 10, `총람 유형 설명(title) 누락: ${after.overviewWorldTypeTitle}`);
+      assert(after.footText.includes(`세계 유형 ${after.overviewWorldType}`) && after.footText.includes(`시드 ${after.seed}`) && after.footText.includes('주소를 복사하면 같은 세계를 다시 볼 수 있습니다.'), `총람 하단 문구 이상: ${after.footText}`);
+      assert(right.worldArchetype === after.worldArchetype, '로딩 종료 직후 유형 불일치');
       assert(right.year >= 100 && right.year <= 102 && after.year >= 100 && after.year <= 104, `새 세계 초기 연도가 100 부근이 아님: right=${right.year}, after=${after.year}`);
       assert(after.playing === true && right.playing === true, '새 세계 자동 재생 아님');
       assert(after.activeTool === null && after.selected === null && after.pressedTools === 0 && after.bannerHidden === true, '도구/선택 초기화 실패');
@@ -1809,15 +2014,17 @@ async function testDesktopFunctional() {
       const yB = await page.evaluate(() => window.__worldflow.sim.year);
       assert(yB > yA, `새 세계 자동 재생 안 됨 (${yA}→${yB})`);
       assertClean(qa, 'WORLD-01');
-      return { oldSeed: old.seed, newSeed: after.seed, url: after.href.replace(`http://127.0.0.1:${PORT}`, ''), duringLoading: during.loadingText, yearRightAfter: right.year, newChronTotal: after.chronTotal, chartPoints: after.chartPoints, autoPlayDelta: yB - yA };
+      return { oldSeed: old.seed, newSeed: after.seed, oldWorld: old.worldArchetype, newWorld: after.worldArchetype, newWorldName: after.overviewWorldType, url: after.href.replace(`http://127.0.0.1:${PORT}`, ''), duringLoading: during.loadingText, yearRightAfter: right.year, newChronTotal: after.chronTotal, chartPoints: after.chartPoints, autoPlayDelta: yB - yA };
     } finally { await s.close(); }
   });
 
-  await test('WORLD-02', '새 세계 연속 클릭(3연타) — busy 가드로 1회만 생성, 콘솔 오류 0', async () => {
+  await test('WORLD-02', '새 세계 연속 클릭(3연타) — busy 가드로 1회만 생성, 새 시드+다른 유형·URL 정규화, 콘솔 오류 0', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 600 });
     try {
       const { page, qa } = s;
-      const seed0 = await page.evaluate(() => window.__worldflow.seed);
+      const before0 = await page.evaluate(() => ({ seed: window.__worldflow.seed, world: window.__worldflow.worldArchetype }));
+      const seed0 = before0.seed;
+      const world0 = before0.world;
       const b = await page.locator('#btn-new-world').boundingBox();
       const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
       await page.mouse.click(cx, cy);
@@ -1827,14 +2034,16 @@ async function testDesktopFunctional() {
       assert(during.busy === true && during.loadingHidden === false, `연타 중 busy/로딩 상태 이상: ${JSON.stringify(during)}`);
       await waitReady(page);
       await page.waitForTimeout(450);
-      const after = await page.evaluate(() => { const wf = window.__worldflow; return { seed: wf.seed, year: wf.sim.year, busy: wf.state.busy, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })), href: location.href, urlSeed: new URL(location.href).searchParams.get('seed') }; });
+      const after = await page.evaluate(() => { const wf = window.__worldflow; const u = new URL(location.href); return { seed: wf.seed, world: wf.worldArchetype, worldName: wf.sim.world.archetypeName, year: wf.sim.year, busy: wf.state.busy, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '', overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '', toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })), href: location.href, urlSeed: u.searchParams.get('seed'), urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype') }; });
       assert(after.seed !== seed0 && after.urlSeed === String(after.seed), `연타 후 시드/URL 이상: ${JSON.stringify({ seed0, ...after })}`);
+      assert(after.world !== world0 && after.urlWorld === after.world && after.urlArchetype === null, `연타 후 유형/URL 이상: ${JSON.stringify({ world0, ...after })}`);
+      assert(after.overviewSeed === String(after.seed) && after.overviewWorldType === after.worldName && after.overviewWorldType.length > 0, `연타 후 총람 유형/시드 표시 이상: ${JSON.stringify({ seed: after.seed, worldName: after.worldName, ovWorld: after.overviewWorldType, ovSeed: after.overviewSeed })}`);
       assert(after.busy === false && after.loadingHidden === true && after.year >= 100 && after.year <= 104, `연타 후 최종 상태 이상: ${JSON.stringify(after)}`);
       const newToasts = after.toasts.filter((t) => t.text.includes('새로운 세계'));
       assert(newToasts.length === 1, `새 세계 토스트가 1개가 아님(중복 생성 의심): ${JSON.stringify(after.toasts)}`);
       assert(!after.toasts.some((t) => t.kind === 'error'), `오류 토스트 발생: ${JSON.stringify(after.toasts)}`);
       assertClean(qa, 'WORLD-02');
-      return { oldSeed: seed0, newSeed: after.seed, newWorldToasts: newToasts.length, during };
+      return { oldSeed: seed0, oldWorld: world0, newSeed: after.seed, newWorld: after.world, newWorldToasts: newToasts.length, during };
     } finally { await s.close(); }
   });
 
@@ -1854,6 +2063,7 @@ async function testDesktopFunctional() {
       });
       assert(open.hidden === false && open.appInert === true && open.active === 'btn-help-close', `모달 열기/포커스 이상: ${JSON.stringify(open)}`);
       assert(open.helpText.includes('지도 살펴보기') && open.helpText.includes('가까이 확대하면 도시의 건물과 사람들이 보입니다.'), `도움말 확대 안내 문구 누락: ${open.helpText.slice(0, 200)}`);
+      assert(open.helpText.includes('새 시드와 새 유형') && open.helpText.includes('네 대륙·초대륙·군도·쌍둥이·분열') && open.helpText.includes('새 세계는'), `도움말 새 세계 유형 안내 문구 누락: ${open.helpText.slice(0, 400)}`);
       assert(open.role === 'dialog' && open.ariaModal === 'true' && open.labelledby === 'help-title' && open.describedby === 'help-lead', '모달 ARIA 속성 이상');
       assertEq(open.tools.length, 5, '도움말 도구 카드 수'); assert(open.tools.every((t) => t.text.length > 10), '도움말 도구 설명 누락');
       assertEq(open.tools.map((t) => t.name).join(','), '축복,계시,중재,재앙,씨앗', '도움말 도구 순서');
@@ -1878,6 +2088,7 @@ async function testDesktopFunctional() {
         return { scrollTop: body.scrollTop, scrollHeight: body.scrollHeight, clientHeight: body.clientHeight, tools, shortcutVisible: sg.top >= br.top - 0.5 && sg.bottom <= br.bottom + 0.5, body: { top: +br.top.toFixed(1), bottom: +br.bottom.toFixed(1) } };
       });
       assert(scrolled.scrollTop > 100, `내부 스크롤 미동작: ${scrolled.scrollTop}`); assert(scrolled.tools.every((t) => t.visible), `스크롤 후 도구 카드가 온전히 보이지 않음: ${JSON.stringify(scrolled.tools)}`);
+      assert(scrolled.shortcutVisible, `스크롤 후 단축키 안내가 보이지 않음: ${JSON.stringify(scrolled)}`);
       metrics.helpScrolled = scrolled;
       await shot(page, '09b-desktop-help-bottom.png');
       // Esc 닫기 + 포커스 복귀
@@ -2156,7 +2367,7 @@ async function testLongRunAndPerf() {
 
   let longPage = null;
   let longState = null;
-  await test('LONG-01', '8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상)·전쟁/시대/황금기/새 문명·실제 건물/도로/코호트/교역 증가·FPS·안정성 + 첫 멸망 직전 합성 동기화 후 8× 실시간 멸망 이펙트·연대기·차트 관찰', async () => {
+  await test('LONG-01', '8× 실시간 장기 실행 — 15~25초 표본(22초, 연도 +240 이상)·전쟁/시대/황금기/새 문명·실제 건물/도로/코호트/교역 증가·FPS·안정성 + 다음 멸망 직전 합성 동기화 후 8× 실시간 멸망 이펙트·연대기·차트 관찰', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: false, waitMs: 500, timeout: 25000 });
     const { page, qa } = s;
     longPage = page; longState = s;
@@ -2174,7 +2385,7 @@ async function testLongRunAndPerf() {
     let t20 = null; let firstWar = null; let warShot = false;
     let lastSample = null; let breakReason = '';
     // 1단계: 실제 8× 실시간 장기 실행 — 22초 표본(15~25초 범위)을 포함하고, 핵심 이벤트(전쟁·시대·황금기·탄생)가 관찰될 때까지 최대 33.5초까지 진행한다.
-    // (새 밸런스에서는 첫 군단 원정이 512년, 첫 멸망이 526년이라 22초 표본 안에 오지 않으므로, 멸망 이펙트는 2단계에서 결정론적으로 관찰한다.
+    // (새 영토/월경지 밸런스에서는 첫 멸망이 377년이라 22초 표본 안에 지날 수 있으므로, 멸망 이펙트는 2단계에서 표본 이후 첫 멸망을 동적으로 골라 관찰한다.
     //  실제 원정·공성·점령은 ARMY-01, 1,301년 누적 이벤트 유형은 LONG-02가 검증한다.)
     const startAgent = await page.evaluate(() => { const sim = window.__worldflow.sim; return { buildings: sim.buildings.length, roads: sim.roads.length, cohorts: sim.cohorts.length, stats: { ...sim.agentStats } }; });
     while (Date.now() - runStart < 34000) {
@@ -2207,12 +2418,13 @@ async function testLongRunAndPerf() {
       const wf = window.__worldflow; const sim = wf.sim; const types = {}; for (const e of sim.events) types[e.type] = (types[e.type] || 0) + 1;
       return { year: sim.year, events: sim.events.length, types, active: sim.getActiveCivs().length, totalCivs: sim.civs.length, dead: sim.civs.filter((c) => !c.alive).length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chronCountText: document.getElementById('chronicle-count').textContent, chartMarkers: (wf.state.chart._majorEvents || []).length, playing: wf.state.playing, speed: wf.state.speed, buildings: sim.buildings.length, roads: sim.roads.length, cohorts: sim.cohorts.length, agents: { ...sim.agentStats } };
     });
-    // 2단계: 첫 멸망 직전까지 합성 틱으로 결정론적 동기화 → 8× 실시간 재생으로 전환해 멸망 이펙트/연대기/차트 갱신을 실제로 관찰
-    const col = snapshotAnalysis?.milestones?.collapse;
-    assert(col && col.civId != null, '스냅샷 분석에서 첫 멸망 문명을 찾지 못함');
-    assert(phase1.year < col.diedYear, `1단계 실시간 표본이 이미 첫 멸망(${col.diedYear})을 지남: year=${phase1.year}`);
+    // 2단계: 1단계 표본 이후에 찾아오는 다음 멸망 직전까지 합성 틱으로 결정론적 동기화 → 8× 실시간 재생으로 전환해 멸망 이펙트/연대기/차트 갱신을 실제로 관찰
+    const collapseCandidates = (snapshotAnalysis?.collapses || []).filter((c) => c && c.civId != null && c.diedYear > phase1.year + 2);
+    const col = collapseCandidates[0] || snapshotAnalysis?.milestones?.collapse;
+    assert(col && col.civId != null, '스냅샷 분석에서 표본 이후 멸망 문명을 찾지 못함');
+    assert(phase1.year < col.diedYear, `1단계 실시간 표본이 이미 대상 멸망(${col.diedYear})을 지남: year=${phase1.year}`);
     const syncYear = Math.max(phase1.year + 1, col.diedYear - 2);
-    assert(syncYear < col.diedYear, `첫 멸망 직전 동기화 연도(${syncYear})가 멸망 연도(${col.diedYear}) 이상`);
+    assert(syncYear < col.diedYear, `멸망 직전 동기화 연도(${syncYear})가 멸망 연도(${col.diedYear}) 이상`);
     await syncUiAfterTick(page, syncYear); await page.waitForTimeout(320);
     const syncState = await page.evaluate((id) => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(id); return { year: sim.year, alive: c ? c.alive : null, playing: wf.state.playing, events: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, chartMarkers: (wf.state.chart._majorEvents || []).length, label: document.getElementById('map-mode-label').textContent }; }, col.civId);
     assertEq(syncState.year, syncYear, '멸망 직전 합성 동기화 연도'); assertEq(syncState.alive, true, `동기화 시점 ${col.name} 생존`); assertEq(syncState.playing, false, '동기화 직후 일시정지');
@@ -2277,7 +2489,7 @@ async function testLongRunAndPerf() {
     assert(collapseUi.chartYearMax >= col.diedYear && collapseUi.chartLabel.includes(`제 ${collapseUi.chartYearMax}년`), `멸망 후 차트 갱신 이상: chartMax=${collapseUi.chartYearMax}, label=${collapseUi.chartLabel.slice(0, 60)}`);
     assert(collapseUi.playing === true && collapseUi.speed === 8 && collapseUi.year > col.diedYear, `멸망 후 실시간 재생 상태 이상: ${JSON.stringify({ playing: collapseUi.playing, speed: collapseUi.speed, year: collapseUi.year, diedYear: col.diedYear })}`);
     assert(end.year > firstCollapse.year, `멸망 후 종료 처리 이상: ${end.year} vs ${firstCollapse.year}`);
-    // 이 구간(첫 멸망 526년 직후까지)에는 실제 군단 점령(580년)이 아직 없으므로 점령은 LONG-02(1,301년 누적 유형)와 ARMY-01이 검증한다.
+    // 이 구간(표본 이후 다음 멸망 직후까지)에는 실제 군단 점령이 아직 없을 수 있으므로 점령은 LONG-02(1,301년 누적 유형)와 ARMY-01이 검증한다.
     const missingCore = ['war', 'era', 'found', 'collapse'].filter((t) => !(end.types[t] > 0));
     const social = ['peace', 'independence', 'golden'].filter((t) => end.types[t] > 0);
     assert(missingCore.length === 0, `장기 실행 핵심 이벤트 종류 누락(${elapsedTotal}s, 제 ${end.year}년): ${missingCore.join(', ')} / 전체=${JSON.stringify(end.types)}`);
@@ -2939,12 +3151,12 @@ async function testResponsiveA11yVisual() {
       let st = await page.evaluate(() => ({ tool: window.__worldflow.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, pressed: document.querySelector('.tool-btn[data-tool="bless"]').getAttribute('aria-pressed'), tab: document.body.dataset.mobileTab, bannerRect: (() => { const r = document.getElementById('tool-banner').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; })() }));
       assert(st.tool === 'bless' && st.bannerHidden === false && st.pressed === 'true' && st.tab === 'map', `모바일 도구 선택 실패: ${JSON.stringify(st)}`);
       await shot(page, '23b-mobile-390-tool-active.png');
-      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, events: sim.events.length, year: sim.year }; });
+      const pre = await page.evaluate(() => { const sim = window.__worldflow.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, events: sim.events.length, year: sim.year, civName: c.name }; });
       const pt = await tapTile(page, 'civ', { civId: 1 });
       await page.waitForTimeout(420);
       const post = await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(1); return { prov: sim.providence, stab: c.stability, blessUntil: c._blessUntil, year: sim.year, events: sim.events.length, tool: wf.state.activeTool, bannerHidden: document.getElementById('tool-banner').hidden, last: sim.events.at(-1)?.title || '', toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, msg: t.querySelector('.toast-msg')?.textContent || '' })) }; });
       assertClose(post.prov, pre.prov - 18, 1e-6, '터치 축복 섭리 -18'); assertClose(post.stab, Math.min(100, pre.stab + 6), 0.01, '터치 축복 안정 +6'); assert(post.blessUntil >= post.year + 30 && post.blessUntil >= pre.blessUntil + 30, '터치 축복 지속'); assertEq(post.events, pre.events + 1, '터치 축복 이벤트 +1');
-      assert(post.tool === null && post.bannerHidden === true, '터치 성공 후 도구 해제'); assert(post.last.includes('축복'), '축복 이벤트'); assert(post.toasts.some((t) => t.kind === 'success' && t.msg.includes('솔바리아')), `터치 축복 토스트 없음: ${JSON.stringify(post.toasts)}`);
+      assert(post.tool === null && post.bannerHidden === true, '터치 성공 후 도구 해제'); assert(post.last.includes('축복'), '축복 이벤트'); assert(post.toasts.some((t) => t.kind === 'success' && t.msg.includes(pre.civName)), `터치 축복 토스트 없음: ${JSON.stringify(post.toasts)}`);
       await page.screenshot({ path: path.join(SHOTS_DIR, '23c-mobile-390-after-bless.png') }); if (!screenshots.includes('23c-mobile-390-after-bless.png')) screenshots.push('23c-mobile-390-after-bless.png');
       assertClean(qa, 'MOBILE-02');
       return { bannerRect: st.bannerRect, tile: [pt.x, pt.y], providence: { before: +pre.prov.toFixed(2), after: +post.prov.toFixed(2) }, toasts: post.toasts };
@@ -3880,7 +4092,7 @@ async function testDetailAndHeir() {
       await clickTile(page, 'civ', { civId: succ.civId }); await page.waitForTimeout(420);
       let card = await legacyCardState(page);
       assert(card.sel === succ.civId && card.name === succ.name && card.status === '생존' && card.legacyHidden === true, `후계 붕괴 직전 선택/카드 이상: ${JSON.stringify({ sel: card.sel, name: card.name, status: card.status, legacyHidden: card.legacyHidden })}`);
-      // 새 행위자 계층에서는 붕괴 전 5년 사이에 반란·원정으로 도시/영토가 먼저 떨어져 나갈 수 있다(예: 524년 봉기로 율리안 이탈 → 526년 노르하임 붕괴).
+      // 새 행위자 계층에서는 붕괴 전 5년 사이에 반란·원정으로 도시/영토가 먼저 떨어져 나갈 수 있다(새 밸런스에서는 붕괴 전후 반란·정복으로 도시가 먼저 이탈할 수 있음).
       // "땅과 백성이 이어졌다"의 정확한 불변식은 '붕괴 직전 해에 옛 문명이 실제로 보유한 도시·영토'가 후계에게 모두 이어지는지다.
       const preCollapse = await page.evaluate(({ civId, year }) => {
         const sim = window.__worldflow.sim; let g = 0; while (sim.year < year && g++ < 100) sim.tick(1);
@@ -3933,7 +4145,11 @@ async function testDetailAndHeir() {
       assert(chronSucc.sel === succ.civId && chronSucc.status === '멸망함' && chronSucc.legacyHidden === false && chronSucc.chips.length === succ.heirIds.length, `연대기 클릭 후 옛 카드/계승 블록 이상: ${JSON.stringify({ sel: chronSucc.sel, status: chronSucc.status, legacyHidden: chronSucc.legacyHidden, chips: chronSucc.chips.length })}`);
       assertClose(chronZoom.z / chronZoom.fit, 1.55, 0.04, '후계 붕괴 연대기 클릭 포커스 줌');
       out.successor = { year: succ.year, old: { id: succ.civId, name: succ.name, color: preSucc.colorName, land: preSucc.land, preCollapseLand: preCollapse.land, preCollapseCities: preCollapse.cityIds.length, cities: preSucc.cityIds.length }, heirs: postSucc.heirs.filter(Boolean).map((h) => ({ id: h.id, name: h.name, predId: h.predecessorId, color: h.colorName })), block: { title: card.legacyTitle, note: card.legacyNote, chips: card.chips.map((ch) => ({ id: ch.id, name: ch.name, kind: ch.kind })) }, heirBadge: heirCard.lineageText, event: { title: postSucc.event.title, text: postSucc.event.text }, citySurvived: postSucc.cities.length, tilesSurvived: postSucc.heirTiles };
-      // ── B. 이웃 흡수형 ──
+      // ── B. 이웃 흡수형 ── (새 영토/월경지 밸런스에서는 흡수 붕괴(591)가 내란 후계(770)보다 먼저 일어나므로 독립 페이지에서 검증)
+      {
+      const sB = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+      try {
+      const { page, qa } = sB;
       await syncUiAfterTick(page, abs.preYear); await page.waitForTimeout(420);
       const preAbs = await page.evaluate((civId) => { const sim = window.__worldflow.sim; const c = sim.getCiv(civId); return { year: sim.year, alive: c.alive, name: c.name, land: c.land, cityIds: c.cityIds.slice(), cityNames: c.cityIds.map((id) => sim.getCity(id)?.name || ''), colorName: c.colorName, colorMain: c.color?.main || '' }; }, abs.civId);
       assert(preAbs.alive === true && preAbs.year === abs.preYear, `흡수 붕괴 직전 상태 이상: ${JSON.stringify(preAbs)}`);
@@ -3997,6 +4213,8 @@ async function testDetailAndHeir() {
         out.laterDeadHeir = { year: targetYear, heir: dh, viaChron: evAbs.inDom, chipText: deadChip.text, cardStatus: deadHeirCard.status };
       }
       assertClean(qa, 'HEIR-01');
+      } finally { await sB.close(); }
+      }
       metrics.heir = { ...(metrics.heir || {}), desktop: out };
       return out;
     } finally { await s.close(); }
@@ -4120,40 +4338,74 @@ async function testLiveActors() {
     const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
     try {
       const { page, qa } = s;
-      const out = { construction: null, active: null, damaged: null, repair: null, ruined: null, toolPriority: null };
-      // ── A. 공사 중 + 활성 건물 공존 시점: 실제 화면(getVisibleEntities)에서 클릭 가능한 공사 중 건물을 찾는다 ──
-      // (인부 코호트가 현장 중심에 서면 그 중심이 우선순위에 가려 getVisibleEntities에서 빠지므로, 다른 공사 현장/연도를 동적으로 탐색한다.)
-      let b0 = null; let bPick = null; let dFocus = null; let searchYear = ag.firstBuilding.year;
-      for (let attempt = 0; attempt < 10 && !bPick; attempt += 1) {
-        await syncUiAfterTick(page, searchYear); await page.waitForTimeout(380);
-        const cands = await page.evaluate(() => {
-          const sim = window.__worldflow.sim;
+      const out = { construction: null, constructionFirstSite: null, active: null, damaged: null, repair: null, ruined: null, toolPriority: null };
+      assert(ag.firstClickableBuilding, `스냅샷에서 클릭 가능한 공사 중 건물 후보를 찾지 못함(firstBuilding=${ag.firstBuilding.year})`);
+      // ── A-0. B7-01 회귀(수정 후): 생애 첫 공사 현장(작업 인부가 중심에 서 있음)도 getVisibleEntities에 포함되고 중심 호버/클릭이 건물 인스펙터를 연다 ──
+      {
+        await syncUiAfterTick(page, ag.firstBuilding.year); await page.waitForTimeout(380);
+        const fb = ag.firstBuilding;
+        await focusWorldPoint(page, fb.x, fb.y, 5.0, 900);
+        const first = await page.evaluate((bid) => {
+          const wf = window.__worldflow; const r = wf.state.renderer; const sim = wf.sim; const b = sim.getBuilding(bid);
+          if (!b) return null;
+          const canvas = document.getElementById('world-canvas'); const cr = canvas.getBoundingClientRect();
+          const vis = typeof r._getRealVisual === 'function' ? r._getRealVisual(b) : null;
+          const f = vis && vis.foot ? vis.foot : { x0: -0.42, y0: -0.7, x1: 0.42, y1: 0.3 };
+          const z = r.cam.zoom; const s = r._worldToScreen(b.x, b.y);
+          const sx = s.x + ((f.x0 + f.x1) * 0.5) * z; const sy = s.y + ((f.y0 + f.y1) * 0.5) * z;
+          const list = r.getVisibleEntities ? r.getVisibleEntities() : [];
+          const builder = sim.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === b.id) || null;
+          return {
+            year: sim.year, id: b.id, name: b.name, city: sim.getCity(b.cityId)?.name || '', progress: b.progress,
+            inVisibleEntities: list.some((e) => e.kind === 'building' && Number(e.id) === Number(b.id)),
+            builderInVisibleEntities: !!builder && list.some((e) => e.kind === 'cohort' && Number(e.id) === Number(builder.id)),
+            centerHit: typeof r._hitTestEntity === 'function' ? r._hitTestEntity(sx, sy) : null,
+            builder: builder ? { id: builder.id, state: builder.state, dist: +Math.hypot(builder.x - b.x, builder.y - b.y).toFixed(2) } : null,
+            pageX: +(cr.left + sx).toFixed(1), pageY: +(cr.top + sy).toFixed(1),
+          };
+        }, fb.id);
+        assert(first, `B7-01 첫 공사 현장 건물(${ag.firstBuilding.year} #${ag.firstBuilding.id})이 사라짐`);
+        assert(first.inVisibleEntities, `B7-01 회귀: 첫 공사 현장 건물(${first.year} #${first.id})이 getVisibleEntities에서 제외됨`);
+        assert(first.centerHit && first.centerHit.kind === 'building' && Number(first.centerHit.id) === Number(first.id), `B7-01 회귀: 첫 공사 현장 중심 히트가 건물이 아님: ${JSON.stringify(first.centerHit)}`);
+        assert(first.builder && first.builder.state === 'working', `B7-01 첫 공사 현장 작업 인부 없음: ${JSON.stringify(first.builder)}`);
+        await page.mouse.move(first.pageX, first.pageY); await page.waitForTimeout(300);
+        const firstTip = await readMapTooltip(page);
+        assert(!firstTip.hidden && firstTip.badge === '건물' && firstTip.status === '공사 중' && firstTip.title.includes(first.name), `B7-01 회귀: 첫 공사 현장 중심 호버가 건물 요약이 아님: ${JSON.stringify(firstTip && { hidden: firstTip.hidden, title: firstTip.title, badge: firstTip.badge, status: firstTip.status })}`);
+        await shot(page, '69-b7-construction-occlusion.png');
+        await page.mouse.click(first.pageX, first.pageY); await page.waitForTimeout(420);
+        const sel = await page.evaluate(() => { const wf = window.__worldflow; return { kind: wf.state.selectedEntity?.kind ?? null, id: wf.state.selectedEntity?.id ?? null, title: document.getElementById('overview-title').textContent }; });
+        assert(sel.kind === 'building' && Number(sel.id) === Number(first.id) && sel.title === '관찰 대상', `B7-01 회귀: 첫 공사 현장 중심 클릭이 건물을 선택하지 않음: ${JSON.stringify(sel)}`);
+        out.constructionFirstSite = { ...first, tooltip: { title: firstTip.title || '', badge: firstTip.badge || '', status: firstTip.status || '', hidden: firstTip.hidden }, clickSelected: sel };
+        await page.evaluate(() => window.__worldflow.selectCiv(null)); await page.waitForTimeout(300);
+      }
+      // ── A. 공사 중 + 활성 건물 공존 시점: 동적 분석이 찾은 실제 클릭 가능한 공사 중 건물(인부가 이동 중이라 중심이 가리지 않는 후기 사례) ──
+      let b0 = null; let bPick = null; let dFocus = null;
+      {
+        const fc = ag.firstClickableBuilding;
+        await syncUiAfterTick(page, fc.year); await page.waitForTimeout(380);
+        const cands = await page.evaluate((bid) => {
+          const sim = window.__worldflow.sim; const b = sim.getBuilding(bid);
           return {
             year: sim.year,
             activeCount: sim.buildings.filter((x) => x.status === 'active').length,
             buildingCount: sim.buildings.filter((x) => x.status === 'building').length,
-            list: sim.buildings.filter((x) => x.status === 'building' && !x._isRepair).slice(0, 6).map((b) => ({ id: b.id, x: b.x, y: b.y, progress: b.progress, cityId: b.cityId })),
+            target: b ? { id: b.id, x: b.x, y: b.y, progress: b.progress, cityId: b.cityId } : null,
           };
-        });
+        }, fc.id);
         assert(cands.activeCount > 0, `공사 중 시점에 활성 건물 0: year=${cands.year}`);
-        for (const cand of cands.list) {
-          const df = await focusWorldPoint(page, cand.x, cand.y, 4.6, 620);
-          if (df.detailLevel < 1 || df.pxPerTile < df.info.buildingThreshold) continue;
-          const ve = await visibleEntities(page);
-          const p = pickEntity(ve, 'building', cand.id);
-          if (p && p.onCanvas) {
-            bPick = p; dFocus = df;
-            b0 = await page.evaluate((bid) => {
-              const wf = window.__worldflow; const sim = wf.sim; const b = sim.getBuilding(bid);
-              if (!b) return null;
-              return { year: sim.year, id: b.id, type: b.type, name: b.name, status: b.status, progress: b.progress, x: b.x, y: b.y, tx: b.tx, ty: b.ty, cityId: b.cityId, cityName: sim.getCity(b.cityId)?.name || '', civId: b.civId, civName: sim.getCiv(b.civId)?.name || '', activeCount: sim.buildings.filter((x) => x.status === 'active').length, buildingCount: sim.buildings.filter((x) => x.status === 'building').length, details: sim.getEntityDetails('building', b.id) };
-            }, cand.id);
-            break;
-          }
-        }
-        searchYear += 1;
+        assert(cands.target, `공사 중 건물 후보(${fc.year} #${fc.id})가 사라짐`);
+        dFocus = await focusWorldPoint(page, cands.target.x, cands.target.y, 5.0, 750);
+        const ve = await visibleEntities(page);
+        const p = pickEntity(ve, 'building', cands.target.id);
+        assert(p && p.onCanvas, `공사 중 건물이 getVisibleEntities에 없음/가려짐(동적 후보 ${fc.year} #${fc.id}): ${JSON.stringify(p)} ve=${JSON.stringify(ve.map((e) => `${e.kind}:${e.id}`))}`);
+        bPick = p;
+        b0 = await page.evaluate((bid) => {
+          const wf = window.__worldflow; const sim = wf.sim; const b = sim.getBuilding(bid);
+          if (!b) return null;
+          return { year: sim.year, id: b.id, type: b.type, name: b.name, status: b.status, progress: b.progress, x: b.x, y: b.y, tx: b.tx, ty: b.ty, cityId: b.cityId, cityName: sim.getCity(b.cityId)?.name || '', civId: b.civId, civName: sim.getCiv(b.civId)?.name || '', activeCount: sim.buildings.filter((x) => x.status === 'active').length, buildingCount: sim.buildings.filter((x) => x.status === 'building').length, details: sim.getEntityDetails('building', b.id) };
+        }, cands.target.id);
       }
-      assert(b0 && bPick && bPick.onCanvas, `클릭 가능한 공사 중 건물을 찾지 못함(firstBuilding=${ag.firstBuilding.year}, triedUntil=${searchYear - 1})`);
+      assert(b0 && bPick && bPick.onCanvas, `클릭 가능한 공사 중 건물을 찾지 못함(firstClickable=${ag.firstClickableBuilding.year} #${ag.firstClickableBuilding.id})`);
       assert(b0.status === 'building' && b0.progress > 0 && b0.progress < 1, `공사 중 건물 상태 이상: ${JSON.stringify(b0 && { status: b0.status, progress: b0.progress, year: b0.year })}`);
       assert(b0.activeCount > 0 && b0.buildingCount >= 1, `공사 중/활성 공존 실패: active=${b0.activeCount}, building=${b0.buildingCount}`);
       assert(b0.details && b0.details.status === '공사 중' && b0.details.progress, `공사 중 details 이상: ${JSON.stringify(b0.details && { status: b0.details.status, progress: b0.details.progress })}`);
@@ -4238,16 +4490,18 @@ async function testLiveActors() {
       const ov = await page.evaluate(() => { const st = window.__worldflow.state; return { selectedEntity: st.selectedEntity, selectedCivId: st.selectedCivId, rendererEntity: st.renderer.selectedEntity, title: document.getElementById('overview-title').textContent, viewHidden: document.getElementById('entity-view').hidden, ovHidden: document.getElementById('overview-view').hidden, civHidden: document.getElementById('civ-view').hidden }; });
       assert(ov.selectedEntity === null && ov.selectedCivId === null && ov.rendererEntity === null && ov.title === '세계 총람' && ov.viewHidden === true && ov.ovHidden === false && ov.civHidden === true, `총람으로 복귀 이상: ${JSON.stringify(ov)}`);
       out.active.overviewButton = true;
-      // ── F. 손상 → 복구 → 완공(자연 점령 이후) / 폐허(자연 붕괴) ──
+      // ── F. 손상 → 복구 → 완공(자연 점령 이후, 동적 분석이 찾은 클릭 가능한 손상→복구 사례) / 폐허는 별도 페이지에서 먼저 일어난 105년 자연 붕괴 검증 ──
       // (섭리 개입은 이후 세계를 바꾸므로 자연 이정표 검증 뒤인 맨 끝에서 수행한다.)
-      await syncUiAfterTick(page, ag.firstDamaged.year); await page.waitForTimeout(450);
+      const drCase = ag.clickableRepairCase || ag.firstDamaged;
+      const damagedYear = ag.clickableRepairCase?.damagedYear ?? ag.firstDamaged.year;
+      await syncUiAfterTick(page, damagedYear); await page.waitForTimeout(450);
       const bd = await page.evaluate(({ id, rx, ry }) => {
         const wf = window.__worldflow; const sim = wf.sim;
         let b = sim.getBuilding(id);
         if (!b || b.status !== 'damaged') b = sim.buildings.find((x) => x.status === 'damaged') || null;
         if (!b) return null;
         return { year: sim.year, id: b.id, x: b.x, y: b.y, status: b.status, hp: b.hp, name: b.name, cityId: b.cityId, cityName: sim.getCity(b.cityId)?.name || '', civId: b.civId, civName: sim.getCiv(b.civId)?.name || '', capturedYear: sim.getCity(b.cityId)?.capturedYear ?? null, buildingsDamaged: sim.agentStats.buildingsDamaged, buildingsRepaired: sim.agentStats.buildingsRepaired, details: sim.getEntityDetails('building', b.id) };
-      }, { id: ag.firstDamaged.id, rx: ag.firstDamaged.x, ry: ag.firstDamaged.y });
+      }, { id: drCase.id, rx: drCase.x, ry: drCase.y });
       assert(bd && bd.status === 'damaged', `손상 건물 시점 이상: ${JSON.stringify(bd && { year: bd.year, status: bd.status })}`);
       assert(bd.details && bd.details.status === '손상' && bd.details.statusKind === 'warn', `손상 details 이상: ${JSON.stringify(bd.details && { status: bd.details.status, kind: bd.details.statusKind })}`);
       await focusWorldPoint(page, bd.x, bd.y, 4.6, 1000);
@@ -4283,35 +4537,6 @@ async function testLiveActors() {
       ins = (await assertInspectorMatches(page, 'building', bd.id, 'repaired')).ins;
       assert(ins.status === '활성' && ins.progress.blockHidden === true && repairDone.hp === 100 && repairDone.repaired > bd.buildingsRepaired, `복구 완료 반영 이상: ${JSON.stringify({ status: ins.status, hp: repairDone.hp, repaired: repairDone.repaired })}`);
       out.repair.doneYear = repairDone.year;
-      // 폐허(자연 재앙/붕괴) — 실제 화면에서 클릭 가능한(getVisibleEntities) 폐허 건물을 찾아 인스펙터 확인
-      if (ag.firstRuin) {
-        let bu = null; let rPick = null; let ruinSearchYear = ag.firstRuin.year;
-        for (let attempt = 0; attempt < 4 && !rPick; attempt += 1) {
-          await syncUiAfterTick(page, ruinSearchYear); await page.waitForTimeout(420);
-          const ruins = await page.evaluate(() => { const sim = window.__worldflow.sim; return sim.buildings.filter((b) => b.status === 'ruined').slice(0, 4).map((b) => ({ id: b.id, x: b.x, y: b.y })); });
-          assert(ruins.length > 0, `폐허 건물 시점(${ruinSearchYear})에 ruined 0`);
-          for (const cand of ruins) {
-            const df = await focusWorldPoint(page, cand.x, cand.y, 4.6, 640);
-            if (df.detailLevel < 1) continue;
-            const ve = await visibleEntities(page);
-            const p = pickEntity(ve, 'building', cand.id);
-            if (p && p.onCanvas) {
-              rPick = p;
-              bu = await page.evaluate((id) => { const sim = window.__worldflow.sim; const b = sim.getBuilding(id); return b ? { year: sim.year, id: b.id, x: b.x, y: b.y, status: b.status, hp: b.hp, name: b.name, cityName: sim.getCity(b.cityId)?.name || '', details: sim.getEntityDetails('building', b.id) } : null; }, cand.id);
-              break;
-            }
-          }
-          ruinSearchYear += 1;
-        }
-        assert(bu && rPick, `getVisibleEntities에서 클릭 가능한 폐허 건물을 찾지 못함(firstRuin=${ag.firstRuin.year})`);
-        assert(bu.status === 'ruined' && bu.details.status === '폐허' && bu.details.statusKind === 'bad', `폐허 건물 상태 이상: ${JSON.stringify(bu && { status: bu.status, details: bu.details && bu.details.status })}`);
-        await page.mouse.click(rPick.pageX, rPick.pageY); await page.waitForTimeout(470);
-        ins = (await assertInspectorMatches(page, 'building', bu.id, 'ruined')).ins;
-        assert(ins.status === '폐허' && ins.statusKind === 'bad' && ins.progress.label === '복구 대기' && ins.progress.now === '0', `폐허 인스펙터 이상: ${JSON.stringify({ status: ins.status, kind: ins.statusKind, progress: ins.progress })}`);
-        await page.mouse.move(720, 24); await page.waitForTimeout(140);
-        await shot(page, '56-desktop-live-ruined.png');
-        out.ruined = { year: bu.year, building: `${bu.name}#${bu.id}`, city: bu.cityName, hp: bu.hp, status: ins.status };
-      }
       // ── E(마지막). 도구 활성 중에는 도구 개입 최우선(엔티티 선택 안 됨) ──
       // 이전에 선택된 엔티티(폐허 건물)를 실제 '총람으로' 버튼으로 해제한 뒤 도구를 켠다.
       const closeBtn = page.locator('#entity-view .ent-actions [data-e-action="overview"]');
@@ -4348,6 +4573,40 @@ async function testLiveActors() {
       assert(toolRes.toasts.some((t) => t.includes('축복')), `도구 성공 토스트 누락: ${JSON.stringify(toolRes.toasts)}`);
       out.toolPriority = { selectedEntity: toolRes.selectedEntity, providenceDelta: +(toolRes.providence - provBefore).toFixed(1), event: toolRes.lastEvent.title };
       assertClean(qa, 'LIVING-01');
+      // 폐허(자연 재앙/붕괴) — 첫 폐허(105년)는 손상/복구(315년 이후)보다 앞선 연도이므로 독립 페이지에서 실제 클릭·인스펙터 검증
+      if (ag.firstRuin) {
+        const sR = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+        try {
+          const { page: pageR, qa: qaR } = sR;
+          let bu = null; let rPick = null; let ruinSearchYear = ag.firstRuin.year;
+          for (let attempt = 0; attempt < 4 && !rPick; attempt += 1) {
+            await syncUiAfterTick(pageR, ruinSearchYear); await pageR.waitForTimeout(420);
+            const ruins = await pageR.evaluate(() => { const sim = window.__worldflow.sim; return sim.buildings.filter((b) => b.status === 'ruined').slice(0, 4).map((b) => ({ id: b.id, x: b.x, y: b.y })); });
+            assert(ruins.length > 0, `폐허 건물 시점(${ruinSearchYear})에 ruined 0`);
+            for (const cand of ruins) {
+              const df = await focusWorldPoint(pageR, cand.x, cand.y, 4.6, 640);
+              if (df.detailLevel < 1) continue;
+              const ve = await visibleEntities(pageR);
+              const p = pickEntity(ve, 'building', cand.id);
+              if (p && p.onCanvas) {
+                rPick = p;
+                bu = await pageR.evaluate((id) => { const sim = window.__worldflow.sim; const b = sim.getBuilding(id); return b ? { year: sim.year, id: b.id, x: b.x, y: b.y, status: b.status, hp: b.hp, name: b.name, cityName: sim.getCity(b.cityId)?.name || '', details: sim.getEntityDetails('building', b.id) } : null; }, cand.id);
+                break;
+              }
+            }
+            ruinSearchYear += 1;
+          }
+          assert(bu && rPick, `getVisibleEntities에서 클릭 가능한 폐허 건물을 찾지 못함(firstRuin=${ag.firstRuin.year})`);
+          assert(bu.status === 'ruined' && bu.details.status === '폐허' && bu.details.statusKind === 'bad', `폐허 건물 상태 이상: ${JSON.stringify(bu && { status: bu.status, details: bu.details && bu.details.status })}`);
+          await pageR.mouse.click(rPick.pageX, rPick.pageY); await pageR.waitForTimeout(470);
+          const insR = (await assertInspectorMatches(pageR, 'building', bu.id, 'ruined')).ins;
+          assert(insR.status === '폐허' && insR.statusKind === 'bad' && insR.progress.label === '복구 대기' && insR.progress.now === '0', `폐허 인스펙터 이상: ${JSON.stringify({ status: insR.status, kind: insR.statusKind, progress: insR.progress })}`);
+          await pageR.mouse.move(720, 24); await pageR.waitForTimeout(140);
+          await shot(pageR, '56-desktop-live-ruined.png');
+          out.ruined = { year: bu.year, building: `${bu.name}#${bu.id}`, city: bu.cityName, hp: bu.hp, status: insR.status };
+          assertClean(qaR, 'LIVING-01 ruin');
+        } finally { await sR.close(); }
+      }
       metrics.liveActors = { ...(metrics.liveActors || {}), living01: out };
       return out;
     } finally { await s.close(); }
@@ -4431,21 +4690,20 @@ async function testLiveActors() {
       // 선택 해제
       const closeBtnR = page.locator('#entity-view .ent-actions [data-e-action="overview"]');
       if (await closeBtnR.isVisible()) { await closeBtnR.click(); await page.waitForTimeout(380); }
-      // ── E. 도로 공사 → 개통: 현재/이후 연도에서 클릭 가능한 'building' 도로를 찾는다 ──
-      let rb = null; let rbPick = null; let rbYear = null;
-      for (let step = 0; step < 14 && !rbPick; step += 1) {
-        const curYear = await page.evaluate(() => window.__worldflow.sim.year);
-        const cands = await page.evaluate(() => { const sim = window.__worldflow.sim; return sim.roads.filter((r) => r.status === 'building').slice(0, 4).map((r) => ({ id: r.id, mx: (r.ax + r.bx) / 2, my: (r.ay + r.by) / 2, progress: r.progress })); });
-        for (const r of cands) {
-          const df = await focusWorldPoint(page, r.mx, r.my, 3.3, 560);
-          if (df.detailLevel < 1) continue;
-          const ve = await visibleEntities(page);
-          const p = pickEntity(ve, 'road', r.id);
-          if (p && p.onCanvas) { rb = { ...r, year: curYear }; rbPick = p; rbYear = curYear; break; }
-        }
-        if (!rbPick) await tickSim(page, 1, { waitMs: 360 });
-      }
-      assert(rb && rbPick, `클릭 가능한 공사 중 도로를 찾지 못함(스냅샷 firstRoadBuilding=${ag.firstRoadBuilding.year})`);
+      // ── E. 도로 공사 → 개통: 동적 분석이 찾은 실제 클릭 가능한 공사 중 도로(인부가 이동 중인 후기 사례) ──
+      // (B7-01 수정 후에는 인부가 중간점에 서 있는 초기 도로 공사도 클릭 가능하며, 그 회귀는 LIVING-03에서 별도로 검증한다.)
+      assert(ag.firstClickableRoad, `스냅샷에서 클릭 가능한 공사 중 도로 후보를 찾지 못함(firstRoadBuilding=${ag.firstRoadBuilding.year})`);
+      const fr = ag.firstClickableRoad;
+      await syncUiAfterTick(page, fr.year); await page.waitForTimeout(420);
+      let rb = null; let rbPick = null;
+      const rc = await page.evaluate((rid) => { const sim = window.__worldflow.sim; const r = sim.getRoad(rid); return r ? { year: sim.year, id: r.id, mx: (r.ax + r.bx) / 2, my: (r.ay + r.by) / 2, progress: r.progress, status: r.status } : null; }, fr.id);
+      assert(rc && rc.status === 'building', `공사 중 도로 후보(${fr.year} #${fr.id}) 상태 이상: ${JSON.stringify(rc)}`);
+      const dfRoadBuild = await focusWorldPoint(page, rc.mx, rc.my, 3.3, 650);
+      assert(dfRoadBuild.detailLevel >= 1, `도로 공사 고배율 진입 실패: level=${dfRoadBuild.detailLevel}`);
+      const veRoadBuild = await visibleEntities(page);
+      const pRoadBuild = pickEntity(veRoadBuild, 'road', rc.id);
+      assert(pRoadBuild && pRoadBuild.onCanvas, `공사 중 도로가 getVisibleEntities에 없음/가려짐(동적 후보 ${fr.year} #${fr.id}): ${JSON.stringify(pRoadBuild)} ve=${JSON.stringify(veRoadBuild.map((e) => `${e.kind}:${e.id}`))}`);
+      rb = rc; rbPick = pRoadBuild;
       const roadsDoneBefore = await page.evaluate(() => window.__worldflow.sim.agentStats.roadsCompleted);
       await page.mouse.click(rbPick.pageX, rbPick.pageY); await page.waitForTimeout(460);
       ins = (await assertInspectorMatches(page, 'road', rb.id, 'road-building')).ins;
@@ -4471,6 +4729,177 @@ async function testLiveActors() {
       out.roadConstruction.done = { year: rbDone.year, builtYear: rbDone.builtYear, status: ins.status, roadsCompleted: { before: roadsDoneBefore, after: rbDone.roadsCompleted } };
       assertClean(qa, 'LIVING-02');
       metrics.liveActors = { ...(metrics.liveActors || {}), living02: out };
+      return out;
+    } finally { await s.close(); }
+  });
+
+  await test('LIVING-03', 'B7-01 회귀 — 공사 중 건물·도로와 작업 인부가 같은 중심에 공존해도 getVisibleEntities 포함·중심 호버/실제 클릭 시 공사 현장 인스펙터(sim 일치·진행률), 인부 기준점 실제 클릭 시 cohort 인스펙터, 104/155/600년 전 항목 자가 클릭 일치', async () => {
+    const ag = snapshotAnalysis?.agent;
+    assert(ag && ag.firstBuilding && ag.firstRoadBuilding, `스냅샷 공사 이정표 누락: ${JSON.stringify(ag && { b: ag.firstBuilding?.year, r: ag.firstRoadBuilding?.year })}`);
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const out = { building: null, buildingBuilder: null, road: null, roadBuilder: null, selfClick: {} };
+      const clearInspector = async () => {
+        const btn = page.locator('#entity-view .ent-actions [data-e-action="overview"]');
+        if (await btn.isVisible().catch(() => false)) {
+          await btn.click();
+          await page.waitForTimeout(340);
+        } else {
+          await page.evaluate(() => window.__worldflow.selectCiv(null));
+          await page.waitForTimeout(220);
+        }
+      };
+      // ── A. 104년 아젠 시장 #77 — 작업 인부 #76이 건물과 정확히 같은 좌표(79.5, 45.5)에 서 있는 첫 공사 현장 ──
+      const fb = ag.firstBuilding;
+      await syncUiAfterTick(page, fb.year); await page.waitForTimeout(420);
+      const bData = await page.evaluate((bid) => {
+        const sim = window.__worldflow.sim; const b = sim.getBuilding(bid);
+        if (!b) return null;
+        const builder = sim.cohorts.find((c) => c.kind === 'builder' && c.targetBuildingId === b.id) || null;
+        return {
+          year: sim.year, id: b.id, x: b.x, y: b.y, status: b.status, progress: b.progress,
+          builder: builder ? { id: builder.id, state: builder.state, x: builder.x, y: builder.y, dist: +Math.hypot(builder.x - b.x, builder.y - b.y).toFixed(3) } : null,
+          builderDetails: builder ? sim.getEntityDetails('cohort', builder.id) : null,
+          details: sim.getEntityDetails('building', b.id),
+        };
+      }, fb.id);
+      assert(bData && bData.status === 'building' && bData.details && bData.details.status === '공사 중' && bData.details.progress, `104년 첫 공사 현장 데이터 이상: ${JSON.stringify(bData && { year: bData.year, id: bData.id, status: bData.status })}`);
+      assert(bData.builder && bData.builder.state === 'working' && bData.builder.dist < 0.05, `104년 공사 현장 중심에 작업 인부가 없음: ${JSON.stringify(bData.builder)}`);
+      const dfB = await focusWorldPoint(page, bData.x, bData.y, 5.0, 850);
+      assert(dfB.detailLevel >= 1 && dfB.pxPerTile >= dfB.info.buildingThreshold, `B7-01 공사 현장 고배율 진입 실패: level=${dfB.detailLevel}, px=${dfB.pxPerTile}`);
+      let ve = await visibleEntities(page);
+      const bPick = pickEntity(ve, 'building', bData.id);
+      const bBuilderPick = pickEntity(ve, 'cohort', bData.builder.id);
+      assert(bPick && bPick.onCanvas, `B7-01 회귀: 작업 인부와 공존하는 공사 중 건물이 getVisibleEntities에 없음/가려짐: ${JSON.stringify(bPick)} ve=${JSON.stringify(ve.map((e) => `${e.kind}:${e.id}`))}`);
+      assert(bBuilderPick && bBuilderPick.onCanvas, `B7-01 회귀: 작업 인부 기준점 cohort 항목이 getVisibleEntities에 없음/가려짐: ${JSON.stringify(bBuilderPick)} ve=${JSON.stringify(ve.map((e) => `${e.kind}:${e.id}`))}`);
+      assert(Math.hypot(bPick.screenX - bBuilderPick.screenX, bPick.screenY - bBuilderPick.screenY) >= 10, `B7-01 인부 기준점이 현장 중심과 너무 가까움: ${bPick.screenX},${bPick.screenY} vs ${bBuilderPick.screenX},${bBuilderPick.screenY}`);
+      // 중심 호버 → 건물 요약(인부 아님)
+      await page.mouse.move(bPick.pageX, bPick.pageY); await page.waitForTimeout(360);
+      const bTip = await readMapTooltip(page);
+      assert(!bTip.hidden && bTip.title === bData.details.title && bTip.badge === '건물' && bTip.status === '공사 중', `B7-01 공사 중 건물 중심 호버 이상: ${JSON.stringify(bTip && { hidden: bTip.hidden, title: bTip.title, badge: bTip.badge, status: bTip.status })}`);
+      // 중심 실제 클릭 → 공사 중 건물 인스펙터(진행률·sim 일치)
+      await page.mouse.click(bPick.pageX, bPick.pageY); await page.waitForTimeout(460);
+      let ins = (await assertInspectorMatches(page, 'building', bData.id, 'b7-01-building')).ins;
+      assert(ins.kindKey === 'building' && ins.kindLabel === '건물' && ins.status === '공사 중' && ins.statusKind === 'info', `B7-01 건물 인스펙터 상태/배지 이상: ${JSON.stringify({ k: ins.kindKey, l: ins.kindLabel, s: ins.status, sk: ins.statusKind })}`);
+      assert(ins.progress.label === '공사 진행률' && ins.progress.role === 'progressbar' && ins.progress.blockHidden === false && ins.progress.now === String(Math.round(bData.details.progress.value * 100)), `B7-01 건물 공사 진행률 이상: ${JSON.stringify(ins.progress)} vs ${JSON.stringify(bData.details.progress)}`);
+      const bRowMap = Object.fromEntries(ins.rows.map((r) => [r.label, r.value]));
+      assert(bRowMap['종류'] === '시장' && bRowMap['완공 연도'] === '미완공', `B7-01 건물 인스펙터 행 이상: ${JSON.stringify(bRowMap)}`);
+      await dismissToasts(page);
+      await page.mouse.move(720, 24); await page.waitForTimeout(140);
+      await shot(page, '72-desktop-live-b7-01-building.png');
+      out.building = { year: bData.year, id: bData.id, title: ins.name, status: ins.status, progress: ins.progress.value, tooltip: bTip.title, builder: bData.builder, separationPx: +Math.hypot(bPick.screenX - bBuilderPick.screenX, bPick.screenY - bBuilderPick.screenY).toFixed(1) };
+      await clearInspector();
+      // 인부 기준점 실제 클릭 → cohort(인부) 인스펙터
+      ve = await visibleEntities(page);
+      const bBuilderPick2 = pickEntity(ve, 'cohort', bData.builder.id);
+      assert(bBuilderPick2 && bBuilderPick2.onCanvas, `B7-01 인부 기준점 재조회 실패: ${JSON.stringify(bBuilderPick2)}`);
+      await page.mouse.move(bBuilderPick2.pageX, bBuilderPick2.pageY); await page.waitForTimeout(360);
+      const bBuilderTip = await readMapTooltip(page);
+      assert(!bBuilderTip.hidden && bBuilderTip.title === bData.builderDetails.title && bBuilderTip.badge === '인부' && bBuilderTip.status === '작업 중', `B7-01 인부 기준점 호버 이상: ${JSON.stringify(bBuilderTip && { hidden: bBuilderTip.hidden, title: bBuilderTip.title, badge: bBuilderTip.badge, status: bBuilderTip.status })}`);
+      await page.mouse.click(bBuilderPick2.pageX, bBuilderPick2.pageY); await page.waitForTimeout(460);
+      ins = (await assertInspectorMatches(page, 'cohort', bData.builder.id, 'b7-01-builder')).ins;
+      assert(ins.kindKey === 'builder' && ins.kindLabel === '인부' && ins.status === '작업 중' && ins.statusKind === 'ok' && ins.progress.label === '현장 공정' && ins.progress.blockHidden === false, `B7-01 인부 인스펙터 이상: ${JSON.stringify({ k: ins.kindKey, l: ins.kindLabel, s: ins.status, sk: ins.statusKind, p: ins.progress })}`);
+      assert(ins.progress.now === String(Math.round(bData.builderDetails.progress.value * 100)), `B7-01 인부 현장 공정 이상: ${ins.progress.now} vs ${bData.builderDetails.progress.value}`);
+      await page.mouse.move(720, 24); await page.waitForTimeout(140);
+      await shot(page, '74-desktop-live-b7-01-builder.png');
+      out.buildingBuilder = { year: bData.year, id: bData.builder.id, title: ins.name, status: ins.status, kindLabel: ins.kindLabel, progress: ins.progress.value, selectedKind: ins.stateSelectedEntity.kind };
+      await clearInspector();
+      // ── B. 104년 도로 #18 — 작업 인부 #77이 도로 중간점(79.5, 48)에 서 있는 첫 도로 공사 ──
+      const fr = ag.firstRoadBuilding;
+      const rData = await page.evaluate((rid) => {
+        const sim = window.__worldflow.sim; const r = sim.getRoad(rid);
+        if (!r) return null;
+        const mx = (r.ax + r.bx) / 2, my = (r.ay + r.by) / 2;
+        const builder = sim.cohorts.find((c) => c.kind === 'builder' && c.targetRoadId === r.id) || null;
+        return {
+          year: sim.year, id: r.id, mx, my, status: r.status, progress: r.progress,
+          builder: builder ? { id: builder.id, state: builder.state, x: builder.x, y: builder.y, dist: +Math.hypot(builder.x - mx, builder.y - my).toFixed(3) } : null,
+          builderDetails: builder ? sim.getEntityDetails('cohort', builder.id) : null,
+          details: sim.getEntityDetails('road', r.id),
+        };
+      }, fr.id);
+      assert(rData && rData.status === 'building' && rData.details && rData.details.status === '공사 중' && rData.details.progress, `104년 첫 도로 공사 데이터 이상: ${JSON.stringify(rData && { year: rData.year, id: rData.id, status: rData.status })}`);
+      assert(rData.builder && rData.builder.state === 'working' && rData.builder.dist < 0.05, `104년 도로 공사 중간점에 작업 인부가 없음: ${JSON.stringify(rData.builder)}`);
+      const dfR = await focusWorldPoint(page, rData.mx, rData.my, 3.3, 800);
+      assert(dfR.detailLevel >= 1, `B7-01 도로 공사 고배율 진입 실패: level=${dfR.detailLevel}`);
+      ve = await visibleEntities(page);
+      const rPick = pickEntity(ve, 'road', rData.id);
+      assert(rPick && rPick.onCanvas, `B7-01 회귀: 작업 인부가 중간점에 있는 공사 중 도로가 getVisibleEntities에 없음/가려짐: ${JSON.stringify(rPick)} ve=${JSON.stringify(ve.map((e) => `${e.kind}:${e.id}`))}`);
+      await page.mouse.move(rPick.pageX, rPick.pageY); await page.waitForTimeout(360);
+      const rTip = await readMapTooltip(page);
+      assert(!rTip.hidden && rTip.title === rData.details.title && rTip.badge === '도로' && rTip.status === '공사 중', `B7-01 공사 중 도로 중심 호버 이상: ${JSON.stringify(rTip && { hidden: rTip.hidden, title: rTip.title, badge: rTip.badge, status: rTip.status })}`);
+      await page.mouse.click(rPick.pageX, rPick.pageY); await page.waitForTimeout(460);
+      ins = (await assertInspectorMatches(page, 'road', rData.id, 'b7-01-road')).ins;
+      assert(ins.kindKey === 'road' && ins.kindLabel === '도로' && ins.status === '공사 중' && ins.statusKind === 'info' && ins.progress.label === '공사 진행률' && ins.progress.blockHidden === false && ins.progress.now === String(Math.round(rData.details.progress.value * 100)), `B7-01 도로 인스펙터 이상: ${JSON.stringify({ k: ins.kindKey, l: ins.kindLabel, s: ins.status, p: ins.progress })}`);
+      const rRowMap = Object.fromEntries(ins.rows.map((r) => [r.label, r.value]));
+      assert(rRowMap['상태'] === '공사 중' && rRowMap['개통 연도'] === '미개통', `B7-01 도로 인스펙터 행 이상: ${JSON.stringify(rRowMap)}`);
+      await page.mouse.move(720, 24); await page.waitForTimeout(140);
+      await shot(page, '73-desktop-live-b7-01-road.png');
+      out.road = { year: rData.year, id: rData.id, title: ins.name, status: ins.status, progress: ins.progress.value, tooltip: rTip.title, builder: rData.builder };
+      await clearInspector();
+      // 도로 인부 기준점 — 3.3배율에서는 옆 건물 히트 박스에 가릴 수 있으므로 5.0배율로 재확인 후 실제 클릭
+      await focusWorldPoint(page, rData.mx, rData.my, 5.0, 720);
+      ve = await visibleEntities(page);
+      const rBuilderPick = pickEntity(ve, 'cohort', rData.builder.id);
+      assert(rBuilderPick && rBuilderPick.onCanvas, `B7-01 도로 인부 기준점 cohort 항목이 getVisibleEntities에 없음/가려짐: ${JSON.stringify(rBuilderPick)} ve=${JSON.stringify(ve.map((e) => `${e.kind}:${e.id}`))}`);
+      await page.mouse.move(rBuilderPick.pageX, rBuilderPick.pageY); await page.waitForTimeout(360);
+      const rBuilderTip = await readMapTooltip(page);
+      assert(!rBuilderTip.hidden && rBuilderTip.title === rData.builderDetails.title && rBuilderTip.badge === '인부' && rBuilderTip.status === '작업 중', `B7-01 도로 인부 기준점 호버 이상: ${JSON.stringify(rBuilderTip && { hidden: rBuilderTip.hidden, title: rBuilderTip.title, badge: rBuilderTip.badge, status: rBuilderTip.status })}`);
+      await page.mouse.click(rBuilderPick.pageX, rBuilderPick.pageY); await page.waitForTimeout(460);
+      ins = (await assertInspectorMatches(page, 'cohort', rData.builder.id, 'b7-01-road-builder')).ins;
+      assert(ins.kindKey === 'builder' && ins.kindLabel === '인부' && ins.status === '작업 중' && ins.progress.label === '현장 공정' && ins.progress.blockHidden === false, `B7-01 도로 인부 인스펙터 이상: ${JSON.stringify({ k: ins.kindKey, l: ins.kindLabel, s: ins.status, p: ins.progress })}`);
+      out.roadBuilder = { year: rData.year, id: rData.builder.id, title: ins.name, status: ins.status, kindLabel: ins.kindLabel, progress: ins.progress.value, selectedKind: ins.stateSelectedEntity.kind };
+      await clearInspector();
+      // ── C. 샘플 연도 104/155/600 — getVisibleEntities 전 항목 자가 클릭 일치(실제 마우스 클릭 + 히트테스트) ──
+      for (const year of [104, 155, 600]) {
+        await syncUiAfterTick(page, year); await page.waitForTimeout(420);
+        const view = await page.evaluate((y) => {
+          const sim = window.__worldflow.sim;
+          const sites = sim.buildings.filter((b) => b.status === 'building' && !b._isRepair);
+          let target = y === 104 ? sim.getBuilding(77) : null;
+          if (!target) target = sites.find((b) => sim.cohorts.some((c) => c.kind === 'builder' && c.state === 'working' && c.targetBuildingId === b.id && Math.hypot(c.x - b.x, c.y - b.y) < 0.05)) || sites[0] || null;
+          if (target) return { x: target.x, y: target.y, buildingId: target.id };
+          const c = sim.getActiveCivs()[0]; const cap = c ? sim.getCity(c.capitalCityId) : null;
+          return { x: cap ? cap.x : 84.5, y: cap ? cap.y : 52.5, buildingId: null };
+        }, year);
+        const df = await focusWorldPoint(page, view.x, view.y, 5.0, 640);
+        assert(df.detailLevel >= 1 && df.year === year, `자가 클릭 표본 ${year}년 포커스/연도 이상: level=${df.detailLevel}, year=${df.year}`);
+        const initial = await visibleEntities(page);
+        assert(initial.length > 0, `자가 클릭 표본 ${year}년 getVisibleEntities 0`);
+        const targets = initial.map((e) => ({ kind: e.kind, id: e.id }));
+        const mismatches = [];
+        let clicked = 0; let skippedDom = 0;
+        for (const t of targets) {
+          const cur = await visibleEntities(page);
+          const e = cur.find((x) => x.kind === t.kind && Number(x.id) === Number(t.id));
+          if (!e) { mismatches.push(`${t.kind}:${t.id} disappeared`); continue; }
+          if (!e.onCanvas) { skippedDom += 1; continue; }
+          await page.mouse.click(e.pageX, e.pageY);
+          await page.waitForTimeout(130);
+          const sel = await page.evaluate(() => { const wf = window.__worldflow; return { kind: wf.state.selectedEntity?.kind ?? null, id: wf.state.selectedEntity?.id ?? null, hidden: document.getElementById('entity-view').hidden }; });
+          if (sel.hidden || sel.kind !== t.kind || Number(sel.id) !== Number(t.id)) mismatches.push(`${t.kind}:${t.id}→${JSON.stringify(sel)}`);
+          clicked += 1;
+          await page.evaluate(() => window.__worldflow.selectCiv(null));
+          // 연속 클릭 간격 ≥ 340ms — 렌더러 더블탭(320ms·26px) 확대가 엔티티 클릭을 가로채지 않게 한다.
+          await page.waitForTimeout(220);
+        }
+        const hitMismatches = await page.evaluate((pairs) => {
+          const r = window.__worldflow.state.renderer; const cur = r.getVisibleEntities(); const bad = [];
+          for (const p of pairs) {
+            const ent = cur.find((e) => e.kind === p.kind && Number(e.id) === Number(p.id));
+            if (!ent) { bad.push(`${p.kind}:${p.id} gone`); continue; }
+            const hit = r._hitTestEntity(ent.screenX, ent.screenY);
+            if (!hit || hit.kind !== p.kind || Number(hit.id) !== Number(p.id)) bad.push(`${p.kind}:${p.id}→${JSON.stringify(hit)}`);
+          }
+          return bad;
+        }, targets);
+        assert(mismatches.length === 0, `B7-01 자가 클릭 불일치 ${year}년: ${mismatches.slice(0, 4).join(' / ')}`);
+        assert(hitMismatches.length === 0, `B7-01 히트테스트 불일치 ${year}년: ${hitMismatches.slice(0, 4).join(' / ')}`);
+        out.selfClick[year] = { focusBuildingId: view.buildingId, visible: initial.length, clicked, skippedDom, hitTestChecked: targets.length, mismatches: 0, kinds: initial.reduce((m, e) => { m[e.kind] = (m[e.kind] || 0) + 1; return m; }, {}) };
+      }
+      assertClean(qa, 'LIVING-03');
+      metrics.liveActors = { ...(metrics.liveActors || {}), living03: out };
       return out;
     } finally { await s.close(); }
   });
@@ -4508,11 +4937,11 @@ async function testLiveActors() {
       assert(aRows['지휘관'] === a0.leaderName && aRows['목표 도시'] === a0.targetCityName && aRows['병력'].includes(String(a0.strength)) && aRows['창설 연도'] === `${a0.createdYear}년`, `행군 군단 행 내용 이상: ${JSON.stringify(aRows)}`);
       await shot(page, '47-desktop-live-army-march.png');
       out.marchOverview = { year: a0.year, army: `${a0.name}(${a0.id})`, leader: a0.leaderName, civ: a0.civName, targetCity: a0.targetCityName, strength: a0.strength, detailLevel: a0.detailLevel, event: a0.event.title, rows: ins.rows.map((r) => `${r.label}=${r.value}`) };
-      // 행군 진행(수동 틱) — 거리 감소·인스펙터 라이브 갱신
+      // 행군 진행(수동 1틱 — 새 밸런스에서는 원정 발령 2년 뒤 공성 시작이므로 1틱만 진행) — 거리 감소·인스펙터 라이브 갱신
       const dist0 = Math.hypot(a0.targetX + 0.5 - a0.x, a0.targetY + 0.5 - a0.y);
-      await tickSim(page, 3, { waitMs: 420 });
+      await tickSim(page, 1, { waitMs: 420 });
       const aMarch2 = await page.evaluate((id) => { const sim = window.__worldflow.sim; const a = sim.getArmy(id); return a ? { year: sim.year, x: a.x, y: a.y, state: a.state, strength: a.strength, details: sim.getEntityDetails('army', a.id) } : null; }, a0.id);
-      assert(aMarch2 && aMarch2.state === 'marching', `행군 3틱 후 상태 이상: ${JSON.stringify(aMarch2 && { state: aMarch2.state, year: aMarch2.year })}`);
+      assert(aMarch2 && aMarch2.state === 'marching', `행군 1틱 후 상태 이상: ${JSON.stringify(aMarch2 && { state: aMarch2.state, year: aMarch2.year })}`);
       const dist1 = Math.hypot(a0.targetX + 0.5 - aMarch2.x, a0.targetY + 0.5 - aMarch2.y);
       assert(dist1 < dist0 - 0.5, `행군 거리 감소 없음: ${dist0.toFixed(2)} → ${dist1.toFixed(2)}`);
       ins = (await assertInspectorMatches(page, 'army', a0.id, 'army-march-tick')).ins;
@@ -4642,7 +5071,7 @@ async function testLiveActors() {
     } finally { await s.close(); }
   });
 
-  await test('REBEL-01', '불만·반란 — 도시 불만(unrest>=60)·표식, 반란 민병대 고배율 실제 클릭→인스펙터(지도자/병력/목표/상태)·행군 갱신, 반란 성공 후 새 문명·founderLeader·도시 이전·봉기 이벤트/연대기·원 소속 유지', async () => {
+  await test('REBEL-01', '불만·반란 — 도시 불만(임계 45 이상)·표식, 반란 민병대 고배율 실제 클릭→인스펙터(지도자/병력/목표/상태)·행군 갱신, 반란 성공 후 새 문명·founderLeader·도시 이전·봉기 이벤트/연대기·원 소속 유지', async () => {
     const ag = snapshotAnalysis?.agent;
     assert(ag && ag.firstRebel && ag.firstRebelEvent, `스냅샷 반란 이정표 누락: ${JSON.stringify(ag && { r: ag.firstRebel?.year, e: ag.firstRebelEvent?.year })}`);
     const rb0 = ag.firstRebel; const rv = ag.firstRebelEvent;
@@ -4660,13 +5089,12 @@ async function testLiveActors() {
         return { year: sim.year, rebel: c ? { id: c.id, kind: c.kind, label: c.label, leaderName: c.leaderName, count: c.count, cargo: c.cargo, state: c.state, x: c.x, y: c.y, targetCityId: c.targetCityId, civId: c.civId, figures: c.figures } : null, city: city ? { id: city.id, name: city.name, unrest: city.unrest, unrestReasons: Array.isArray(city.unrestReasons) ? city.unrestReasons.slice() : [], ownerId: city.ownerId, x: city.x, y: city.y } : null, parent: parent ? { id: parent.id, name: parent.name, stability: parent.stability, cityIds: parent.cityIds.slice(), cityCount: parent.cityCount } : null, rebellions: sim.agentStats.rebellions, details: c ? sim.getEntityDetails('cohort', c.id) : null };
       }, { rebelId: rb0.id, targetCityId: rb0.targetCityId });
       assert(pre.rebel && pre.rebel.kind === 'rebel' && pre.rebel.state === 'travel' && pre.city && pre.parent, `반란 코호트 초기 상태 이상: ${JSON.stringify(pre && { rebel: pre.rebel, city: pre.city && { id: pre.city.id, unrest: pre.city.unrest } })}`);
-      assert(pre.city.unrest >= 60, `반란 전 도시 불만이 60 미만: ${pre.city.unrest}`);
+      assert(pre.city.unrest >= 45, `반란 전 도시 불만이 반란 임계(45) 미만: ${pre.city.unrest}`);
       assert(Array.isArray(pre.city.unrestReasons) && pre.city.unrestReasons.length > 0 && pre.city.unrestReasons.every((x) => typeof x === 'string'), `unrestReasons 형식 이상: ${JSON.stringify(pre.city.unrestReasons)}`);
       assert(pre.details && pre.details.status === '행군 중' && pre.details.rows.some((r) => r.label === '지도자' && r.value === pre.rebel.leaderName) && pre.details.rows.some((r) => r.label === '목표 도시' && r.value === pre.city.name), `반란 민병대 details 이상: ${JSON.stringify(pre.details)}`);
-      // 반란 코호트 + (같은 도시의 공성 장면) 고배율 포커스 — 셋업 후 getVisibleEntities에서 반란 코호트를 찾아 실제 클릭
-      const midX = (pre.rebel.x + pre.city.x + 0.5) / 2;
-      const midY = (pre.rebel.y + pre.city.y + 0.5) / 2;
-      const dFocus = await focusWorldPoint(page, midX, midY, 5.2, 1050);
+      // 반란 코호트 고배율 포커스 — 같은 해 도시에 귀환/공성 군단 마커가 겹쳐 반란 코호트 중심을 가리지 않도록
+      // 반란 코호트 위치를 직접 중심에 둔다(셋업 후 getVisibleEntities에서 반란 코호트를 찾아 실제 클릭).
+      const dFocus = await focusWorldPoint(page, pre.rebel.x, pre.rebel.y, 8.0, 1050);
       assert(dFocus.detailLevel >= 1, `반란 고배율 진입 실패: level=${dFocus.detailLevel}`);
       let ents = await visibleEntities(page);
       const rPick = pickEntity(ents, 'cohort', pre.rebel.id);
@@ -4685,7 +5113,7 @@ async function testLiveActors() {
       await page.mouse.move(720, 24); await page.waitForTimeout(160);
       await shot(page, '50-desktop-live-rebel.png');
       out.rebel = { year: pre.year, id: pre.rebel.id, label: pre.rebel.label, leader: pre.rebel.leaderName, count: pre.rebel.count, figures: pre.rebel.figures, cargo: pre.rebel.cargo, targetCity: pre.city.name, targetUnrest: pre.city.unrest, unrestReasons: pre.city.unrestReasons, parent: pre.parent.name, detailLevel: dFocus.detailLevel, status: ins.status, rows: ins.rows.map((r) => `${r.label}=${r.value}`) };
-      // ── B. 행군 1틱(522→523): 남은 거리 감소·인스펙터 라이브 갱신 ──
+      // ── B. 행군 1틱: 남은 거리 감소·인스펙터 라이브 갱신 ──
       const distOf = (rows) => parseFloat(String(rows.find((r) => r.label === '남은 거리')?.value || 'NaN').replace(/[^0-9.]/g, ''));
       const distBefore = distOf(ins.rows);
       await tickSim(page, 1, { waitMs: 430 });
@@ -4751,7 +5179,11 @@ async function testLiveActors() {
 
   await test('INSPECTOR-01', '관찰 인스펙터 반응형/접근성 — 1440×900·1280×720·1024×768·390×844·844×390에서 건물/군단/전투/반란/사라짐 넘침·가림 없음, 버튼 실제 클릭/터치 가능·접근 이름·포커스 링/Enter, 중복 id 0', async () => {
     const ag = snapshotAnalysis.agent;
-    const setupYear = ag.firstSiege.year + 1; // 523: 군단 공성 + 전투 + 반란 코호트 + 활성 건물/도로 공존
+    // 새 밸런스에서는 건물(100+) / 포위 군단·전투(첫 공성 310) / 반란(첫 반란 315→봉기 317)이 동시에 존재하지 않으므로
+    // 각 상태가 실제로 존재하는 연도로 순차 진행하며 검증한다(군단/전투 → 반란 → 사라짐).
+    const siegeYear = ag.firstSiege.year;
+    const rebelYear = ag.firstRebel.year;
+    const missingTicks = Math.max(1, (ag.firstRebelEvent?.year ?? ag.firstRebel.year + 1) - ag.firstRebel.year);
     const viewports = [
       { name: '1440', width: 1440, height: 900, mobile: false, dpr: 1 },
       { name: '1280', width: 1280, height: 720, mobile: false, dpr: 1 },
@@ -4764,13 +5196,12 @@ async function testLiveActors() {
       const s = await openPage({ width: vp.width, height: vp.height, mobile: vp.mobile, dpr: vp.dpr, pause: true, waitMs: 450 });
       try {
         const { page, qa } = s;
-        await syncUiAfterTick(page, setupYear); await page.waitForTimeout(420);
-        const setup = await page.evaluate(({ armyId, battleId, rebelId }) => {
+        const setup = await page.evaluate(() => {
           const sim = window.__worldflow.sim;
           const bld = sim.buildings.find((b) => b.status === 'active' && sim.getCiv(b.civId)?.alive) || sim.buildings.find((b) => b.status === 'active');
-          return { year: sim.year, buildingId: bld?.id ?? null, army: !!sim.getArmy(armyId), battle: !!sim.getBattle(battleId), rebel: !!sim.getCohort(rebelId) };
-        }, { armyId: ag.firstArmy.id, battleId: ag.firstSiege.battleId, rebelId: ag.firstRebel.id });
-        assert(setup.buildingId != null && setup.army && setup.battle && setup.rebel, `INSPECTOR-01 ${vp.name} 셋업 상태 이상: ${JSON.stringify(setup)}`);
+          return { year: sim.year, buildingId: bld?.id ?? null };
+        });
+        assert(setup.buildingId != null, `INSPECTOR-01 ${vp.name} 셋업(활성 건물) 상태 이상: ${JSON.stringify(setup)}`);
         const openPanel = async () => {
           if (!vp.mobile) return;
           const tabNow = await page.evaluate(() => document.body.dataset.mobileTab);
@@ -4868,6 +5299,9 @@ async function testLiveActors() {
           rec.civButton = { name: civState.name, tab: civState.tab };
         }
         await closePanelToMap();
+        await syncUiAfterTick(page, siegeYear); await page.waitForTimeout(420);
+        const siegeSetup = await page.evaluate(({ armyId, battleId }) => { const sim = window.__worldflow.sim; return { year: sim.year, army: !!sim.getArmy(armyId), battle: !!sim.getBattle(battleId) }; }, { armyId: ag.firstArmy.id, battleId: ag.firstSiege.battleId });
+        assert(siegeSetup.army && siegeSetup.battle, `${vp.name} 셋업(포위 군단/전투) 상태 이상: ${JSON.stringify(siegeSetup)}`);
         // 3) 군단
         await select('army', ag.firstArmy.id);
         await checkState('army', 'army', ag.firstArmy.id);
@@ -4895,11 +5329,14 @@ async function testLiveActors() {
         await select('battle', ag.firstSiege.battleId);
         await checkState('battle', 'battle', ag.firstSiege.battleId);
         // 5) 반란 민병대
+        await syncUiAfterTick(page, rebelYear); await page.waitForTimeout(420);
+        const rebelSetup = await page.evaluate((rebelId) => { const sim = window.__worldflow.sim; return { year: sim.year, rebel: !!sim.getCohort(rebelId) }; }, ag.firstRebel.id);
+        assert(rebelSetup.rebel, `${vp.name} 셋업(반란 코호트) 상태 이상: ${JSON.stringify(rebelSetup)}`);
         await select('cohort', ag.firstRebel.id);
         await checkState('rebel', 'cohort', ag.firstRebel.id);
-        // 6) 사라짐: 선택 유지한 채 1틱(반란 성공으로 코호트 해산)
+        // 6) 사라짐: 선택 유지한 채 반란 도착/봉기까지 틱(코호트 해산)
         await closePanelToMap();
-        await tickSim(page, 1, { waitMs: 500 });
+        await tickSim(page, missingTicks, { waitMs: 500 });
         await checkState('missing', 'cohort', ag.firstRebel.id, { missing: true });
         // 7) '총람으로' 실제 클릭/탭
         {
@@ -4921,7 +5358,7 @@ async function testLiveActors() {
 
   await test('INSPECTOR-02', '모바일 엔티티 탭 흐름(390×844·844×390) — 지도에서 실제 터치로 엔티티 선택→총람 시트 인스펙터 표시→"이 문명 관찰"/"총람으로" 터치 동작·터치 타깃·중복 id 0·스크린샷', async () => {
     const ag = snapshotAnalysis.agent;
-    const setupYear = ag.firstSiege.year + 1; // 523: 율리안에 공성 군단 + 반란 코호트 + 건물
+    const setupYear = ag.firstSiege.year + 1; // 첫 공성 다음 해: 공성 중 군단·전투·건물이 실제로 공존
     const out = {};
     for (const vp of [{ name: '390', width: 390, height: 844, shot: '53-mobile-live-inspector.png' }, { name: '844L', width: 844, height: 390, shot: '53b-landscape-live-inspector.png' }]) {
       const s = await openPage({ width: vp.width, height: vp.height, mobile: true, dpr: 2, pause: true, waitMs: 480 });
@@ -4992,20 +5429,22 @@ async function testLiveActors() {
     return out;
   });
 
-  await test('PERF-NEW-01', '실제 행위자 성능 — 1,301년 밀집 도시 고배율(건물·도로·코호트 다수)과 592년 군단·전투 다수 장면의 rAF FPS·힙/DOM, 8× 실시간 5초(행위자 렌더 포함) 안정·콘솔 오류 0', async () => {
+  await test('PERF-NEW-01', '실제 행위자 성능 — 1,301년 밀집 도시 고배율(건물·도로·코호트 다수)과 다수 군단·전투 동시 장면의 rAF FPS·힙/DOM, 8× 실시간 5초(행위자 렌더 포함) 안정·콘솔 오류 0', async () => {
     const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
     try {
       const { page, qa, context } = s;
       const out = {};
       const base = await getHeapAndDom(context, page);
-      // A) 592년 — 두 군단/두 전투가 동시에 진행되는 장면 (개요 + 고배율)
-      await syncUiAfterTick(page, 592); await page.waitForTimeout(520);
-      const warScene = await page.evaluate(() => {
+      // A) 다수 군단/전투가 동시에 진행되는 장면 — 동적 분석(multiSiegeScene)으로 찾은 연도 (개요 + 고배율)
+      const scene = snapshotAnalysis?.multiSiegeScene;
+      assert(scene && scene.year != null && scene.cityId != null, `스냅샷 분석에서 다수 군단/전투 장면을 찾지 못함: ${JSON.stringify(scene)}`);
+      await syncUiAfterTick(page, scene.year); await page.waitForTimeout(520);
+      const warScene = await page.evaluate(({ cityId }) => {
         const sim = window.__worldflow.sim;
-        const bt = sim.battles[0]; const city = bt ? sim.getCity(bt.cityId) : null; const r = window.__worldflow.state.renderer;
+        const city = sim.getCity(cityId) || (sim.battles[0] ? sim.getCity(sim.battles[0].cityId) : null); const r = window.__worldflow.state.renderer;
         return { year: sim.year, armies: sim.armies.map((a) => `${a.name}:${a.state}`), battles: sim.battles.map((b) => `${b.id}@${sim.getCity(b.cityId)?.name}:${b.progress.toFixed(2)}`), target: city ? { x: city.x + 0.5, y: city.y + 0.5, name: city.name, rel: Math.max(4.6, (r.getDetailInfo().buildingThreshold * 1.2) / r.fitZoom + 0.2) } : null };
-      });
-      assert(warScene.armies.length >= 2 && warScene.battles.length >= 2 && warScene.target, `592년 다수 군단/전투 장면 재현 실패: ${JSON.stringify(warScene)}`);
+      }, { cityId: scene.cityId });
+      assert(warScene.armies.length >= 2 && warScene.battles.length >= 2 && warScene.target, `다수 군단/전투 장면 재현 실패(분석 ${scene.year}년): ${JSON.stringify(warScene)}`);
       const fpsOverview = await sampleRaf(page, 1500);
       await focusWorldPoint(page, warScene.target.x, warScene.target.y, Math.min(8.5, warScene.target.rel), 1000);
       const stB = await readDetailState(page);
@@ -5013,7 +5452,7 @@ async function testLiveActors() {
       const afterB = await getHeapAndDom(context, page);
       assert(stB.detailLevel >= 1 && stB.info.armies >= 1 && stB.info.battles >= 1, `전투 장면 고배율 렌더 이상: level=${stB.detailLevel}, info=${JSON.stringify(stB.info)}`);
       assert(fpsOverview.fps >= 8 && fpsWar.fps >= 8 && fpsOverview.max < 700 && fpsWar.max < 700, `군단/전투 장면 FPS 이상: overview=${JSON.stringify(fpsOverview)}, war=${JSON.stringify(fpsWar)}`);
-      out.war592 = { year: warScene.year, armies: warScene.armies, battles: warScene.battles, city: warScene.target.name, detail: { level: stB.detailLevel, px: +stB.pxPerTile.toFixed(2), armies: stB.info.armies, battles: stB.info.battles, realBuildings: stB.info.realBuildings, people: stB.info.people }, fpsOverview, fpsWar, heapUsedMB: afterB.heapUsedMB };
+      out.multiSiege = { year: warScene.year, armies: warScene.armies, battles: warScene.battles, city: warScene.target.name, detail: { level: stB.detailLevel, px: +stB.pxPerTile.toFixed(2), armies: stB.info.armies, battles: stB.info.battles, realBuildings: stB.info.realBuildings, people: stB.info.people }, fpsOverview, fpsWar, heapUsedMB: afterB.heapUsedMB };
       // C) 8× 실시간 5초(전투 장면 고배율 유지) — FPS·연도 진행·힙/DOM 안정
       await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(120);
       const y0 = await page.evaluate(() => window.__worldflow.sim.year);
@@ -5066,6 +5505,713 @@ async function testLiveActors() {
   });
 }
 
+/* ── 7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지 ─────────── */
+
+async function testWorldAndTerritory() {
+  section('7. 세계 유형 5종 · 새 세계 다양성 · 도시 중심 영토/월경지');
+
+  await test('WORLD-03', '세계 유형 5종 로드·시각 차이 — ?seed=70417&world=<key> 5종 실제 로드, 유형 메타/총람/지형 시그니처 차이, 자동 재생·도구·문명 카드, 콘솔 0, 스크린샷 5장', async () => {
+    const keys = ['classic', 'pangaea', 'archipelago', 'twin', 'fractured'];
+    const shotsMap = {
+      classic: '58-world-classic.png', pangaea: '59-world-pangaea.png', archipelago: '60-world-archipelago.png',
+      twin: '61-world-twin.png', fractured: '62-world-fractured.png',
+    };
+    const out = {};
+    const signatures = new Set();
+    for (const key of keys) {
+      const meta = snapshotAnalysis?.archetypes?.[key];
+      assert(meta, `스냅샷 분석에 세계 유형 ${key} 없음`);
+      const s = await openPage({ width: 1440, height: 900, query: `?seed=70417&world=${key}`, pause: false, waitMs: 650 });
+      try {
+        const { page, qa } = s;
+        const info = await page.evaluate(() => {
+          const wf = window.__worldflow; const sim = wf.sim; const world = sim.world;
+          const fnv1a = (arr) => { let h = 2166136261 >>> 0; for (let i = 0; i < arr.length; i += 1) { h ^= arr[i]; h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, '0'); };
+          let land = 0; for (let i = 0; i < world.land.length; i += 1) land += world.land[i] ? 1 : 0;
+          const u = new URL(location.href);
+          return {
+            href: location.href, urlSeed: u.searchParams.get('seed'), urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype'),
+            seed: wf.seed, year: sim.year, playing: wf.state.playing,
+            worldArchetype: wf.worldArchetype, stateWorldArchetype: wf.state.worldArchetype,
+            worldObj: { archetype: world.archetype, name: world.archetypeName, desc: world.archetypeDesc },
+            land, ratio: +(land / world.land.length).toFixed(4), terrainHash: fnv1a(world.terrain), landHash: fnv1a(world.land),
+            overview: {
+              worldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+              worldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+              seed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+              footText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '',
+              rankRows: document.querySelectorAll('#overview-view .rank-item').length,
+            },
+            tools: [...document.querySelectorAll('#tool-dock .tool-btn')].map((b) => ({ tool: b.dataset.tool, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height })),
+            activeCivs: sim.getActiveCivs().length,
+            chartLabel: document.getElementById('flow-canvas').getAttribute('aria-label') || '',
+            cam: { z: wf.state.renderer.cam.zoom, fit: wf.state.renderer.fitZoom, label: document.getElementById('zoom-level').textContent, x: wf.state.renderer.cam.x, y: wf.state.renderer.cam.y },
+            loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'),
+          };
+        });
+        assertEq(info.urlSeed, '70417', `${key}: URL seed`); assertEq(info.urlWorld, key, `${key}: URL world`); assertEq(info.urlArchetype, null, `${key}: archetype param 제거`);
+        assertEq(info.seed, 70417, `${key}: seed`); assertEq(info.worldArchetype, key, `${key}: wf.worldArchetype`); assertEq(info.stateWorldArchetype, key, `${key}: state.worldArchetype`);
+        assertEq(info.worldObj.archetype, key, `${key}: world.archetype`); assertEq(info.worldObj.name, meta.name, `${key}: world.archetypeName`); assertEq(info.worldObj.desc, meta.desc, `${key}: world.archetypeDesc`);
+        assertEq(info.land, meta.land, `${key}: 육지 타일 수(스냅샷 일치)`); assertEq(info.terrainHash, meta.terrainHash, `${key}: 지형 해시(스냅샷 일치)`); assertEq(info.landHash, meta.landHash, `${key}: 육지 해시(스냅샷 일치)`);
+        assert(info.ratio >= 0.38 && info.ratio <= 0.46, `${key}: 육지 비율 이탈 ${info.ratio}`);
+        assertEq(info.overview.worldType, meta.name, `${key}: 총람 유형 이름`); assertEq(info.overview.worldTypeTitle, meta.desc, `${key}: 총람 유형 title`); assertEq(info.overview.seed, '70417', `${key}: 총람 시드`);
+        assert(info.overview.footText.includes(`세계 유형 ${meta.name}`) && info.overview.footText.includes('시드 70417') && info.overview.footText.includes('주소를 복사하면 같은 세계를 다시 볼 수 있습니다.'), `${key}: 총람 하단 문구 이상: ${info.overview.footText}`);
+        assert(info.loadingHidden && info.playing === true, `${key}: 로딩/자동 재생 상태 이상`);
+        assert(info.activeCivs >= 5 && info.overview.rankRows === info.activeCivs, `${key}: 문명/총람 순위 이상 active=${info.activeCivs}, rows=${info.overview.rankRows}`);
+        assertEq(info.tools.length, 5, `${key}: 도구 수`); assert(info.tools.every((t) => t.w > 10 && t.h > 10), `${key}: 도구 버튼 비가시 ${JSON.stringify(info.tools)}`);
+        assert(info.chartLabel.includes('문명의 흐름'), `${key}: 차트 초기화`);
+        assertClose(info.cam.z, info.cam.fit, 1e-6, `${key}: fit 100%`); assertEq(info.cam.label, '100%', `${key}: fit 라벨`);
+        const sig = `${info.landHash}:${info.terrainHash}:${info.land}`;
+        assert(!signatures.has(sig), `${key}: 다른 유형과 지형 시그니처 동일 ${sig}`); signatures.add(sig);
+        // fit 100% 스크린샷 (문명 카드 열기 전, 자동 재생 중 세계 그대로)
+        await page.mouse.move(720, 20); await page.waitForTimeout(160);
+        await shot(page, shotsMap[key]);
+        // 자동 재생: 0.9초 후 연도 증가
+        const y0 = await page.evaluate(() => window.__worldflow.sim.year);
+        await page.waitForTimeout(900);
+        const y1 = await page.evaluate(() => window.__worldflow.sim.year);
+        assert(y1 > y0, `${key}: 자동 재생 연도 증가 없음 ${y0}→${y1}`);
+        // 문명 카드 정상: 총람 1위 실제 클릭 → 문명 관찰 카드
+        const firstId = await page.locator('#overview-view .rank-btn').first().evaluate((el) => Number(el.dataset.civId));
+        await page.locator('#overview-view .rank-btn').first().click(); await page.waitForTimeout(850);
+        const card = await page.evaluate((id) => { const wf = window.__worldflow; const sim = wf.sim; const c = sim.getCiv(id); return { sel: wf.state.selectedCivId, title: document.getElementById('overview-title').textContent, name: document.querySelector('#civ-view .civ-name')?.textContent || '', status: document.querySelector('#civ-view .civ-status-badge')?.textContent || '', expectedName: c?.name || '' }; }, firstId);
+        assert(card.sel === firstId && card.title === '문명 관찰' && card.name === card.expectedName && card.status === '생존', `${key}: 문명 카드 이상: ${JSON.stringify(card)}`);
+        assertClean(qa, `WORLD-03 ${key}`);
+        out[key] = { name: meta.name, desc: meta.desc, seed: info.seed, land: info.land, ratio: info.ratio, terrainHash: info.terrainHash, landHash: info.landHash, yearAdvance: y1 - y0, activeCivs: info.activeCivs, card: card.name, screenshot: shotsMap[key], fitLabel: info.cam.label };
+      } finally { await s.close(); }
+    }
+    assertEq(signatures.size, 5, '세계 유형 5종 지형 시그니처 고유 수');
+    metrics.worldTypes = out;
+    return out;
+  });
+
+  await test('WORLD-04', '무작위 첫 방문·새 세계 다양성·URL 재현 — 파라미터 없음 10회+ 랜덤 시드/유형·새로고침 재현, URL 정규화(seed/archetype/world/무효 world), 새 세계 8연속(새 시드+직전과 다른 유형·로딩/선택/도구/인스펙터 초기화·자동 재생), 총람 하단 1440/1280/390 레이아웃', async () => {
+    const WORLD_KEYS = ['classic', 'pangaea', 'archipelago', 'twin', 'fractured'];
+    const out = { randomVisits: [], urlCases: {}, newWorldClicks: [], footLayouts: {} };
+    const readWorld = (page) => page.evaluate(() => {
+      const wf = window.__worldflow; const u = new URL(location.href); const world = wf.sim.world;
+      const fnv1a = (arr) => { let h = 2166136261 >>> 0; for (let i = 0; i < arr.length; i += 1) { h ^= arr[i]; h = Math.imul(h, 16777619) >>> 0; } return h.toString(16).padStart(8, '0'); };
+      return {
+        href: location.href, urlSeed: u.searchParams.get('seed'), urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype'),
+        seed: wf.seed, world: wf.worldArchetype, stateWorld: wf.state.worldArchetype, worldObj: world.archetype, worldName: world.archetypeName, worldDesc: world.archetypeDesc,
+        terrainHash: fnv1a(world.terrain), landHash: fnv1a(world.land), year: wf.sim.year, playing: wf.state.playing,
+        overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+        overviewWorldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+        overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+        footText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '',
+      };
+    });
+    // 1) 파라미터 없는 새 컨텍스트 반복 — 매번 다른 랜덤 시드, 유형 다양(최소 3, 5종 관찰 시 조기 종료), 새로고침 재현
+    const seenTypes = new Set(); const seenSeeds = new Set();
+    let visits = 0;
+    while (visits < 16 && (visits < 10 || seenTypes.size < 5)) {
+      visits += 1;
+      const s = await openPage({ width: 1024, height: 768, query: '', pause: true, waitMs: 320 });
+      try {
+        const { page, qa } = s;
+        const a = await readWorld(page);
+        assert(Number.isInteger(a.seed) && a.seed >= 0 && a.seed < 4294967296, `방문 #${visits}: 랜덤 시드 비정수 ${a.seed}`);
+        assert(WORLD_KEYS.includes(a.world) && a.world === a.worldObj && a.world === a.stateWorld, `방문 #${visits}: 유효하지 않은 유형 ${a.world}/${a.worldObj}/${a.stateWorld}`);
+        assertEq(a.urlSeed, String(a.seed), `방문 #${visits}: URL seed 기록`); assertEq(a.urlWorld, a.world, `방문 #${visits}: URL world 기록`); assertEq(a.urlArchetype, null, `방문 #${visits}: archetype 제거`);
+        const meta = snapshotAnalysis?.archetypes?.[a.world];
+        assert(meta && a.worldName === meta.name && a.worldDesc === meta.desc, `방문 #${visits}: 유형 메타 불일치`);
+        assertEq(a.overviewWorldType, a.worldName, `방문 #${visits}: 총람 유형`); assertEq(a.overviewWorldTypeTitle, a.worldDesc, `방문 #${visits}: 총람 유형 title`); assertEq(a.overviewSeed, String(a.seed), `방문 #${visits}: 총람 시드`);
+        assert(a.footText.includes(`세계 유형 ${a.worldName}`) && a.footText.includes(`시드 ${a.seed}`), `방문 #${visits}: 총람 하단 문구 이상`);
+        assert(!seenSeeds.has(a.seed), `방문 #${visits}: 랜덤 시드 중복 ${a.seed}`); seenSeeds.add(a.seed); seenTypes.add(a.world);
+        // 새로고침 재현: 같은 시드/유형/지형 시그니처
+        await page.reload({ waitUntil: 'domcontentloaded' }); await waitReady(page); await page.waitForTimeout(300);
+        const b = await readWorld(page);
+        assert(b.seed === a.seed && b.world === a.world && b.terrainHash === a.terrainHash && b.landHash === a.landHash, `방문 #${visits}: 새로고침 후 세계 재현 실패 ${JSON.stringify({ a: [a.seed, a.world, a.terrainHash], b: [b.seed, b.world, b.terrainHash] })}`);
+        assertEq(b.urlSeed, String(a.seed), `방문 #${visits}: 새로고침 URL seed 유지`); assertEq(b.urlWorld, a.world, `방문 #${visits}: 새로고침 URL world 유지`);
+        assertClean(qa, `WORLD-04 random #${visits}`);
+        out.randomVisits.push({ i: visits, seed: a.seed, world: a.world, worldName: a.worldName, terrainHash: a.terrainHash, landHash: a.landHash, reloadReproduced: true });
+      } finally { await s.close(); }
+    }
+    assert(visits >= 10, `무작위 첫 방문이 10회 미만: ${visits}`);
+    assertEq(seenSeeds.size, visits, '무작위 첫 방문 시드 전부 고유');
+    assert(seenTypes.size >= 3, `무작위 첫 방문 유형 다양성 부족(최소 3종): ${[...seenTypes].join(',')}`);
+
+    // 2) URL 규칙 정규화
+    const urlCases = [
+      { name: 'seedOnly', query: '?seed=70417', args: { seed: 70417, world: 'classic', urlSeed: '70417', urlWorld: 'classic', hashFromMeta: true } },
+      { name: 'archetypeAlias', query: '?seed=70417&archetype=twin', args: { seed: 70417, world: 'twin', urlSeed: '70417', urlWorld: 'twin', hashFromMeta: true } },
+      { name: 'worldOnly', query: '?world=archipelago', args: { world: 'archipelago', urlWorld: 'archipelago' } },
+      { name: 'invalidWorld', query: '?seed=70417&world=bogus', args: { seed: 70417, world: 'classic', urlSeed: '70417', urlWorld: 'classic', hashFromMeta: true } },
+    ];
+    for (const c of urlCases) {
+      const s = await openPage({ width: 1280, height: 720, query: c.query, pause: true, waitMs: 400 });
+      try {
+        const { page, qa } = s;
+        const a = await readWorld(page);
+        assertEq(a.world, c.args.world, `${c.name}: 유효 유형`); assertEq(a.urlWorld, c.args.urlWorld, `${c.name}: URL world 정규화`); assertEq(a.urlArchetype, null, `${c.name}: archetype 제거`);
+        const meta = snapshotAnalysis?.archetypes?.[c.args.world];
+        assert(meta && a.worldName === meta.name && a.worldDesc === meta.desc, `${c.name}: 유형 메타 불일치`);
+        assertEq(a.overviewWorldType, meta.name, `${c.name}: 총람 유형`); assertEq(a.overviewWorldTypeTitle, meta.desc, `${c.name}: 총람 유형 title`);
+        if (c.args.seed != null) {
+          assertEq(a.seed, c.args.seed, `${c.name}: seed`); assertEq(a.urlSeed, String(c.args.seed), `${c.name}: URL seed`); assertEq(a.overviewSeed, String(c.args.seed), `${c.name}: 총람 시드`);
+        } else {
+          assert(Number.isInteger(a.seed) && a.seed >= 0 && a.seed < 4294967296, `${c.name}: 랜덤 seed 비정수 ${a.seed}`);
+          assertEq(a.urlSeed, String(a.seed), `${c.name}: URL seed 기록`);
+        }
+        if (c.args.hashFromMeta) {
+          assertEq(a.terrainHash, meta.terrainHash, `${c.name}: 지형 해시(시드 70417 ${c.args.world})`);
+          assertEq(a.landHash, meta.landHash, `${c.name}: 육지 해시(시드 70417 ${c.args.world})`);
+        }
+        assert(a.footText.includes(`세계 유형 ${meta.name}`) && a.footText.includes(`시드 ${a.seed}`), `${c.name}: 총람 하단 문구`);
+        assertClean(qa, `WORLD-04 ${c.name}`);
+        out.urlCases[c.name] = { query: c.query, resultUrl: a.href.replace(`http://127.0.0.1:${PORT}`, ''), seed: a.seed, world: a.world, worldName: a.worldName, terrainHash: a.terrainHash };
+      } finally { await s.close(); }
+    }
+
+    // 3) 새 세계 버튼 실제 클릭 8연속 — 매번 새 시드 + 직전과 다른 유형, 상태 초기화/자동 재생/URL/총람 갱신
+    {
+      const s = await openPage({ width: 1440, height: 900, query: '?seed=70417&world=classic', pause: true, waitMs: 550 });
+      try {
+        const { page, qa } = s;
+        let prev = await page.evaluate(() => ({ seed: window.__worldflow.seed, world: window.__worldflow.worldArchetype, name: window.__worldflow.sim.world.archetypeName }));
+        const typesSeen = new Set([prev.world]);
+        for (let i = 1; i <= 8; i += 1) {
+          // 새 세계 전 상태: 문명 선택(실제 클릭) + 도구 활성(실제 클릭) + 인스펙터(보조 선택) + 연대기 필터
+          await page.locator('#overview-view .rank-btn').first().click(); await page.waitForTimeout(260);
+          await page.click('.tool-btn[data-tool="bless"]'); await page.waitForTimeout(120);
+          await page.evaluate(() => { const wf = window.__worldflow; const sim = wf.sim; const b = sim.buildings.find((x) => x.status === 'active' && !x._isRepair); if (b) wf.selectEntity({ kind: 'building', id: b.id }); window.__prevSim = wf.sim; });
+          await page.waitForTimeout(180);
+          const pre = await page.evaluate(() => { const st = window.__worldflow.state; return { tool: st.activeTool, entity: st.selectedEntity, entityTitle: document.getElementById('overview-title').textContent, bannerHidden: document.getElementById('tool-banner').hidden }; });
+          assert(pre.tool === 'bless' && pre.entity && pre.bannerHidden === false, `새 세계 #${i} 전 상태 준비 실패: ${JSON.stringify(pre)}`);
+          await page.click('#btn-new-world');
+          if (i === 1) {
+            await page.waitForFunction(() => { const wf = window.__worldflow; return wf.state.busy === true && !document.getElementById('map-loading').classList.contains('is-hidden'); }, null, { timeout: 1500 });
+            const during = await page.evaluate(() => ({ busy: window.__worldflow.state.busy, loadingHidden: document.getElementById('map-loading').classList.contains('is-hidden'), loadingText: document.getElementById('map-loading-text').textContent, ariaBusy: document.getElementById('btn-new-world').getAttribute('aria-busy'), btnClass: document.getElementById('btn-new-world').className }));
+            assert(during.busy === true && during.loadingHidden === false && during.loadingText.includes('새로운 세계') && during.ariaBusy === 'true' && during.btnClass.includes('is-busy'), `새 세계 #${i} 로딩 상태 이상: ${JSON.stringify(during)}`);
+          }
+          await waitReady(page);
+          const right = await page.evaluate(() => { const wf = window.__worldflow; const st = wf.state; const sim = wf.sim; const u = new URL(location.href); return {
+            seed: wf.seed, world: wf.worldArchetype, worldName: sim.world.archetypeName, worldDesc: sim.world.archetypeDesc, worldObj: sim.world.archetype,
+            urlSeed: u.searchParams.get('seed'), urlWorld: u.searchParams.get('world'), urlArchetype: u.searchParams.get('archetype'),
+            year: sim.year, playing: st.playing, activeTool: st.activeTool, selectedCiv: st.selectedCivId, selectedEntity: st.selectedEntity, rendererEntity: st.renderer.selectedEntity,
+            bannerHidden: document.getElementById('tool-banner').hidden, pressedTools: document.querySelectorAll('.tool-btn[aria-pressed="true"]').length,
+            title: document.getElementById('overview-title').textContent, civHidden: document.getElementById('civ-view').hidden, entityHidden: document.getElementById('entity-view').hidden, ovHidden: document.getElementById('overview-view').hidden,
+            filter: st.ui.state.filter, activeChip: document.querySelector('#chronicle-filters .chip.is-active')?.dataset.filter,
+            overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '', overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+            overviewWorldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+            footText: document.querySelector('#overview-view .ov-foot')?.innerText.replace(/\s+/g, ' ').trim() || '',
+            chartSimNew: st.chart.sim === sim, chartPoints: st.chart._geom?.N || 0, chartSelected: st.chart.selectedCivId,
+            simChanged: sim !== window.__prevSim,
+            cam: { x: st.renderer.cam.x, y: st.renderer.cam.y, z: st.renderer.cam.zoom, fit: st.renderer.fitZoom, label: document.getElementById('zoom-level').textContent },
+            toasts: [...document.querySelectorAll('.toast')].map((t) => ({ kind: t.dataset.kind, text: t.innerText.replace(/\n+/g, ' | ') })),
+          }; });
+          assert(right.simChanged, `새 세계 #${i}: 시뮬레이션 객체 미교체`);
+          assert(right.seed !== prev.seed && Number.isInteger(right.seed), `새 세계 #${i}: 시드 미변경 ${prev.seed}→${right.seed}`);
+          assert(WORLD_KEYS.includes(right.world) && right.world !== prev.world, `새 세계 #${i}: 직전과 다른 유효 유형이 아님 ${prev.world}→${right.world}`);
+          const meta = snapshotAnalysis?.archetypes?.[right.world];
+          assert(meta && right.worldName === meta.name && right.worldDesc === meta.desc && right.worldObj === right.world, `새 세계 #${i}: 유형 메타 불일치`);
+          assertEq(right.urlSeed, String(right.seed), `새 세계 #${i}: URL seed`); assertEq(right.urlWorld, right.world, `새 세계 #${i}: URL world`); assertEq(right.urlArchetype, null, `새 세계 #${i}: archetype 제거`);
+          assertEq(right.overviewSeed, String(right.seed), `새 세계 #${i}: 총람 시드`); assertEq(right.overviewWorldType, right.worldName, `새 세계 #${i}: 총람 유형`); assertEq(right.overviewWorldTypeTitle, right.worldDesc, `새 세계 #${i}: 총람 유형 title`);
+          assert(right.footText.includes(`세계 유형 ${right.worldName}`) && right.footText.includes(`시드 ${right.seed}`), `새 세계 #${i}: 총람 하단 문구 이상: ${right.footText}`);
+          assert(right.year >= 100 && right.year <= 103, `새 세계 #${i}: 초기 연도 이상 ${right.year}`);
+          assert(right.playing === true, `새 세계 #${i}: 자동 재생 아님`);
+          assert(right.activeTool === null && right.selectedCiv === null && right.selectedEntity === null && right.rendererEntity === null && right.pressedTools === 0 && right.bannerHidden === true, `새 세계 #${i}: 도구/선택/인스펙터 초기화 실패: ${JSON.stringify({ tool: right.activeTool, civ: right.selectedCiv, ent: right.selectedEntity, ren: right.rendererEntity, pressed: right.pressedTools, banner: right.bannerHidden })}`);
+          assert(right.title === '세계 총람' && right.civHidden === true && right.entityHidden === true && right.ovHidden === false, `새 세계 #${i}: 우측 패널 초기화 실패: ${JSON.stringify({ title: right.title, civHidden: right.civHidden, entityHidden: right.entityHidden, ovHidden: right.ovHidden })}`);
+          assert(right.filter === 'all' && right.activeChip === 'all', `새 세계 #${i}: 연대기 필터 초기화 실패`);
+          assert(right.chartSimNew && right.chartPoints >= 100 && right.chartSelected === null, `새 세계 #${i}: 차트 초기화 실패`);
+          assert(right.toasts.some((t) => t.kind === 'info' && t.text.includes('새로운 세계') && t.text.includes(String(right.seed))), `새 세계 #${i}: 토스트 누락 ${JSON.stringify(right.toasts)}`);
+          assertClose(right.cam.z, right.cam.fit, 1e-6, `새 세계 #${i}: 카메라 fit 100%`); assertEq(right.cam.label, '100%', `새 세계 #${i}: 줌 라벨`); assertClose(right.cam.x, 84, 0.01, `새 세계 #${i}: 카메라 x`); assertClose(right.cam.y, 52, 0.01, `새 세계 #${i}: 카메라 y`);
+          // 자동 재생 확인(연도 증가)
+          await page.waitForTimeout(520);
+          const y2 = await page.evaluate(() => window.__worldflow.sim.year);
+          assert(y2 > right.year, `새 세계 #${i}: 자동 재생 연도 증가 없음 ${right.year}→${y2}`);
+          typesSeen.add(right.world);
+          out.newWorldClicks.push({ i, seed: right.seed, world: right.world, worldName: right.worldName, year: right.year, autoYear: y2, url: `?seed=${right.urlSeed}&world=${right.urlWorld}`, toasts: right.toasts.length });
+          prev = { seed: right.seed, world: right.world, name: right.worldName };
+        }
+        assert(typesSeen.size >= 3, `새 세계 8연속 유형 다양성 부족: ${[...typesSeen].join(',')}`);
+        out.newWorldTypes = [...typesSeen];
+        assertClean(qa, 'WORLD-04 newWorld x8');
+      } finally { await s.close(); }
+    }
+
+    // 4) 총람 하단(.ov-foot) 1440/1280/390 레이아웃 — 넘침/잘림 없이 내부 스크롤로 도달
+    for (const vp of [{ name: '1440', w: 1440, h: 900, mobile: false, dpr: 1, shot: '63-desktop-overview-foot.png' }, { name: '1280', w: 1280, h: 720, mobile: false, dpr: 1 }, { name: '390', w: 390, h: 844, mobile: true, dpr: 2, shot: '64-mobile-390-overview-foot.png' }]) {
+      const s = await openPage({ width: vp.w, height: vp.h, mobile: vp.mobile, dpr: vp.dpr, query: '?seed=70417&world=twin', pause: true, waitMs: 450 });
+      try {
+        const { page, qa } = s;
+        if (vp.mobile) {
+          const b = await page.locator('.mtab[data-tab="overview"]').first().boundingBox();
+          await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(450);
+        }
+        const m = await page.evaluate(async () => {
+          const scroll = document.getElementById('panel-scroll'); const view = document.getElementById('overview-view'); const foot = view.querySelector('.ov-foot');
+          scroll.scrollTop = scroll.scrollHeight;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          scroll.scrollTop = scroll.scrollHeight;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const sr = scroll.getBoundingClientRect(); const fr = foot.getBoundingClientRect(); const vr = view.getBoundingClientRect();
+          return {
+            tab: document.body.dataset.mobileTab,
+            footHidden: foot.hidden || getComputedStyle(foot).visibility === 'hidden' || foot.getBoundingClientRect().width <= 0,
+            footText: foot.innerText.replace(/\s+/g, ' ').trim(),
+            worldType: document.querySelector('[data-ov="worldType"]')?.textContent || '',
+            worldTypeTitle: document.querySelector('[data-ov="worldType"]')?.getAttribute('title') || '',
+            seed: document.querySelector('[data-ov="seed"]')?.textContent || '',
+            docSW: document.documentElement.scrollWidth, iw: innerWidth, docSH: document.documentElement.scrollHeight, ih: innerHeight,
+            scrollRect: { l: +sr.left.toFixed(1), t: +sr.top.toFixed(1), r: +sr.right.toFixed(1), b: +sr.bottom.toFixed(1), ch: scroll.clientHeight, sh: scroll.scrollHeight, st: scroll.scrollTop },
+            footRect: { l: +fr.left.toFixed(1), t: +fr.top.toFixed(1), r: +fr.right.toFixed(1), b: +fr.bottom.toFixed(1), w: +fr.width.toFixed(1), h: +fr.height.toFixed(1), sw: foot.scrollWidth, cw: foot.clientWidth },
+            viewOverflowX: view.scrollWidth > view.clientWidth + 1, footOverflowX: foot.scrollWidth > foot.clientWidth + 1,
+            viewRect: { l: +vr.left.toFixed(1), r: +vr.right.toFixed(1) },
+          };
+        });
+        const meta = snapshotAnalysis?.archetypes?.twin;
+        assert(m.tab === (vp.mobile ? 'overview' : m.tab), `${vp.name}: 모바일 총람 시트 탭`);
+        assert(!m.footHidden && m.worldType === meta.name && m.worldTypeTitle === meta.desc && m.seed === '70417', `${vp.name}: 총람 하단 유형/시드 표시 이상: ${JSON.stringify({ hidden: m.footHidden, wt: m.worldType, title: m.worldTypeTitle, seed: m.seed })}`);
+        assert(m.footText.includes('세계 유형 쌍둥이 대륙의 세계') && m.footText.includes('시드 70417') && m.footText.includes('주소를 복사하면 같은 세계를 다시 볼 수 있습니다.'), `${vp.name}: 총람 하단 문구 이상: ${m.footText}`);
+        assert(m.docSW <= vp.w + 1 && m.docSH <= vp.h + 1, `${vp.name}: 문서 넘침 sw=${m.docSW}/${vp.w}, sh=${m.docSH}/${vp.h}`);
+        assert(!m.viewOverflowX && !m.footOverflowX, `${vp.name}: 총람/하단 가로 넘침 view=${m.viewOverflowX}, foot=${m.footOverflowX}`);
+        assert(m.footRect.l >= m.scrollRect.l - 1.5 && m.footRect.r <= m.scrollRect.r + 1.5 && m.footRect.l >= -0.5 && m.footRect.r <= vp.w + 0.5, `${vp.name}: 하단 가로 이탈 foot=${JSON.stringify(m.footRect)} scroll=${JSON.stringify(m.scrollRect)}`);
+        assert(m.footRect.t >= m.scrollRect.t - 1.5 && m.footRect.b <= m.scrollRect.b + 1.5 && m.footRect.b <= vp.h + 0.5 && m.footRect.h > 0, `${vp.name}: 내부 스크롤 후 하단 세로 잘림/이탈 foot=${JSON.stringify(m.footRect)} scroll=${JSON.stringify(m.scrollRect)}`);
+        assert(m.footRect.sw <= m.footRect.cw + 1, `${vp.name}: 하단 내부 가로 넘침 ${m.footRect.sw}/${m.footRect.cw}`);
+        await page.mouse.move(2, 2); await page.waitForTimeout(160);
+        if (vp.shot) await shot(page, vp.shot);
+        assertClean(qa, `WORLD-04 foot ${vp.name}`);
+        out.footLayouts[vp.name] = { viewport: [vp.w, vp.h], scroll: m.scrollRect, foot: m.footRect, doc: [m.docSW, m.docSH], text: m.footText, worldType: m.worldType };
+      } finally { await s.close(); }
+    }
+    metrics.worldRandom = out;
+    return out;
+  });
+
+  await test('TERRITORY-01', '도시 중심 연결 영토·월경지·포위 축소 — 모든 도시 8방향 연결(중심 포함)·고립 조각 0·influenceTarget 10..150, 자연 월경지 불만/월경지 반란→봉기, 포위 연간 축소→남은 영토 승자 이전, 실제 지도/스크린샷', async () => {
+    const terr = snapshotAnalysis?.territory;
+    assert(terr?.firstExclave && terr?.exclaveRebel && terr?.siege, `스냅샷 영토 이정표 누락: ${JSON.stringify(terr)}`);
+    const s = await openPage({ width: 1440, height: 900, pause: true, waitMs: 500 });
+    try {
+      const { page, qa } = s;
+      const out = { exclave: null, exclaveRebel: null, siege: null, fullAudit: null, at1301: null };
+      const auditInPage = () => page.evaluate(() => {
+        const sim = window.__worldflow.sim; const W = sim.W; const H = sim.H; const N = W * H;
+        const owner = sim.tileOwner; const ct = sim.cityTile;
+        const live = sim.cities.filter((c) => c && c.alive);
+        const counts = new Int32Array(sim.cities.length);
+        let orphanTiles = 0, centerBad = 0, disconnected = 0, disconnectedTiles = 0, targetBad = 0, boolBad = 0, capitalExclave = 0, exclaveReasonMissing = 0, civLandMismatch = 0;
+        const oneTileCities = [];
+        for (let i = 0; i < N; i += 1) {
+          const o = owner[i]; const ci = ct[i];
+          if (o < 0) { if (ci !== -1) orphanTiles += 1; continue; }
+          if (o >= sim.civs.length) { orphanTiles += 1; continue; }
+          const civ = sim.civs[o]; if (!civ || !civ.alive) { orphanTiles += 1; continue; }
+          if (ci < 0 || ci >= sim.cities.length) { orphanTiles += 1; continue; }
+          const city = sim.cities[ci]; if (!city || !city.alive || city.ownerId !== o) { orphanTiles += 1; continue; }
+          if (sim.world && sim.world.land && sim.world.land[i] !== 1) orphanTiles += 1;
+          counts[ci] += 1;
+        }
+        for (const c of live) {
+          if (c.tiles === 1) oneTileCities.push({ id: c.id, name: c.name, ownerName: sim.getCiv(c.ownerId)?.name || null });
+          if (!Number.isInteger(c.influenceTarget) || c.influenceTarget < 10 || c.influenceTarget > 150) targetBad += 1;
+          if (typeof c.isExclave !== 'boolean') boolBad += 1;
+          if (c.isExclave && (c.isCapital || sim.civs[c.ownerId]?.capitalCityId === c.id)) capitalExclave += 1;
+          if (c.isExclave) {
+            const rs = Array.isArray(c.unrestReasons) ? c.unrestReasons : [];
+            if (!rs.some((r) => typeof r === 'string' && r.startsWith('월경지'))) exclaveReasonMissing += 1;
+          }
+          if (c.tiles !== counts[c.id]) orphanTiles += Math.abs(c.tiles - counts[c.id]);
+          const center = c.y * W + c.x;
+          if (ct[center] !== c.id || owner[center] !== c.ownerId) { centerBad += 1; continue; }
+          const seen = new Set([center]); const q = [center];
+          while (q.length) {
+            const cur = q.pop(); const x = cur % W; const y = Math.floor(cur / W);
+            for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+              if (!dx && !dy) continue; const nx = x + dx; const ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+              const ni = ny * W + nx; if (seen.has(ni)) continue;
+              if (ct[ni] !== c.id || owner[ni] !== c.ownerId) continue;
+              seen.add(ni); q.push(ni);
+            }
+          }
+          if (seen.size !== counts[c.id]) { disconnected += 1; disconnectedTiles += Math.max(0, counts[c.id] - seen.size); }
+        }
+        for (const civ of sim.getActiveCivs()) {
+          let land = 0; for (const id of civ.cityIds) { const c = sim.cities[id]; if (c && c.alive && c.ownerId === civ.id) land += c.tiles; }
+          if (land !== civ.land) civLandMismatch += 1;
+        }
+        return { year: sim.year, aliveCities: live.length, centerBad, disconnected, disconnectedTiles, orphanTiles, targetBad, boolBad, capitalExclave, exclaveReasonMissing, civLandMismatch, oneTileCities };
+      });
+      const assertAudit = (a, label, opts = {}) => {
+        assert(a.aliveCities > 0, `${label}: 생존 도시 0`);
+        assert(a.centerBad === 0 && a.disconnected === 0 && a.disconnectedTiles === 0 && a.orphanTiles === 0, `${label}: 영토 연결/고립 조각 위반 ${JSON.stringify(a)}`);
+        assert(a.targetBad === 0 && a.boolBad === 0 && a.capitalExclave === 0 && a.civLandMismatch === 0, `${label}: influenceTarget/isExclave/수도/civ.land 위반 ${JSON.stringify(a)}`);
+        if (opts.reasons !== false) assert(a.exclaveReasonMissing === 0, `${label}: 월경지 불만 사유 누락 ${JSON.stringify(a)}`);
+      };
+
+      // ── A. 자연 월경지 (동적 분석의 첫 월경지 — seed 70417 263년 카르멘) ──
+      {
+        const exYear = terr.firstExclave.year;
+        await syncUiAfterTick(page, exYear); await page.waitForTimeout(420);
+        const ex = await page.evaluate(({ cityId }) => {
+          const sim = window.__worldflow.sim; const W = sim.W; const H = sim.H;
+          const c = sim.getCity(cityId); const civ = c ? sim.getCiv(c.ownerId) : null; const cap = civ ? sim.getCity(civ.capitalCityId) : null;
+          if (!c) return { year: sim.year, city: null };
+          const center = c.y * W + c.x;
+          // 수도 중심에서 같은 문명 소유 타일만 8방향 BFS → 도시 중심에 도달하는가(단절 증명)
+          const seen = new Set([cap.y * W + cap.x]); const q = [cap.y * W + cap.x];
+          while (q.length) { const cur = q.pop(); const x = cur % W, y = Math.floor(cur / W);
+            for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+              if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+              const ni = ny * W + nx; if (seen.has(ni) || sim.tileOwner[ni] !== c.ownerId) continue; seen.add(ni); q.push(ni);
+            }
+          }
+          return {
+            year: sim.year,
+            city: { id: c.id, name: c.name, ownerId: c.ownerId, ownerName: civ?.name || null, capitalCityId: civ?.capitalCityId ?? null, tiles: c.tiles, influenceTarget: c.influenceTarget, isExclave: c.isExclave, isCapital: c.isCapital, unrest: c.unrest, reasons: Array.isArray(c.unrestReasons) ? c.unrestReasons.slice() : [], x: c.x, y: c.y },
+            capital: cap ? { id: cap.id, name: cap.name, isExclave: cap.isExclave, isCapital: cap.isCapital } : null,
+            capitalFloodReachesCity: seen.has(center),
+            centerOwned: sim.cityTile[center] === c.id && sim.tileOwner[center] === c.ownerId,
+          };
+        }, { cityId: terr.firstExclave.cityId });
+        assertEq(ex.year, exYear, '월경지 분석 연도');
+        assert(ex.city && ex.city.id === terr.firstExclave.cityId && ex.city.name === terr.firstExclave.cityName && ex.city.ownerId === terr.firstExclave.ownerId, `자연 월경지 도시 불일치: ${JSON.stringify(ex.city)}`);
+        assert(ex.city.isExclave === true && ex.city.isCapital === false, `월경지 플래그 이상: ${JSON.stringify({ isExclave: ex.city.isExclave, isCapital: ex.city.isCapital })}`);
+        assert(ex.capital && ex.capital.isExclave === false && ex.capital.isCapital === true && ex.capital.id === ex.city.capitalCityId, `수도는 월경지가 아니어야 함: ${JSON.stringify(ex.capital)}`);
+        assert(Array.isArray(ex.city.reasons) && ex.city.reasons.length >= 1 && ex.city.reasons.length <= 4 && ex.city.reasons[0].startsWith('월경지') && (ex.city.reasons[0].includes('+15') || ex.city.reasons[0].includes('+9')), `월경지 불만 사유 첫 줄 이상: ${JSON.stringify(ex.city.reasons)}`);
+        assert(ex.capitalFloodReachesCity === false && ex.centerOwned === true, `수도 영토에서 월경지가 단절되지 않음/중심 소유 아님: ${JSON.stringify({ flood: ex.capitalFloodReachesCity, center: ex.centerOwned })}`);
+        assert(ex.city.influenceTarget >= 10 && ex.city.influenceTarget <= 150, `influenceTarget 범위 이탈: ${ex.city.influenceTarget}`);
+        const aEx = await auditInPage(); assertAudit(aEx, `${exYear} 월경지`);
+        // 지도 시각 증거: 월경지 중심 포커스 + 도시/영토 확인
+        await focusWorldPoint(page, ex.city.x + 0.5, ex.city.y + 0.5, 2.6, 1000);
+        const exPt = await page.evaluate(({ x, y }) => { const r = window.__worldflow.state.renderer; const cr = document.getElementById('world-canvas').getBoundingClientRect(); const p = r.tileToScreen(x, y); return { x: cr.left + p.x, y: cr.top + p.y }; }, { x: ex.city.x, y: ex.city.y });
+        await page.mouse.move(exPt.x, exPt.y); await page.waitForTimeout(300);
+        const exTip = await readMapTooltip(page);
+        await shot(page, '65-desktop-territory-exclave.png');
+        await page.mouse.move(720, 20); await page.waitForTimeout(120);
+        out.exclave = { year: exYear, city: { id: ex.city.id, name: ex.city.name, ownerName: ex.city.ownerName, tiles: ex.city.tiles, target: ex.city.influenceTarget, isExclave: ex.city.isExclave, isCapital: ex.city.isCapital, unrest: ex.city.unrest, reasons: ex.city.reasons }, capital: ex.capital, capitalFloodReachesCity: ex.capitalFloodReachesCity, audit: aEx, tooltip: exTip?.hidden ? '' : (exTip?.text || '').slice(0, 140), screenshot: '65-desktop-territory-exclave.png' };
+      }
+
+      // ── B. 포위 중 연간 영토 축소 → 함락 시 남은 영토 전체 승자 이전 (동적 분석의 첫 포위전 — 310→315 벨카르) ──
+      {
+        const sg = terr.siege;
+        await syncUiAfterTick(page, sg.startYear); await page.waitForTimeout(420);
+        const start = await page.evaluate(({ cityId }) => {
+          const sim = window.__worldflow.sim; const c = sim.getCity(cityId); const W = sim.W;
+          if (!c) return null;
+          const us = c.underSiege ? { ...c.underSiege } : null;
+          return { year: sim.year, city: { id: c.id, name: c.name, ownerId: c.ownerId, ownerName: sim.getCiv(c.ownerId)?.name || null, tiles: c.tiles, influenceTarget: c.influenceTarget, x: c.x, y: c.y, underSiege: us }, list: c._tileList.slice(), attackerCivId: us?.attackerCivId ?? null, attackerName: us ? (sim.getCiv(us.attackerCivId)?.name || null) : null, centerOwned: sim.tileOwner[c.y * W + c.x] === c.ownerId };
+        }, { cityId: sg.cityId });
+        assert(start && start.city.underSiege && start.city.ownerId === sg.defenderCivId && start.attackerCivId === sg.attackerCivId && start.attackerName === sg.attackerCivName, `포위 시작 상태 이상: ${JSON.stringify(start && { year: start.year, city: start.city.underSiege, owner: start.city.ownerId })}`);
+        assertEq(start.year, sg.startYear, '포위 시작 연도');
+        assertEq(start.city.tiles, sg.samples[0].tiles, '포위 시작 타일 수(분석 일치)');
+        assert(start.centerOwned, '포위 시작 중심 타일 소유');
+        let prevTiles = start.city.tiles; let prevSet = new Set(start.list);
+        const steps = [{ year: start.year, tiles: prevTiles, underSiege: true }]; let absorbed = 0; let released = 0; let midShot = false;
+        const auditStart = await auditInPage(); assertAudit(auditStart, `${sg.startYear} 포위 시작`, { reasons: false });
+        for (let y = sg.startYear + 1; y < sg.captureYear; y += 1) {
+          await tickSim(page, 1, { waitMs: 280 });
+          const st = await page.evaluate(({ cityId }) => {
+            const sim = window.__worldflow.sim; const c = sim.getCity(cityId); const W = sim.W;
+            if (!c) return null;
+            const us = c.underSiege ? { ...c.underSiege } : null;
+            return { year: sim.year, ownerId: c.ownerId, tiles: c.tiles, list: c._tileList.slice(), underSiege: us, attackerCivId: us?.attackerCivId ?? null, centerOwned: sim.tileOwner[c.y * W + c.x] === c.ownerId && sim.cityTile[c.y * W + c.x] === c.id };
+          }, { cityId: sg.cityId });
+          assert(st && st.year === y && st.underSiege && st.ownerId === sg.defenderCivId && st.attackerCivId === sg.attackerCivId, `포위 ${y}년 상태 이상: ${JSON.stringify(st && { year: st.year, underSiege: !!st.underSiege, owner: st.ownerId })}`);
+          assert(st.tiles < prevTiles, `포위 ${y}년 타일 축소 없음: ${prevTiles} → ${st.tiles}`);
+          assert(prevTiles - st.tiles <= 8, `포위 ${y}년 연간 축소 상한(8) 초과: ${prevTiles - st.tiles}`);
+          assert(st.centerOwned, `포위 ${y}년 중심 타일 상실`);
+          const curSet = new Set(st.list);
+          const removed = [...prevSet].filter((i) => !curSet.has(i));
+          const expectedTiles = sg.samples.find((x) => x.year === y)?.tiles;
+          if (expectedTiles != null) assertEq(st.tiles, expectedTiles, `포위 ${y}년 타일 수(분석 일치)`);
+          let stepAbs = 0; let stepRel = 0;
+          if (removed.length) {
+            const remInfo = await page.evaluate((indices) => indices.map((idx) => {
+              const sim = window.__worldflow.sim; const o = sim.tileOwner[idx]; const cid = sim.cityTile[idx]; const c = cid >= 0 ? sim.cities[cid] : null;
+              return { owner: o, ownerName: o >= 0 ? (sim.getCiv(o)?.name || null) : null, cityName: c?.name || null, cityOwnerId: c?.ownerId ?? null, cityTiles: c?.tiles ?? null, cityTarget: c?.influenceTarget ?? null };
+            }), removed);
+            assert(remInfo.every((r) => r.owner === -1 || r.owner === sg.attackerCivId), `포위 ${y}년 이탈 타일이 공격자/무주지가 아님: ${JSON.stringify(remInfo)}`);
+            const att = remInfo.filter((r) => r.owner === sg.attackerCivId);
+            assert(att.every((r) => r.cityOwnerId === sg.attackerCivId && r.cityTiles <= r.cityTarget), `포위 ${y}년 공격자 도시 합류가 한도/소유 규칙 위반: ${JSON.stringify(att)}`);
+            stepAbs = att.length; stepRel = remInfo.filter((r) => r.owner === -1).length;
+            absorbed += stepAbs; released += stepRel;
+          }
+          const aStep = await auditInPage(); assertAudit(aStep, `${y} 포위 중`, { reasons: false });
+          steps.push({ year: y, tiles: st.tiles, underSiege: true, removed: removed.length, absorbed: stepAbs, released: stepRel, centerOwned: st.centerOwned });
+          prevTiles = st.tiles; prevSet = curSet;
+          if (!midShot && y >= Math.floor((sg.startYear + sg.captureYear) / 2)) {
+            midShot = true;
+            await focusWorldPoint(page, start.city.x + 0.5, start.city.y + 0.5, 4.8, 900);
+            const stNow = await page.evaluate((cid) => { const sim = window.__worldflow.sim; const c = sim.getCity(cid); return c ? { tiles: c.tiles, underSiege: !!c.underSiege } : null; }, sg.cityId);
+            await page.mouse.move(720, 20); await page.waitForTimeout(160);
+            await shot(page, '66-desktop-territory-siege-shrink.png');
+            out.siegeMid = { year: y, city: start.city.name, tiles: prevTiles, underSiege: stNow?.underSiege ?? null, screenshot: '66-desktop-territory-siege-shrink.png' };
+          }
+        }
+        // 함락 해: 1틱 진행
+        await tickSim(page, 1, { waitMs: 450 });
+        const prevListArr = [...prevSet];
+        const cap = await page.evaluate(({ cityId, prevList }) => {
+          const sim = window.__worldflow.sim; const W = sim.W; const c = sim.getCity(cityId);
+          if (!c) return null;
+          const list = c._tileList.slice(); const ev = sim.events.find((e) => e.type === 'conquest' && e.year === sim.year && e.cityId === cityId) || null;
+          const ownerAtCenter = sim.tileOwner[c.y * W + c.x]; const cityTileAtCenter = sim.cityTile[c.y * W + c.x];
+          return {
+            year: sim.year, city: { id: c.id, name: c.name, ownerId: c.ownerId, ownerName: sim.getCiv(c.ownerId)?.name || null, lastOwnerId: c.lastOwnerId, lastOwnerName: sim.getCiv(c.lastOwnerId)?.name || null, capturedYear: c.capturedYear, tiles: c.tiles, influenceTarget: c.influenceTarget, underSiege: c.underSiege ? { ...c.underSiege } : null, x: c.x, y: c.y },
+            list, ownerAtCenter, cityTileAtCenter,
+            allRemainingOwnedAttacker: list.length > 0 && list.every((i) => sim.tileOwner[i] === c.ownerId),
+            remainingKeptPrev: list.every((i) => prevList.includes(i)),
+            prevRemainingCount: prevList.filter((i) => list.includes(i)).length,
+            battlesAtCity: sim.battles.filter((b) => b.cityId === cityId).length,
+            event: ev ? { id: ev.id, title: ev.title, text: ev.text, cityId: ev.cityId } : null,
+          };
+        }, { cityId: sg.cityId, prevList: prevListArr });
+        assert(cap && cap.year === sg.captureYear, `포위 함락 연도 이상: ${JSON.stringify(cap && { year: cap.year, captureYear: sg.captureYear })}`);
+        assert(cap.city.ownerId === sg.attackerCivId && cap.city.ownerName === sg.attackerCivName && cap.city.lastOwnerId === sg.defenderCivId && cap.city.capturedYear === sg.captureYear, `함락 후 소유권/연도 이상: ${JSON.stringify(cap.city)}`);
+        assert(cap.city.underSiege === null && cap.battlesAtCity === 0, `함락 후 포위/전투 잔존: underSiege=${JSON.stringify(cap.city.underSiege)}, battles=${cap.battlesAtCity}`);
+        assert(cap.city.tiles === prevTiles && cap.city.tiles === sg.tilesAtEnd && cap.list.length === cap.city.tiles, `함락 시 잔여 타일 수 이상: tiles=${cap.city.tiles}, prev=${prevTiles}, analysisEnd=${sg.tilesAtEnd}`);
+        assert(cap.allRemainingOwnedAttacker === true && cap.remainingKeptPrev === true && cap.prevRemainingCount === cap.list.length, `남은 영토 전체 승자 이전 실패: allOwner=${cap.allRemainingOwnedAttacker}, kept=${cap.remainingKeptPrev}, keptCount=${cap.prevRemainingCount}/${cap.list.length}`);
+        assert(cap.ownerAtCenter === cap.city.ownerId && cap.cityTileAtCenter === cap.city.id, `함락 후 중심 타일 소유/도시 불일치: owner=${cap.ownerAtCenter}, cityTile=${cap.cityTileAtCenter}`);
+        assert(cap.event && cap.event.title.includes('장군') && cap.event.title.includes(start.city.name), `함락 conquest 이벤트 이상: ${JSON.stringify(cap.event)}`);
+        const aCap = await auditInPage(); assertAudit(aCap, `${sg.captureYear} 함락`);
+        await focusWorldPoint(page, cap.city.x + 0.5, cap.city.y + 0.5, 4.8, 950);
+        await page.mouse.move(720, 20); await page.waitForTimeout(160);
+        await shot(page, '67-desktop-territory-siege-capture.png');
+        out.siege = {
+          city: start.city.name, defender: start.city.ownerName, attacker: start.attackerName,
+          startYear: sg.startYear, captureYear: sg.captureYear, startTiles: sg.samples[0].tiles,
+          steps, absorbed, released, tilesAtCapture: cap.city.tiles, remainingTransferred: cap.list.length,
+          event: cap.event.title, auditAtCapture: aCap, screenshots: ['66-desktop-territory-siege-shrink.png', '67-desktop-territory-siege-capture.png'],
+        };
+      }
+
+      // ── C. 월경지에서 나온 자연 반란 민병대 → 봉기로 새 나라 수립 (동적 분석 — 340년 세레스/자파르) ──
+      {
+        const er = terr.exclaveRebel;
+        await syncUiAfterTick(page, er.year); await page.waitForTimeout(420);
+        const rs = await page.evaluate(({ cohortId, targetCityId }) => {
+          const sim = window.__worldflow.sim;
+          let c = sim.getCohort(cohortId); if (!c || c.kind !== 'rebel') c = sim.cohorts.find((x) => x.kind === 'rebel' && sim.getCity(x.targetCityId)?.isExclave) || null;
+          const tc = c ? sim.getCity(c.targetCityId) : null; const civ = c ? sim.getCiv(c.civId) : null;
+          return {
+            year: sim.year,
+            cohort: c ? { id: c.id, kind: c.kind, leaderName: c.leaderName, count: c.count, state: c.state, x: c.x, y: c.y, targetCityId: c.targetCityId, civId: c.civId, civName: civ?.name || null } : null,
+            target: tc ? { id: tc.id, name: tc.name, ownerId: tc.ownerId, ownerName: sim.getCiv(tc.ownerId)?.name || null, tiles: tc.tiles, isExclave: tc.isExclave, isCapital: tc.isCapital, unrest: tc.unrest, reasons: Array.isArray(tc.unrestReasons) ? tc.unrestReasons.slice() : [], x: tc.x, y: tc.y } : null,
+            details: c ? sim.getEntityDetails('cohort', c.id) : null,
+          };
+        }, { cohortId: er.cohortId, targetCityId: er.targetCityId });
+        assertEq(rs.year, er.year, '월경지 반란 분석 연도');
+        assert(rs.cohort && rs.cohort.kind === 'rebel' && rs.cohort.leaderName === er.leaderName && rs.cohort.targetCityId === er.targetCityId, `월경지 반란 코호트 불일치: ${JSON.stringify(rs.cohort)}`);
+        assert(rs.target && rs.target.id === er.targetCityId && rs.target.name === er.targetCityName && rs.target.isExclave === true && rs.target.isCapital === false, `월경지 반란 목표 도시가 월경지가 아님: ${JSON.stringify(rs.target)}`);
+        assert(Array.isArray(rs.target.reasons) && rs.target.reasons.length >= 1 && rs.target.reasons[0].startsWith('월경지') && rs.target.unrest >= 45, `월경지 목표 불만 사유/임계 이상: ${JSON.stringify({ unrest: rs.target.unrest, reasons: rs.target.reasons })}`);
+        assert(rs.details && rs.details.status === '행군 중' && rs.details.rows.some((r) => r.label === '목표 도시' && r.value === rs.target.name), `월경지 반란 민병대 details 이상: ${JSON.stringify(rs.details)}`);
+        // 실제 화면 클릭으로 반란 민병대 인스펙터 확인
+        const midX = (rs.cohort.x + rs.target.x + 0.5) / 2; const midY = (rs.cohort.y + rs.target.y + 0.5) / 2;
+        const dFocus = await focusWorldPoint(page, midX, midY, 5.2, 1000);
+        assert(dFocus.detailLevel >= 1, `월경지 반란 고배율 진입 실패: level=${dFocus.detailLevel}`);
+        let ents = await visibleEntities(page);
+        const pick = pickEntity(ents, 'cohort', rs.cohort.id);
+        assert(pick && pick.onCanvas, `월경지 반란 코호트가 getVisibleEntities에 없음/가려짐: ${JSON.stringify(pick)} ve=${JSON.stringify(ents.map((e) => `${e.kind}:${e.id}`))}`);
+        await page.mouse.move(pick.pageX, pick.pageY); await page.waitForTimeout(320);
+        const rTip = await readMapTooltip(page);
+        assert(!rTip.hidden && rTip.badge === '반란 민병대' && rTip.title.includes(rs.cohort.leaderName), `월경지 반란 호버 요약 이상: ${JSON.stringify(rTip && { hidden: rTip.hidden, badge: rTip.badge, title: rTip.title })}`);
+        await page.mouse.click(pick.pageX, pick.pageY); await page.waitForTimeout(470);
+        const ins = (await assertInspectorMatches(page, 'cohort', rs.cohort.id, 'exclave-rebel')).ins;
+        assert(ins.kindKey === 'rebel' && ins.kindLabel === '반란 민병대' && ins.status === '행군 중' && ins.rows.some((r) => r.label === '목표 도시' && r.value === rs.target.name), `월경지 반란 인스펙터 이상: ${JSON.stringify({ kind: ins.kindKey, status: ins.status, rows: ins.rows })}`);
+        await page.mouse.move(720, 24); await page.waitForTimeout(140);
+        await shot(page, '65b-desktop-territory-exclave-rebel.png');
+        out.exclaveRebel = { year: rs.year, cohort: rs.cohort, target: rs.target, detailsStatus: rs.details.status, inspector: { title: ins.name, status: ins.status, rows: ins.rows.map((r) => `${r.label}=${r.value}`) }, screenshot: '65b-desktop-territory-exclave-rebel.png' };
+        // 봉기 해: 새 문명 수립 + 도시가 새 수도가 되며 월경지 해제
+        const rvYear = er.revolt?.year ?? er.year + 2;
+        await syncUiAfterTick(page, rvYear); await page.waitForTimeout(450);
+        const rv = await page.evaluate(({ cityId, parentCivId, eventYear, leaderName }) => {
+          const sim = window.__worldflow.sim;
+          const c = sim.getCity(cityId);
+          const ev = sim.events.find((e) => e.type === 'independence' && e.year === eventYear && e.cityId === cityId) || null;
+          const nid = ev && Array.isArray(ev.involved) ? ev.involved.find((id) => id !== ev.civId) : null;
+          const nc = nid != null ? sim.getCiv(nid) : null; const parent = sim.getCiv(parentCivId);
+          return {
+            year: sim.year,
+            city: c ? { id: c.id, name: c.name, ownerId: c.ownerId, ownerName: sim.getCiv(c.ownerId)?.name || null, isExclave: c.isExclave, isCapital: c.isCapital } : null,
+            event: ev ? { id: ev.id, title: ev.title, text: ev.text, cityId: ev.cityId, involved: ev.involved || [] } : null,
+            newCiv: nc ? { id: nc.id, name: nc.name, founderLeader: nc.founderLeader ?? null, bornYear: nc.bornYear, alive: nc.alive, cityIds: nc.cityIds.slice(), predecessorId: nc.predecessorId ?? null } : null,
+            parent: parent ? { id: parent.id, name: parent.name, alive: parent.alive, cityCount: parent.cityCount } : null,
+          };
+        }, { cityId: er.targetCityId, parentCivId: er.parentCivId, eventYear: rvYear, leaderName: er.leaderName });
+        assert(rv.year === rvYear && rv.event && rv.event.title.startsWith('봉기 — ') && rv.event.title.includes(er.leaderName) && rv.event.title.includes(rv.newCiv?.name || '\u0000') && rv.event.title.includes(er.targetCityName), `월경지 봉기 이벤트 이상: ${JSON.stringify(rv.event)}`);
+        assert(rv.newCiv && rv.newCiv.alive === true && rv.newCiv.founderLeader === er.leaderName && rv.newCiv.bornYear === rvYear && rv.newCiv.predecessorId === null && rv.newCiv.cityIds.includes(er.targetCityId), `월경지 봉기 새 문명 이상: ${JSON.stringify(rv.newCiv)}`);
+        assert(rv.city && rv.city.ownerId === rv.newCiv.id && rv.city.isCapital === true && rv.city.isExclave === false, `월경지 봉기 후 도시 상태 이상: ${JSON.stringify(rv.city)}`);
+        assert(rv.parent && rv.parent.alive === true && rv.parent.cityCount >= 1, `월경지 봉기 후 원 문명 상태 이상: ${JSON.stringify(rv.parent)}`);
+        const aRv = await auditInPage(); assertAudit(aRv, `${rvYear} 월경지 봉기`);
+        out.exclaveRebel.revolt = { year: rvYear, event: rv.event.title, eventText: rv.event.text, newCiv: rv.newCiv, city: rv.city, parent: rv.parent, audit: aRv };
+        // B에서 이어서 이 시점(342년)부터 1,301년까지 매년 전 도시 영토 불변식 감사
+      }
+
+      // ── D. 342→1,301년 매년 전 도시 영토 감사(연결·중심·고립 조각·influenceTarget·isExclave·civ.land) ──
+      {
+        const full = await page.evaluate(() => {
+          const wf = window.__worldflow; const sim = wf.sim; const W = sim.W; const H = sim.H; const N = W * H;
+          const mark = new Int32Array(N); const q = new Int32Array(N); let gen = 0;
+          const startYear = sim.year;
+          const auditYear = () => {
+            const owner = sim.tileOwner; const ct = sim.cityTile;
+            let bad = false; let targetBad = 0, boolBad = 0, capEx = 0, reasonMissing = 0, disconnected = 0, detachedTiles = 0, centerBad = 0, orphan = 0, landBad = 0;
+            const counts = new Int32Array(sim.cities.length);
+            for (let i = 0; i < N; i += 1) {
+              const o = owner[i]; const ci = ct[i];
+              if (o < 0) { if (ci !== -1) orphan += 1; continue; }
+              if (o >= sim.civs.length) { orphan += 1; continue; }
+              const civ = sim.civs[o]; if (!civ || !civ.alive) { orphan += 1; continue; }
+              if (ci < 0 || ci >= sim.cities.length) { orphan += 1; continue; }
+              const c = sim.cities[ci]; if (!c || !c.alive || c.ownerId !== o) { orphan += 1; continue; }
+              counts[ci] += 1;
+            }
+            const lives = sim.cities.filter((c) => c && c.alive);
+            let exclaveCount = 0, oneTileCount = 0, owned = 0;
+            for (const c of lives) {
+              owned += c.tiles;
+              if (c.tiles !== counts[c.id]) bad = true;
+              if (counts[c.id] < 1) bad = true;
+              if (!Number.isInteger(c.influenceTarget) || c.influenceTarget < 10 || c.influenceTarget > 150) targetBad += 1;
+              if (typeof c.isExclave !== 'boolean') boolBad += 1;
+              if (c.isExclave) {
+                exclaveCount += 1;
+                if (c.isCapital || sim.civs[c.ownerId]?.capitalCityId === c.id) capEx += 1;
+                const rs = Array.isArray(c.unrestReasons) ? c.unrestReasons : [];
+                if (!rs.some((r) => typeof r === 'string' && r.startsWith('월경지'))) reasonMissing += 1;
+              }
+              if (c.tiles === 1) oneTileCount += 1;
+              const center = c.y * W + c.x;
+              if (ct[center] !== c.id || owner[center] !== c.ownerId) { centerBad += 1; bad = true; continue; }
+              gen += 1; const g = gen; mark[center] = g; let head = 0, tail = 0; q[tail++] = center; let reached = 0;
+              while (head < tail) {
+                const cur = q[head++]; reached += 1; const x = cur % W; const y = Math.floor(cur / W);
+                for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+                  if (!dx && !dy) continue; const nx = x + dx; const ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                  const ni = ny * W + nx; if (mark[ni] === g || ct[ni] !== c.id) continue; mark[ni] = g; q[tail++] = ni;
+                }
+              }
+              if (reached !== counts[c.id]) { disconnected += 1; detachedTiles += Math.max(0, counts[c.id] - reached); bad = true; }
+            }
+            for (const civ of sim.getActiveCivs()) {
+              let land = 0; for (const id of civ.cityIds) { const c = sim.cities[id]; if (c && c.alive && c.ownerId === civ.id) land += c.tiles; }
+              if (land !== civ.land) landBad += 1;
+            }
+            return { cities: lives.length, exclaveCount, oneTileCount, owned, targetBad, boolBad, capEx, reasonMissing, disconnected, detachedTiles, centerBad, orphan, landBad, bad: bad || orphan > 0 || landBad > 0 };
+          };
+          let years = 0, badYears = 0; let firstBad = null;
+          const t = { cityYears: 0, exclaveCityYears: 0, oneTileCityYears: 0, targetBad: 0, boolBad: 0, capEx: 0, disconnected: 0, detachedTiles: 0, centerBad: 0, orphan: 0, landBad: 0, reasonMissing: 0 };
+          const exclaveNames = new Set(); const oneTileNames = new Set();
+          while (sim.year <= 1301) {
+            const a = auditYear(); years += 1;
+            t.cityYears += a.cities; t.exclaveCityYears += a.exclaveCount; t.oneTileCityYears += a.oneTileCount;
+            t.targetBad += a.targetBad; t.boolBad += a.boolBad; t.capEx += a.capEx; t.disconnected += a.disconnected; t.detachedTiles += a.detachedTiles; t.centerBad += a.centerBad; t.orphan += a.orphan; t.landBad += a.landBad; t.reasonMissing += a.reasonMissing;
+            if (a.exclaveCount > 0) for (const c of sim.cities) if (c && c.alive && c.isExclave) exclaveNames.add(c.id);
+            if (a.oneTileCount > 0) for (const c of sim.cities) if (c && c.alive && c.tiles === 1) oneTileNames.add(c.name);
+            if (a.bad || a.targetBad || a.boolBad || a.capEx || a.disconnected || a.detachedTiles || a.centerBad) {
+              badYears += 1; if (!firstBad) firstBad = { year: sim.year, bad: a.bad, targetBad: a.targetBad, disconnected: a.disconnected, centerBad: a.centerBad, orphan: a.orphan, landBad: a.landBad };
+            }
+            if (sim.year === 1301) break;
+            sim.tick(1);
+          }
+          return {
+            startYear, endYear: sim.year, years, badYears, firstBad,
+            totals: { ...t, exclaveNamesCount: exclaveNames.size, oneTileNames: [...oneTileNames], exclaveCityShare: +(t.exclaveCityYears / Math.max(1, t.cityYears)).toFixed(4), oneTileCityShare: +(t.oneTileCityYears / Math.max(1, t.cityYears)).toFixed(4) },
+          };
+        });
+        assertEq(full.endYear, 1301, '전체 감사 종료 연도');
+        assert(full.years >= 950 && full.badYears === 0 && full.totals.targetBad === 0 && full.totals.boolBad === 0 && full.totals.capEx === 0 && full.totals.disconnected === 0 && full.totals.detachedTiles === 0 && full.totals.centerBad === 0 && full.totals.orphan === 0 && full.totals.landBad === 0, `연도별 영토 불변식 위반: ${JSON.stringify(full).slice(0, 600)}`);
+        out.fullAudit = full;
+        // 1,301년 UI 갱신 + fit 100% 지도 스크린샷 + 최종 감사
+        await syncUiAfterTick(page, 1301); await page.waitForTimeout(550);
+        await page.evaluate(() => { const r = window.__worldflow.state.renderer; if (r && typeof r.resetView === 'function') r.resetView(); });
+        await page.waitForFunction(() => !window.__worldflow.state.renderer.tween, null, { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(450);
+        const a1301 = await auditInPage(); assertAudit(a1301, '1301');
+        const view = await page.evaluate(() => { const wf = window.__worldflow; const r = wf.state.renderer; const u = new URL(location.href); return { year: wf.sim.year, cam: { z: r.cam.zoom, fit: r.fitZoom, label: document.getElementById('zoom-level').textContent }, overviewWorldType: document.querySelector('[data-ov="worldType"]')?.textContent || '', overviewSeed: document.querySelector('[data-ov="seed"]')?.textContent || '', urlWorld: u.searchParams.get('world') }; });
+        assertEq(view.year, 1301, '1,301년 UI 연도'); assertEq(view.overviewWorldType, '네 대륙의 세계', '1,301년 총람 유형'); assertEq(view.overviewSeed, '70417', '1,301년 총람 시드'); assertEq(view.urlWorld, 'classic', '1,301년 URL world');
+        assertClose(view.cam.z, view.cam.fit, 1e-6, '1,301년 fit 100%'); assertEq(view.cam.label, '100%', '1,301년 줌 라벨');
+        await page.mouse.move(720, 20); await page.waitForTimeout(140);
+        await shot(page, '68-desktop-territory-1301.png');
+        out.at1301 = { year: 1301, audit: a1301, cam: view.cam, overview: { worldType: view.overviewWorldType, seed: view.overviewSeed }, screenshot: '68-desktop-territory-1301.png' };
+        assertClean(qa, 'TERRITORY-01');
+      }
+      metrics.territory = out;
+      return out;
+    } finally { await s.close(); }
+  });
+
+  await test('WORLD-VIS-01', '세계 유형 시각/성능 — 비고전 유형(군도·분열) 라벨 충돌 0·고배율 상세 FPS/힙·8× 실시간 진행·콘솔 0', async () => {
+    const cases = [
+      { key: 'archipelago', name: '군도의 세계', shot: '70-desktop-world-archipelago-live.png' },
+      { key: 'fractured', name: '분열된 세계', shot: '71-desktop-world-fractured-detail.png' },
+    ];
+    const out = {};
+    for (const c of cases) {
+      const s = await openPage({ width: 1440, height: 900, query: `?seed=70417&world=${c.key}`, pause: true, waitMs: 520 });
+      try {
+        const { page, qa, context } = s;
+        const base = await getHeapAndDom(context, page);
+        const fitState = await waitDetailSettled(page, 350);
+        assertEq(fitState.detailLevel, 0, `${c.key}: fit 레벨 0`);
+        const labels = await page.evaluate(() => {
+          const r = window.__worldflow.state.renderer; const plan = r._labelPlan;
+          if (!plan) return { available: false };
+          const rects = [
+            ...(plan.cityLabels || []).map((l) => ({ label: l.text, x: l.x, y: l.y, w: l.w, h: l.h })),
+            ...(plan.civNames || []).map((l) => ({ label: (l.chars || []).join(''), x: l.x, y: l.y, w: l.w, h: l.h })),
+          ];
+          const overlaps = [];
+          for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
+            const a = rects[i], b = rects[j];
+            if (!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)) overlaps.push([a.label, b.label]);
+          }
+          const outOfView = rects.filter((a) => a.x < -0.5 || a.y < -0.5 || a.x + a.w > r.viewW + 0.5 || a.y + a.h > r.viewH + 0.5).map((a) => a.label);
+          return { available: true, total: rects.length, cityCount: (plan.cityLabels || []).length, civCount: (plan.civNames || []).length, overlapCount: overlaps.length, overlapSamples: overlaps.slice(0, 4), outOfViewCount: outOfView.length, outOfView: outOfView.slice(0, 4) };
+        });
+        assert(labels.available && labels.total > 0 && labels.cityCount > 0 && labels.civCount > 0 && labels.overlapCount === 0 && labels.outOfViewCount === 0, `${c.key}: fit 라벨 충돌/이탈: ${JSON.stringify(labels)}`);
+        const cap = await page.evaluate(() => {
+          const sim = window.__worldflow.sim;
+          const acts = sim.getActiveCivs().slice().sort((a, b) => (b.pop - a.pop) || (a.id - b.id));
+          const civ = acts[0]; const city = civ ? sim.getCity(civ.capitalCityId) : null;
+          return civ && city ? { civName: civ.name, cityName: city.name, x: city.x + 0.5, y: city.y + 0.5 } : null;
+        });
+        assert(cap, `${c.key}: 수도 표본 없음`);
+        const df = await focusWorldPoint(page, cap.x, cap.y, 4.6, 1000);
+        assert(df.detailLevel >= 1 && df.info.buildings > 0, `${c.key}: 고배율 상세 진입/건물 렌더 실패: level=${df.detailLevel}, info=${JSON.stringify(df.info)}`);
+        const fpsDetail = await sampleRaf(page, 1600);
+        assert(fpsDetail.fps >= 8 && fpsDetail.max < 700, `${c.key}: 상세 FPS 이상: ${JSON.stringify(fpsDetail)}`);
+        await page.mouse.move(720, 20); await page.waitForTimeout(140);
+        if (c.key === 'fractured') await shot(page, c.shot);
+        const afterDetail = await getHeapAndDom(context, page);
+        assert(afterDetail.heapUsedMB < 120 && afterDetail.heapUsedMB - base.heapUsedMB < 45, `${c.key}: 상세 힙 이상: ${base.heapUsedMB}→${afterDetail.heapUsedMB}MB`);
+        await page.evaluate(() => { const r = window.__worldflow.state.renderer; if (r && typeof r.resetView === 'function') r.resetView(); });
+        await page.waitForFunction(() => !window.__worldflow.state.renderer.tween, null, { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(380);
+        await page.click('.speed-btn[data-speed="8"]'); await page.waitForTimeout(100);
+        const y0 = await page.evaluate(() => window.__worldflow.sim.year);
+        await page.evaluate(() => { window.__qaVfFrames = []; window.__qaVfOn = true; let last = performance.now(); const loop = (now) => { window.__qaVfFrames.push(now - last); last = now; if (window.__qaVfOn) requestAnimationFrame(loop); }; requestAnimationFrame(loop); });
+        await page.click('#btn-play'); await page.waitForTimeout(4200);
+        const live = await page.evaluate(() => {
+          window.__qaVfOn = false; const f = (window.__qaVfFrames || []).slice(2).sort((a, b) => a - b); const sum = f.reduce((a, b) => a + b, 0); const wf = window.__worldflow; const sim = wf.sim;
+          return { frames: f.length, fps: +(1000 / (sum / f.length)).toFixed(1), max: +f[f.length - 1].toFixed(1), year: sim.year, playing: wf.state.playing, speed: wf.state.speed, buildings: sim.buildings.length, roads: sim.roads.length, cohorts: sim.cohorts.length, events: sim.events.length, chronDom: document.querySelectorAll('#chronicle-list .chron-item').length, playingState: wf.state.playing };
+        });
+        await pauseViaUI(page); await page.waitForTimeout(220);
+        const afterLive = await getHeapAndDom(context, page);
+        assert(live.frames > 15 && live.fps >= 8 && live.max < 900, `${c.key}: 8× 실시간 FPS 이상: ${JSON.stringify(live)}`);
+        const delta = live.year - y0;
+        assert(delta >= 25, `${c.key}: 8× 4.2초 연도 진행 부족: ${y0}→${live.year}(+${delta})`);
+        assert(live.playing === true && live.speed === 8, `${c.key}: 8× 재생 상태 이상: playing=${live.playing}, speed=${live.speed}`);
+        assert(live.buildings > 0 && live.roads > 0 && live.cohorts > 0 && live.events > 0, `${c.key}: 8× 실시간 행위자/이벤트 누락: ${JSON.stringify({ b: live.buildings, r: live.roads, c: live.cohorts, e: live.events })}`);
+        assert(live.chronDom <= 140 && afterLive.heapUsedMB < 130 && afterLive.heapUsedMB - afterDetail.heapUsedMB < 25, `${c.key}: 8× 힙/DOM 이상: heap ${afterDetail.heapUsedMB}→${afterLive.heapUsedMB}MB, dom=${afterLive.domNodes}, chron=${live.chronDom}`);
+        assert(afterLive.domNodes < 9500, `${c.key}: 8× DOM 과다: ${afterLive.domNodes}`);
+        if (c.key === 'archipelago') { await page.mouse.move(720, 20); await page.waitForTimeout(120); await shot(page, c.shot); }
+        assertClean(qa, `WORLD-VIS-01 ${c.key}`);
+        out[c.key] = {
+          name: c.name, labels, detail: { year: df.year, level: df.detailLevel, pxPerTile: +df.pxPerTile.toFixed(2), buildings: df.info.buildings, city: cap.cityName, civ: cap.civName },
+          fpsDetail: { fps: fpsDetail.fps, max: fpsDetail.max }, live8x: { fromYear: y0, toYear: live.year, delta, fps: live.fps, max: live.max, buildings: live.buildings, roads: live.roads, cohorts: live.cohorts, events: live.events, chronDom: live.chronDom },
+          heap: { base: base.heapUsedMB, detail: afterDetail.heapUsedMB, live: afterLive.heapUsedMB, domNodes: afterLive.domNodes }, screenshot: c.shot,
+        };
+      } finally { await s.close(); }
+    }
+    metrics.worldPerf = out;
+    return out;
+  });
+}
+
 /* ── 메인 ──────────────────────────────────────────────────────────────── */
 
 async function main() {
@@ -5081,7 +6227,9 @@ async function main() {
   snapshotAnalysis = await analyzeSnapshot(srv.siteDir);
   console.log(`snapshot milestones: multiWar=${JSON.stringify(snapshotAnalysis.milestones.multiWar && { year: snapshotAnalysis.milestones.multiWar.year, target: snapshotAnalysis.milestones.multiWar.targetName, wars: snapshotAnalysis.milestones.multiWar.wars })} collapse=${JSON.stringify(snapshotAnalysis.milestones.collapse && { year: snapshotAnalysis.milestones.collapse.year, name: snapshotAnalysis.milestones.collapse.name, kind: snapshotAnalysis.milestones.collapse.kind })} firstSuccessor=${JSON.stringify(snapshotAnalysis.milestones.firstSuccessorCollapse && { year: snapshotAnalysis.milestones.firstSuccessorCollapse.year, name: snapshotAnalysis.milestones.firstSuccessorCollapse.name, heirs: snapshotAnalysis.milestones.firstSuccessorCollapse.heirIds })} firstAbsorb=${JSON.stringify(snapshotAnalysis.milestones.firstAbsorbCollapse && { year: snapshotAnalysis.milestones.firstAbsorbCollapse.year, name: snapshotAnalysis.milestones.firstAbsorbCollapse.name, heirs: snapshotAnalysis.milestones.firstAbsorbCollapse.heirIds })} majorChartYear=${snapshotAnalysis.milestones.firstMajorChartYear} at1301=${JSON.stringify(snapshotAnalysis.at1301 && { events: snapshotAnalysis.at1301.events, active: snapshotAnalysis.at1301.active, dead: snapshotAnalysis.at1301.dead })}`);
   const ag = snapshotAnalysis.agent || {};
-  console.log(`snapshot actors: start=${JSON.stringify(ag.start)} building@${ag.firstBuilding?.year}(#${ag.firstBuilding?.id} ${ag.firstBuilding?.name} ${ag.firstBuilding?.cityName}) damaged@${ag.firstDamaged?.year}(#${ag.firstDamaged?.id}) repair@${ag.firstRepair?.year}(#${ag.firstRepair?.id}) ruin@${ag.firstRuin?.year}(#${ag.firstRuin?.id}) roadBuild@${ag.firstRoadBuilding?.year}(#${ag.firstRoadBuilding?.id}) roadDone@${ag.firstRoadDone?.year}(#${ag.firstRoadDone?.id}) army@${ag.firstArmy?.year}(#${ag.firstArmy?.id} ${ag.firstArmy?.leaderName}→${ag.firstArmy?.targetCityName}) siege@${ag.firstSiege?.year}(#${ag.firstSiege?.battleId} ${ag.firstSiege?.cityName}) capture@${ag.firstCapture?.year}(${ag.firstCapture?.cityName} ${ag.firstCapture?.prevOwnerName}→${ag.firstCapture?.ownerName}) rebel@${ag.firstRebel?.year}(${ag.firstRebel?.leaderName}→${ag.firstRebel?.targetCityName}) revolt@${ag.firstRebelEvent?.year}(${ag.firstRebelEvent?.newCivName}/${ag.firstRebelEvent?.founderLeader}) armyReturn@${ag.firstArmyReturning?.year} armyGone@${ag.firstArmyGone?.year} showcases=${JSON.stringify({ ms: snapshotAnalysis.multiHeirShowcases?.multiSuccessor?.seed, ma: snapshotAnalysis.multiHeirShowcases?.multiAbsorb?.seed })}`);
+  console.log(`snapshot actors: start=${JSON.stringify(ag.start)} building@${ag.firstBuilding?.year}(#${ag.firstBuilding?.id} ${ag.firstBuilding?.name} ${ag.firstBuilding?.cityName}) damaged@${ag.firstDamaged?.year}(#${ag.firstDamaged?.id}) repair@${ag.firstRepair?.year}(#${ag.firstRepair?.id}) clickableRepair@${ag.clickableRepairCase?.damagedYear}→${ag.clickableRepairCase?.repairYear}(#${ag.clickableRepairCase?.id}) ruin@${ag.firstRuin?.year}(#${ag.firstRuin?.id}) roadBuild@${ag.firstRoadBuilding?.year}(#${ag.firstRoadBuilding?.id}) roadDone@${ag.firstRoadDone?.year}(#${ag.firstRoadDone?.id}) clickableBld@${ag.firstClickableBuilding?.year}(#${ag.firstClickableBuilding?.id}) clickableRoad@${ag.firstClickableRoad?.year}(#${ag.firstClickableRoad?.id}) army@${ag.firstArmy?.year}(#${ag.firstArmy?.id} ${ag.firstArmy?.leaderName}→${ag.firstArmy?.targetCityName}) siege@${ag.firstSiege?.year}(#${ag.firstSiege?.battleId} ${ag.firstSiege?.cityName}) capture@${ag.firstCapture?.year}(${ag.firstCapture?.cityName} ${ag.firstCapture?.prevOwnerName}→${ag.firstCapture?.ownerName}) rebel@${ag.firstRebel?.year}(${ag.firstRebel?.leaderName}→${ag.firstRebel?.targetCityName}) revolt@${ag.firstRebelEvent?.year}(${ag.firstRebelEvent?.newCivName}/${ag.firstRebelEvent?.founderLeader}) armyReturn@${ag.firstArmyReturning?.year} armyGone@${ag.firstArmyGone?.year} showcases=${JSON.stringify({ ms: snapshotAnalysis.multiHeirShowcases?.multiSuccessor?.seed, ma: snapshotAnalysis.multiHeirShowcases?.multiAbsorb?.seed })}`);
+  const tr = snapshotAnalysis.territory || {};
+  console.log(`snapshot territory: exclave@${tr.firstExclave?.year}(${tr.firstExclave?.cityName}/${tr.firstExclave?.ownerName} ${tr.firstExclave?.reason}) exclaveRebel@${tr.exclaveRebel?.year}(${tr.exclaveRebel?.leaderName}→${tr.exclaveRebel?.targetCityName}/revolt@${tr.exclaveRebel?.revolt?.year}) siege@${tr.siege?.startYear}→${tr.siege?.captureYear}(${tr.siege?.cityName} ${tr.siege?.samples?.map((s) => s.tiles).join('→')}) archetypes=${Object.entries(snapshotAnalysis.archetypes || {}).map(([k, v]) => `${k}:${v.land}/${v.terrainHash}`).join(', ')}`);
   browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -5096,6 +6244,7 @@ async function main() {
     await testResponsiveA11yVisual();
     await testDetailAndHeir();
     await testLiveActors();
+    await testWorldAndTerritory();
   } catch (err) {
     fatal = String(err?.stack || err);
     console.error('\n[FATAL] 테스트 실행 중 예외:', fatal);

@@ -240,3 +240,27 @@ export class MapRenderer {
 - **UI 추가**: 지도에서 건물·도로·코호트·군단·전투를 클릭하면 우측 `#entity-view` "관찰 대상" 인스펙터에 `sim.getEntityDetails`의 실제 상태(제목·상태·진행률·수치·설명)를 표시하고 "위치로 이동"/"이 문명 관찰"/"총람으로" 동작. 도구 활성 중에는 기존 도구 개입이 우선. 호버 툴팁도 엔티티 요약을 표시.
 - **배포**: 기본 브랜치 `master` 푸시 시 `.github/workflows/static.yml`이 런타임 파일만 `_site`로 모아 GitHub Pages에 배포한다(`.github/workflows/pages.yml`은 `main`/수동용 대체 워크플로). QA 산출물은 배포물에 포함되지 않는다.
 - **QA (v2.0)**: 로직 QA 154 체크(3,200시드 스윕, 34,400틱 불변식, 자연 감사·성능·밸런스, `--strict` exit 0), 브라우저 QA 73 테스트(실제 건물/도로/상인/군단/공성/점령/반란/인스펙터/모바일 포함, exit 0). 결과는 `qa/logic-report.md`, `qa/browser-report.md`.
+
+## 7. 세계 유형·도시 중심 영토·월경지 (v2.1)
+
+### 7.1 세계 유형(archetype)
+- `generateWorld(seed = DEFAULT_SEED, options = {})`: `options.archetype` = `'classic' | 'pangaea' | 'archipelago' | 'twin' | 'fractured' | 'random'`. 미지정/무효는 `classic`. **`generateWorld(seed)`/classic은 기존 출력과 비트 단위 동일**(기존 시드·시뮬·QA 재현성 보존). `'random'`은 `hashSeed("world-archetype:"+seed) % 5`로 결정론적 선택.
+- 반환 world에 `archetype`, `archetypeName`, `archetypeDesc` 추가. 유형 메타는 `js/config.js`의 `WORLD_ARCHETYPES`/`WORLD_ARCHETYPE_BY_KEY`.
+- 5종 형태: classic(중앙+서/북동/남동 4대륙), pangaea(초대륙+동쪽 2대륙), archipelago(큰 섬 5~6+중소 섬 다수, landRatio 0.389~0.401), twin(동서 거대 2대륙+중앙 바다+극지 중대륙), fractured(중앙 내해를 둘러싼 4방향 대륙). 모든 유형이 동일 게이트(landRatio 0.38~0.46, 큰 육지 ≥350 3개 이상, 강 ≥8, 지형 14종, 후보지, 결정론)를 통과하며 유형별 재시도·안전 폴백은 형태를 유지한다.
+- 앱 부팅/URL: `?seed=<값>&world=<key>`(별칭 `archetype`, `world`로 정규화). seed만 → classic, world만 → 랜덤 seed+지정 유형, **둘 다 없음 → 랜덤 seed+랜덤 유형**. `새 세계`는 새 시드+직전과 다른 유형. URL을 복사하면 같은 세계·유형이 재현된다. 총람 `.ov-foot`에 `[data-ov="worldType"]`·`[data-ov="seed"]` 표시.
+
+### 7.2 도시 중심 연결 영토 (`js/simulation.js`)
+- 불변식: `tileOwner[i] >= 0`인 모든 타일은 살아있는 도시 c의 소유(`cityTile[i]===c.id`, `tileOwner[i]===c.ownerId`, 육지)이고, 도시 c의 영토는 중심 타일을 포함한 8방향 연결 집합이다. `city.tiles`/`civ.land` 정확, 고립·월경지 타일 0, 살아있는 도시 중심 타일은 어떤 경우에도 보존.
+- `city.influenceTarget = clamp(round(8 + sqrt(pop)*0.65 + era*5 + activeBuildings*2 + (isCapital?6:0) + clamp((stability-50)*0.08,-4,4)), 10, 150)`. 매년/변경 시 갱신.
+- 확장: 도시별 `_expAcc` 예산, 자기 영토에 8방향 인접한 미소유 육지만, 지형/거리/구멍메우기 점수, 성장 반경 `2+sqrt(tiles)*1.4`, `tiles>=influenceTarget`이면 중단, 연 최대 2타일. 문명 프런티어 전역 무작위 확장 폐기.
+- 축소: 한도 초과 시 BFS 최대거리 잎부터 연 최대 `max(1, ceil(tiles*0.05))` 제거(연결 유지·중심 보존). 이탈 타일은 인접 같은 문명 도시가 한도·반경 내이면 합류, 아니면 무주지. 포위(`underSiege`) 중에는 연 최대 `min(8,max(1,ceil(tiles*0.08)))` 축소하며 인접 공격자 도시가 한도·반경 내이면 합류, 아니면 무주지. 함락 연도에는 축소 보류.
+- `_normalizeTerritories()`(전체 정리: 중심 보호, 잘못된 소유/도시/물 타일 수정, 도시별 연결 조각 병합/방출, 카운터·월경지 재계산)을 소유 변경 직후·20년마다 수행하고 매년 증분 정리. `_conquerCity`는 남은 영토 전체를 승자에게 이전. 후계/흡수/반란/멸망도 도시별 연결 영토를 그대로 이전. `_syncRoads`는 영토 병합 후 문명당 `building` 도로가 최대 1개가 되도록 초과분을 제거한다.
+
+### 7.3 월경지 (`city.isExclave`)
+- 각 문명의 자기 영토 8방향 연결 컴포넌트 중 수도가 속한 본토 밖의 도시는 `isExclave=true`(수도·단일 도시 문명은 false). 영토 정리/확장/축소/점령/수도 변경 시 재계산되며 재연결 시 해제.
+- 불만 가중: `_tickUnrest`에서 월경지 도시 +15(활성 항구 보유 시 +9, 손상·폐허 항구는 미경감). `unrestReasons` 첫 줄에 `'월경지 — 통제 어려움 +15'`/`'월경지(항구) — 통제 어려움 +9'` 노출. 반란 후보 점수 `unrest + (isExclave ? 8 : 0)`(임계값 `UNREST_THRESHOLD` 45). 문명 안정도 드리프트 월경지당 0.075/년(최대 0.75/년).
+
+### 7.4 QA (v2.1 최종)
+- 로직 QA v2.2: **176/176 하드 체크 통과 (`--strict`, exit 0)**, Low 5·Info 1. classic 불변(312시드 mismatch 0), 유형 5종×60시드 게이트 0 실패·시뮬 smoke, 34,400틱 연결 영토/월경지 독립 BFS 감사 위반 0, `_syncRoads` 문명당 building 도로 1개 검증(L-19 해결), 통제 시나리오(확장/축소/포위/정규화/월경지/반란 가중), `qa/logic-report.md`.
+- 브라우저 QA v2.2: 전체 **77/77 통과(exit 0)** + 공사 현장 클릭 수정 후 영향권 서브셋 **15/15**(신규 `LIVING-03` 포함; 전체 테스트 구성 78개). 5종 세계 유형·무작위 첫 방문·새 세계 다양성·URL 재현·월경지→봉기·포위 축소→함락·연결 영토·공사 현장 클릭 검증, `qa/browser-report.md`.
+- 알려진 잔여: 5,000년 장기전 월경지 비율 상승(≈44%), 12개 상한 유지 ≈49%, 1타일 도시 소수, 사건 밀도 증가, 원정 실패율 낮음, 공사 현장 외 밀집 가림(B7-02/05) 등은 비차단.

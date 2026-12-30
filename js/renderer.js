@@ -658,6 +658,7 @@ export class MapRenderer {
    * @returns {Array<{kind: string, id: number, x: number, y: number, screenX: number, screenY: number, radius: number}>}
    *   x,y = 월드 타일 좌표(연속 좌표계), screenX,screenY = 캔버스 CSS px, radius = 클릭 히트 반경(px).
    *   우선순위 순(군단 → 코호트 → 건물 → 도로 → 전투)으로 정렬되며, 화면 밖 엔티티는 제외된다.
+   *   공사 현장에 배정된 작업 중 인부 코호트는 자기 현장(건물/도로) 바로 뒤에 놓여 현장이 우선 선택된다.
    *   레벨 0(개요)에서는 군단만 포함된다(건물·도로·코호트·전투는 상세 레벨 1+에서만 그려짐).
    */
   getVisibleEntities() {
@@ -6623,6 +6624,43 @@ export class MapRenderer {
     return null;
   }
 
+  /** 작업 중인 인부 코호트가 배정된 '공사 중' 건물/도로를 반환한다. 없으면 null. */
+  _workingBuilderSite(c) {
+    const sim = this.sim;
+    if (!sim || !c || c.kind !== 'builder' || c.state !== 'working') return null;
+    if (c.targetBuildingId !== null && c.targetBuildingId !== undefined) {
+      let b = null;
+      if (typeof sim.getBuilding === 'function') {
+        try { b = sim.getBuilding(c.targetBuildingId); } catch (e) { b = null; }
+      }
+      if (!b) {
+        const list = this._simList('buildings');
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] && list[i].id === c.targetBuildingId) { b = list[i]; break; }
+        }
+      }
+      if (!b || (b.status || 'active') !== 'building') return null;
+      if (b.civId != null && c.civId != null && b.civId !== c.civId) return null;
+      return { kind: 'building', id: b.id, entity: b };
+    }
+    if (c.targetRoadId !== null && c.targetRoadId !== undefined) {
+      let r = null;
+      if (typeof sim.getRoad === 'function') {
+        try { r = sim.getRoad(c.targetRoadId); } catch (e) { r = null; }
+      }
+      if (!r) {
+        const list = this._simList('roads');
+        for (let i = 0; i < list.length; i++) {
+          if (list[i] && list[i].id === c.targetRoadId) { r = list[i]; break; }
+        }
+      }
+      if (!r || (r.status || 'active') !== 'building') return null;
+      if (r.civId != null && c.civId != null && r.civId !== c.civId) return null;
+      return { kind: 'road', id: r.id, entity: r };
+    }
+    return null;
+  }
+
   /** 현재 카메라/뷰 기준 클릭 가능 엔티티 목록을 계산(this._visibleEntities 재사용). */
   _computeVisibleEntities() {
     const out = this._visibleEntities;
@@ -6680,8 +6718,53 @@ export class MapRenderer {
         const py = m ? m.y : c.y;
         const s = this._worldToScreen(px, py);
         const rad = Math.max(COHORT_MIN_HIT, Math.min(22, z * 0.3));
-        if (!inView(s.x, s.y, rad + 6)) continue;
-        out.push({ kind: 'cohort', id: c.id, x: c.x, y: c.y, screenX: s.x, screenY: s.y, radius: rad });
+        let sx = s.x;
+        let sy = s.y;
+        let ax = c.x;
+        let ay = c.y;
+        let siteKind = null;
+        let siteId = null;
+        // 작업 중 인부가 자기 공사 현장(건물/도로) 중심을 가리지 않도록 히트 기준점을
+        // 실제 작업 피규어 위치(그리기 siteShift: -0.12, +0.34) 쪽으로 옮기되,
+        // 현장 히트 영역 바깥에 두어 현장·인부 모두 자기 중심 클릭이 성립하게 한다.
+        const site = (c.kind === 'builder' && c.state === 'working') ? this._workingBuilderSite(c) : null;
+        if (site) {
+          siteKind = site.kind;
+          siteId = site.id;
+          const DX = -0.12;
+          const DY = 0.34;
+          if (site.kind === 'building' && Number.isFinite(site.entity.x) && Number.isFinite(site.entity.y)) {
+            const sb = this._worldToScreen(site.entity.x, site.entity.y);
+            const vis = this._getRealVisual(site.entity);
+            const f = vis && vis.foot ? vis.foot : null;
+            const footBottom = sb.y + (f ? f.y1 : 0.3) * z + 4;
+            sx = sb.x + DX * z;
+            sy = Math.max(sb.y + DY * z, footBottom + 1);
+            ax = site.entity.x + DX;
+            ay = site.entity.y + (sy - sb.y) / z;
+          } else if (site.kind === 'road'
+            && Number.isFinite(site.entity.ax) && Number.isFinite(site.entity.ay)
+            && Number.isFinite(site.entity.bx) && Number.isFinite(site.entity.by)) {
+            const mx = (site.entity.ax + site.entity.bx) * 0.5;
+            const my = (site.entity.ay + site.entity.by) * 0.5;
+            const sm = this._worldToScreen(mx, my);
+            const len = Math.hypot(DX, DY) || 1;
+            const ux = DX / len;
+            const uy = DY / len;
+            const off = Math.max(len * z, ROAD_HIT_R + 2);
+            sx = sm.x + ux * off;
+            sy = sm.y + uy * off;
+            ax = mx + ux * (off / z);
+            ay = my + uy * (off / z);
+          }
+        }
+        if (!inView(sx, sy, rad + 6)) continue;
+        const ent = { kind: 'cohort', id: c.id, x: ax, y: ay, screenX: sx, screenY: sy, radius: rad };
+        if (siteKind) {
+          ent._siteKind = siteKind;
+          ent._siteId = siteId;
+        }
+        out.push(ent);
       }
       // --- 3) 건물 (레벨 1+): 드로잉 박스 + 4px ---
       const buildings = this._simList('buildings');
@@ -6731,6 +6814,36 @@ export class MapRenderer {
         out.push({ kind: 'battle', id: bt.id, x: pos.x, y: pos.y, screenX: s.x, screenY: s.y, radius: rad });
       }
     }
+    // 공사 현장에 배정된 작업 중 인부 코호트는 자기 현장 바로 뒤로 옮긴다.
+    // (현장 중심 클릭은 현장이 우선, 이동 중 인부·상인·반란 민병대의 기존 우선순위는 유지)
+    let hasWorkingBuilder = false;
+    for (let i = 0; i < out.length; i++) { if (out[i]._siteKind) { hasWorkingBuilder = true; break; } }
+    if (hasWorkingBuilder) {
+      for (let i = 0; i < out.length; i++) {
+        const e = out[i];
+        if (!e._siteKind) continue;
+        for (let k = 0; k < out.length; k++) {
+          const s = out[k];
+          if (s !== e && s.kind === e._siteKind && s.id === e._siteId) { e._followSite = k; break; }
+        }
+      }
+      let moved = false;
+      for (let i = 0; i < out.length; i++) { if (out[i]._followSite != null) { moved = true; break; } }
+      if (moved) {
+        const ordered = [];
+        for (let i = 0; i < out.length; i++) {
+          const e = out[i];
+          if (e._followSite != null) continue;
+          ordered.push(e);
+          for (let j = 0; j < out.length; j++) {
+            const w = out[j];
+            if (w._followSite === i) ordered.push(w);
+          }
+        }
+        out.length = 0;
+        for (let i = 0; i < ordered.length; i++) out.push(ordered[i]);
+      }
+    }
     // 상위 우선순위 엔티티에 중심이 가려진 항목은 제외한다.
     // → getVisibleEntities()의 각 항목 (screenX, screenY)를 클릭하면 반드시 그 엔티티가 선택된다.
     if (out.length > 1) {
@@ -6761,7 +6874,8 @@ export class MapRenderer {
     return out;
   }
 
-  /** 화면 좌표 → 최우선 엔티티(군단 → 코호트 → 건물 → 도로 → 전투). 없으면 null. */
+  /** 화면 좌표 → 최우선 엔티티(군단 → 코호트 → 건물 → 도로 → 전투). 없으면 null.
+   *  공사 현장에 배정된 작업 중 인부 코호트는 자기 현장 뒤에 놓여 현장이 우선한다. */
   _hitTestEntity(sx, sy) {
     this._computeVisibleEntities();
     const list = this._visibleEntities;
